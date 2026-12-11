@@ -1,0 +1,73 @@
+[gd_scene format=3 uid="uid://cekl0klfgraw"]
+
+[ext_resource type="Script" uid="uid://cq5r3n4mc3wha" path="res://Scripts/unit.gd" id="1_unit"]
+[ext_resource type="Texture2D" uid="uid://bteven15kqkqc" path="res://Sprites/Character/Sprite-0002.png" id="2_sprite"]
+[ext_resource type="Script" uid="uid://g2kk88smdjic" path="res://Scripts/Components/health_component.gd" id="3_health"]
+[ext_resource type="Script" uid="uid://itg2qv5vorfy" path="res://Scripts/Components/melee_combat_component.gd" id="4_combat"]
+[ext_resource type="Script" uid="uid://oxdjaht1o11f" path="res://Scripts/Components/faction_ring.gd" id="5_ring"]
+[ext_resource type="Script" uid="uid://c4g5mexyqkqie" path="res://Scripts/Components/health_bar_3d.gd" id="6_bar"]
+[ext_resource type="Script" uid="uid://btxe4lxg5wp5s" path="res://Scripts/Components/body_visual_component.gd" id="7_visual"]
+[ext_resource type="Script" uid="uid://dwnijrqw6q8ma" path="res://Scripts/Components/facing_indicator.gd" id="8_facing"]
+[ext_resource type="Script" path="res://Scripts/Components/bounce_animator_component.gd" id="9_bounce"]
+[ext_resource type="Script" path="res://Scripts/Components/step_dust_component.gd" id="10_dust"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_unit"]
+radius = 0.34
+height = 1.0
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_detect"]
+radius = 7.0
+
+[node name="Unit" type="CharacterBody3D" unique_id=1177663843]
+collision_layer = 2
+script = ExtResource("1_unit")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=542978378]
+shape = SubResource("CapsuleShape3D_unit")
+
+[node name="Sprite3D" type="Sprite3D" parent="." unique_id=1381965918]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+offset = Vector2(0, 0.5)
+pixel_size = 0.065
+billboard = 2
+shaded = true
+alpha_cut = 1
+alpha_scissor_threshold = 0.5
+texture_filter = 0
+texture = ExtResource("2_sprite")
+
+[node name="BodyVisualComponent" type="Node" parent="." unique_id=1660923165]
+script = ExtResource("7_visual")
+
+[node name="BounceAnimatorComponent" type="Node" parent="."]
+script = ExtResource("9_bounce")
+
+[node name="StepDustComponent" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.45, 0)
+script = ExtResource("10_dust")
+
+[node name="FactionRing" type="MeshInstance3D" parent="." unique_id=894593138]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.47, 0)
+script = ExtResource("5_ring")
+
+[node name="FacingIndicator" type="MeshInstance3D" parent="." unique_id=322555601]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
+script = ExtResource("8_facing")
+
+[node name="HealthBar3D" type="Node3D" parent="." unique_id=802637056]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+script = ExtResource("6_bar")
+
+[node name="HealthComponent" type="Node" parent="." unique_id=285845401]
+script = ExtResource("3_health")
+
+[node name="MeleeCombatComponent" type="Node3D" parent="." unique_id=718161238]
+script = ExtResource("4_combat")
+
+[node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=778772906]
+collision_layer = 0
+collision_mask = 2
+monitorable = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="MeleeCombatComponent/DetectionArea" unique_id=744637280]
+shape = SubResource("SphereShape3D_detect")

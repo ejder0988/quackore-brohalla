@@ -1,0 +1,207 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/lighting_atmosphere.gd" id="1_rig"]
+[ext_resource type="Shader" path="res://Shaders/cloud_shadows.gdshader" id="2_cloud_shader"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_iso"]
+resource_local_to_scene = true
+sky_top_color = Color(0.29411766, 0.4745098, 0.72156864, 1)
+sky_horizon_color = Color(0.7176471, 0.8352941, 0.91764706, 1)
+sky_curve = 0.18
+ground_bottom_color = Color(0.1764706, 0.23137255, 0.30588236, 1)
+ground_horizon_color = Color(0.5568628, 0.6666667, 0.7607843, 1)
+ground_curve = 0.06
+sun_angle_max = 25.0
+
+[sub_resource type="Sky" id="Sky_iso"]
+resource_local_to_scene = true
+sky_material = SubResource("ProceduralSkyMaterial_iso")
+
+[sub_resource type="Environment" id="Environment_iso"]
+resource_local_to_scene = true
+background_mode = 2
+sky = SubResource("Sky_iso")
+ambient_light_source = 3
+ambient_light_color = Color(0.16470589, 0.20784314, 0.3137255, 1)
+ambient_light_sky_contribution = 0.35
+ambient_light_energy = 0.65
+tonemap_mode = 3
+ssao_enabled = true
+ssao_radius = 0.75
+ssao_intensity = 1.4
+ssao_power = 1.6
+ssao_detail = 0.5
+ssao_horizon = 0.08
+ssao_light_affect = 0.12
+ssil_radius = 3.0
+ssil_intensity = 0.6
+glow_enabled = true
+glow_normalized = true
+glow_intensity = 0.4
+glow_strength = 0.85
+glow_bloom = 0.06
+glow_blend_mode = 2
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.65882355, 0.77254903, 0.87058824, 1)
+fog_sun_scatter = 0.25
+fog_density = 0.28
+fog_sky_affect = 0.2
+fog_height = -2.5
+fog_height_density = 0.06
+fog_depth_curve = 1.35
+fog_depth_begin = 18.0
+fog_depth_end = 45.0
+adjustment_enabled = true
+adjustment_contrast = 1.05
+adjustment_saturation = 1.1
+
+[sub_resource type="CameraAttributesPractical" id="CameraAttributesPractical_iso"]
+resource_local_to_scene = true
+dof_blur_far_enabled = true
+dof_blur_far_distance = 19.2
+dof_blur_far_transition = 5.5
+dof_blur_near_enabled = true
+dof_blur_near_distance = 10.8
+dof_blur_near_transition = 5.0
+dof_blur_amount = 0.075
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_clouds"]
+noise_type = 1
+seed = 42
+frequency = 0.018
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_clouds"]
+seamless = true
+seamless_blend_skirt = 0.25
+noise = SubResource("FastNoiseLite_clouds")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_clouds"]
+resource_local_to_scene = true
+render_priority = -10
+shader = ExtResource("2_cloud_shader")
+shader_parameter/shadow_tint = Color(0.61960787, 0.7019608, 0.8392157, 1)
+shader_parameter/shadow_opacity = 0.32
+shader_parameter/cloud_scale = 0.028
+shader_parameter/cloud_coverage = 0.52
+shader_parameter/cloud_softness = 0.18
+shader_parameter/wind_direction = Vector2(1, 0.45)
+shader_parameter/wind_speed = 0.018
+shader_parameter/wall_shadow_factor = 0.25
+shader_parameter/sun_direction = Vector3(-0.446494, -0.8829476, -0.1450747)
+shader_parameter/fade_distance_start = 28.0
+shader_parameter/fade_distance_end = 54.0
+shader_parameter/cloud_noise = SubResource("NoiseTexture2D_clouds")
+
+[sub_resource type="QuadMesh" id="QuadMesh_clouds"]
+size = Vector2(2, 2)
+
+[sub_resource type="Gradient" id="Gradient_ambient_alpha"]
+offsets = PackedFloat32Array(0, 0.18, 0.78, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.9, 1, 1, 1, 0.9, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_ambient_alpha"]
+gradient = SubResource("Gradient_ambient_alpha")
+
+[sub_resource type="Curve" id="Curve_ambient_scale"]
+_data = [Vector2(0, 0), 0.0, 4.5, 0, 0, Vector2(0.18, 1), 0.0, 0.0, 0, 0, Vector2(0.8, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), -4.5, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_ambient_scale"]
+curve = SubResource("Curve_ambient_scale")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ambient"]
+resource_local_to_scene = true
+emission_shape = 3
+emission_box_extents = Vector3(14, 3.5, 14)
+direction = Vector3(0.91, -0.15, 0.41)
+spread = 28.0
+initial_velocity_min = 0.35
+initial_velocity_max = 0.75
+gravity = Vector3(0.25, -0.06, 0.11)
+scale_min = 0.65
+scale_max = 1.35
+scale_curve = SubResource("CurveTexture_ambient_scale")
+color_ramp = SubResource("GradientTexture1D_ambient_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 0.45
+turbulence_noise_scale = 2.8
+turbulence_influence_min = 0.12
+turbulence_influence_max = 0.32
+
+[sub_resource type="Gradient" id="Gradient_ambient_dot"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.75, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_ambient_dot"]
+gradient = SubResource("Gradient_ambient_dot")
+width = 16
+height = 16
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ambient_particle"]
+resource_local_to_scene = true
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1, 0.96, 0.84, 0.85)
+albedo_texture = SubResource("GradientTexture2D_ambient_dot")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_ambient_particle"]
+resource_local_to_scene = true
+material = SubResource("StandardMaterial3D_ambient_particle")
+size = Vector2(0.11, 0.11)
+
+[node name="LightingAtmosphere" type="Node3D"]
+script = ExtResource("1_rig")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.309017, -0.8397331, 0.446494, 0, 0.4694716, 0.8829476, -0.9510565, -0.2728458, 0.1450747, 0, 12, 0)
+light_color = Color(1, 0.9411765, 0.8392157, 1)
+light_energy = 0.55
+light_angular_distance = 0.5
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.5
+shadow_opacity = 0.92
+shadow_blur = 1.6
+directional_shadow_mode = 0
+directional_shadow_fade_start = 0.85
+directional_shadow_max_distance = 45.0
+
+[node name="CoolFillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.309017, 0.4755283, -0.8236391, 0, 0.8660254, 0.5, 0.9510565, 0.1545085, -0.2676166, 0, 12, 0)
+light_color = Color(0.61960787, 0.77254903, 1, 1)
+light_energy = 0.12
+sky_mode = 1
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_iso")
+camera_attributes = SubResource("CameraAttributesPractical_iso")
+
+[node name="CloudShadows" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 30, 0)
+cast_shadow = 0
+extra_cull_margin = 16384.0
+ignore_occlusion_culling = true
+mesh = SubResource("QuadMesh_clouds")
+surface_material_override/0 = SubResource("ShaderMaterial_clouds")
+
+[node name="AmbientParticles" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0)
+cast_shadow = 0
+amount = 48
+lifetime = 7.0
+preprocess = 3.5
+randomness = 0.25
+visibility_aabb = AABB(-24, -8, -24, 48, 16, 48)
+process_material = SubResource("ParticleProcessMaterial_ambient")
+draw_pass_1 = SubResource("QuadMesh_ambient_particle")

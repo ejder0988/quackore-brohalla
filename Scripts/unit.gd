@@ -1,0 +1,641 @@
+class_name Unit
+extends CharacterBody3D
+
+enum AIState {
+	IDLE,
+	WANDER,
+	FOLLOW,
+	CHASE,
+	ATTACK,
+	ORBIT_WAIT,
+	KITE_RETREAT,
+	RETURN_TO_LEADER,
+	BOT_LEADER
+}
+
+@export var faction_id: int = 0
+@export var is_faction_leader: bool = false
+@export var leader_color_override: Color = Color(0.0, 0.0, 0.0, 0.0)
+@export var class_profile: UnitClassProfile = null
+@export var body_index: int = -1
+@export var stats: UnitStats = null
+
+@export_group("AI Ayarları")
+@export var follow_stop_distance: float = 2.1
+@export var leash_distance: float = 11.0
+@export var leash_resume_distance: float = 4.2
+@export var separation_radius: float = 1.2
+@export var separation_weight: float = 2.2
+@export var wander_radius: float = 3.2
+@export var wander_pause_min: float = 1.2
+@export var wander_pause_max: float = 2.8
+@export var move_acceleration: float = 18.0
+@export var orbit_standoff_min: float = 2.9
+@export var orbit_standoff_max: float = 3.9
+
+@export_group("Görsel Geri Bildirim")
+@export var show_facing_indicator: bool = true
+@export var knockback_decay: float = 15.0
+
+@onready var sprite: Sprite3D = $Sprite3D
+@onready var body_visual: BodyVisualComponent = $BodyVisualComponent
+@onready var bounce_animator: BounceAnimatorComponent = $BounceAnimatorComponent
+@onready var step_dust: StepDustComponent = $StepDustComponent
+@onready var health_component: HealthComponent = $HealthComponent
+@onready var melee_combat_component: MeleeCombatComponent = $MeleeCombatComponent
+@onready var faction_ring: FactionRing = $FactionRing
+@onready var facing_indicator: FacingIndicator = $FacingIndicator
+@onready var health_bar_3d: HealthBar3D = $HealthBar3D
+
+var current_state: AIState = AIState.IDLE
+var facing_dir: Vector3 = Vector3.RIGHT
+
+var _gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity"))
+var _home_position: Vector3 = Vector3.ZERO
+var _wander_target: Vector3 = Vector3.ZERO
+var _state_timer: float = 0.0
+var _current_target: Node3D = null
+var _provoked_target: Node3D = null
+var _provoked_timer: float = 0.0
+var _knockback_velocity: Vector3 = Vector3.ZERO
+var _is_dying: bool = false
+var _orbit_sign: float = 1.0
+var _orbit_radius: float = 3.3
+var _bot_brain: BotBrainComponent = null
+
+
+func _ready() -> void:
+	if class_profile == null:
+		class_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
+
+	if stats == null:
+		stats = class_profile.create_unit_stats()
+	else:
+		stats = stats.duplicate_for_runtime()
+
+	if body_index < 0:
+		body_index = class_profile.pick_random_body_index(body_visual.body_count)
+
+	_home_position = global_position
+	_state_timer = randf_range(0.4, wander_pause_max)
+	_orbit_sign = 1.0 if randf() < 0.5 else -1.0
+	_orbit_radius = randf_range(orbit_standoff_min, orbit_standoff_max)
+
+	var random_angle: float = randf_range(0.0, TAU)
+	facing_dir = Vector3(cos(random_angle), 0.0, sin(random_angle)).normalized()
+
+	body_visual.set_body_index(body_index)
+	facing_indicator.show_indicator = show_facing_indicator
+
+	health_component.initialize(stats.get_effective_max_hp(), faction_id)
+	health_component.damaged.connect(_on_damaged)
+	health_component.health_changed.connect(_on_health_changed)
+	health_component.died.connect(_on_died)
+
+	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
+	melee_combat_component.apply_class_profile(class_profile)
+	if is_instance_valid(bounce_animator):
+		bounce_animator.apply_class_profile(class_profile)
+	if is_instance_valid(step_dust):
+		step_dust.apply_class_profile(class_profile)
+	if is_instance_valid(bounce_animator) and is_instance_valid(step_dust):
+		if not bounce_animator.step_landed.is_connected(step_dust.trigger_dust):
+			bounce_animator.step_landed.connect(step_dust.trigger_dust)
+	set_facing_dir(facing_dir)
+
+	if is_faction_leader and faction_id > SquadManager.PLAYER_FACTION_ID:
+		var chosen_color: Color = (
+			leader_color_override
+			if leader_color_override.a > 0.01
+			else SquadManager.get_faction_color(faction_id)
+		)
+		SquadManager.register_leader(faction_id, self, chosen_color)
+		_ensure_bot_brain()
+		faction_ring.set_leader_style(true)
+		current_state = AIState.BOT_LEADER
+	else:
+		is_faction_leader = false
+		SquadManager.register_unit(faction_id, self)
+		faction_ring.set_leader_style(false)
+		current_state = AIState.IDLE if faction_id == SquadManager.NEUTRAL_FACTION_ID else AIState.FOLLOW
+
+	_apply_faction_visuals(SquadManager.get_faction_color(faction_id))
+	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(SquadManager):
+		if is_faction_leader:
+			SquadManager.unregister_leader(faction_id, self)
+		else:
+			SquadManager.unregister_unit(faction_id, self)
+
+
+func get_faction_id() -> int:
+	return faction_id
+
+
+func get_class_type() -> UnitClassProfile.UnitClassType:
+	if class_profile != null:
+		return class_profile.class_type
+	return UnitClassProfile.UnitClassType.MUSCULAR
+
+
+func get_class_profile() -> UnitClassProfile:
+	return class_profile
+
+
+func get_flee_hp_ratio() -> float:
+	if class_profile != null:
+		return class_profile.flee_hp_ratio
+	return 0.15
+
+
+func get_power_weight() -> float:
+	if class_profile != null:
+		return class_profile.power_weight
+	return 1.0
+
+
+func get_body_index() -> int:
+	if is_instance_valid(body_visual):
+		return body_visual.get_body_index()
+	return body_index
+
+
+func set_body_index(index: int) -> void:
+	body_index = index
+	if is_instance_valid(body_visual):
+		body_visual.set_body_index(index)
+		body_index = body_visual.get_body_index()
+
+
+func get_max_body_index() -> int:
+	var visual: BodyVisualComponent = body_visual if is_instance_valid(body_visual) else (get_node_or_null("BodyVisualComponent") as BodyVisualComponent)
+	if visual != null:
+		return visual.get_max_body_index()
+	return 14
+
+
+func get_bot_rally_target() -> Node3D:
+	if is_faction_leader and is_instance_valid(_bot_brain):
+		return _bot_brain.get_rally_target()
+	return null
+
+
+func set_facing_dir(dir_xz: Vector3) -> void:
+	var flat: Vector3 = Vector3(dir_xz.x, 0.0, dir_xz.z)
+	if flat.length_squared() < 0.0001:
+		return
+	facing_dir = flat.normalized()
+	if is_instance_valid(body_visual):
+		body_visual.set_facing_dir(facing_dir)
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.set_facing_dir(facing_dir)
+	if is_instance_valid(facing_indicator):
+		facing_indicator.set_facing_direction(facing_dir)
+
+
+func apply_knockback_impulse(impulse: Vector3) -> void:
+	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
+
+
+func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
+	if _is_dying:
+		return
+
+	faction_id = p_faction_id
+	is_faction_leader = true
+	_ensure_bot_brain()
+	faction_ring.set_leader_style(true)
+	_apply_faction_visuals(faction_color)
+	current_state = AIState.BOT_LEADER
+	body_visual.play_transfer_pop(faction_color)
+	faction_ring.play_pulse()
+
+
+func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void:
+	if _is_dying:
+		return
+
+	is_faction_leader = false
+	_remove_bot_brain()
+	faction_ring.set_leader_style(false)
+
+	faction_id = new_faction_id
+	health_component.set_faction_id(new_faction_id)
+	health_component.reset_health()
+	health_component.set_invulnerable(0.30)
+	melee_combat_component.set_faction_id(new_faction_id)
+	melee_combat_component.enabled = true
+	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
+
+	_current_target = null
+	_provoked_target = null
+	_provoked_timer = 0.0
+	_knockback_velocity = Vector3.ZERO
+	SquadManager.release_attack_slot(self)
+	current_state = AIState.FOLLOW if faction_id > SquadManager.NEUTRAL_FACTION_ID else AIState.IDLE
+
+	_apply_faction_visuals(faction_color)
+	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+	body_visual.play_conversion_pop(faction_color)
+	faction_ring.play_pulse()
+
+
+func deactivate_for_transfer() -> void:
+	_is_dying = true
+	is_faction_leader = false
+	_remove_bot_brain()
+	melee_combat_component.enabled = false
+	if is_instance_valid(bounce_animator):
+		bounce_animator.set_enabled(false)
+	health_component.is_dead = true
+	set_physics_process(false)
+	if is_instance_valid(SquadManager):
+		SquadManager.unregister_unit(faction_id, self)
+	queue_free()
+
+
+func _physics_process(delta: float) -> void:
+	if _is_dying:
+		return
+
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+
+	# Maç başlangıcı kamera turunda (INTRO) veya GAME_OVER durumunda yapay zeka donar.
+	if not SquadManager.is_gameplay_active():
+		velocity.x = move_toward(velocity.x, 0.0, move_acceleration * delta)
+		velocity.z = move_toward(velocity.z, 0.0, move_acceleration * delta)
+		move_and_slide()
+		return
+
+	if _provoked_timer > 0.0:
+		_provoked_timer = maxf(0.0, _provoked_timer - delta)
+		if _provoked_timer <= 0.0:
+			_provoked_target = null
+
+	_knockback_velocity = _knockback_velocity.move_toward(Vector3.ZERO, knockback_decay * delta)
+
+	var desired_move_xz: Vector3 = Vector3.ZERO
+	var separation_xz: Vector3 = Vector3.ZERO
+
+	if not melee_combat_component.is_in_hitstop():
+		desired_move_xz = _compute_ai_velocity(delta)
+		separation_xz = _compute_separation_force()
+		_update_ai_facing(desired_move_xz)
+
+	var target_xz: Vector3 = desired_move_xz + separation_xz + _knockback_velocity
+	var step: float = move_acceleration * delta
+	velocity.x = move_toward(velocity.x, target_xz.x, step)
+	velocity.z = move_toward(velocity.z, target_xz.z, step)
+
+	move_and_slide()
+
+
+func _compute_ai_velocity(delta: float) -> Vector3:
+	if is_faction_leader and is_instance_valid(_bot_brain):
+		current_state = AIState.BOT_LEADER
+		melee_combat_component.enabled = true
+		var leader_vel: Vector3 = _bot_brain.compute_leader_velocity(delta)
+		_current_target = _bot_brain.get_combat_target()
+		return leader_vel
+
+	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		return _compute_neutral_ai(delta)
+
+	return _compute_follower_ai()
+
+
+func _compute_neutral_ai(delta: float) -> Vector3:
+	var move_speed: float = stats.get_effective_move_speed()
+	var attack_range: float = stats.get_effective_attack_range()
+
+	var enemy: Node3D = null
+	if is_instance_valid(_provoked_target) and _is_valid_hostile_target(_provoked_target):
+		enemy = _provoked_target
+	else:
+		# Tarafsız birimler sadece yakın çevrelerindeki hedeflere bulaşır.
+		enemy = melee_combat_component.find_nearest_enemy(stats.get_effective_detection_range() * 0.62)
+
+	if enemy != null:
+		_current_target = enemy
+		var engage_vel: Vector3 = _compute_target_engagement(enemy, move_speed, attack_range, true)
+		return engage_vel
+
+	SquadManager.release_attack_slot(self)
+	_current_target = null
+	_state_timer -= delta
+
+	if current_state == AIState.WANDER:
+		var to_wander: Vector3 = _horizontal_delta(global_position, _wander_target)
+		if to_wander.length() <= 0.45 or _state_timer <= 0.0:
+			current_state = AIState.IDLE
+			_state_timer = randf_range(wander_pause_min, wander_pause_max)
+			return Vector3.ZERO
+		return to_wander.normalized() * (move_speed * 0.42)
+
+	current_state = AIState.IDLE
+	if _state_timer <= 0.0:
+		var angle: float = randf_range(0.0, TAU)
+		var dist_offset: float = randf_range(0.8, wander_radius)
+		_wander_target = _home_position + Vector3(cos(angle) * dist_offset, 0.0, sin(angle) * dist_offset)
+		current_state = AIState.WANDER
+		_state_timer = randf_range(1.6, 3.0)
+
+	return Vector3.ZERO
+
+
+func _compute_follower_ai() -> Vector3:
+	var move_speed: float = stats.get_effective_move_speed()
+	var attack_range: float = stats.get_effective_attack_range()
+	var leader: Node3D = SquadManager.get_faction_leader(faction_id)
+
+	var to_leader: Vector3 = Vector3.ZERO
+	var dist_to_leader: float = 0.0
+	var has_leader: bool = is_instance_valid(leader)
+	if has_leader:
+		to_leader = _horizontal_delta(global_position, leader.global_position)
+		dist_to_leader = to_leader.length()
+
+		# Leash kuralı: Liderden çok uzaklaştıysa savaşı bırak ve hızla dön.
+		if dist_to_leader > leash_distance:
+			current_state = AIState.RETURN_TO_LEADER
+			_current_target = null
+			melee_combat_component.enabled = false
+			SquadManager.release_attack_slot(self)
+
+		if current_state == AIState.RETURN_TO_LEADER:
+			if dist_to_leader <= leash_resume_distance:
+				current_state = AIState.FOLLOW
+				melee_combat_component.enabled = true
+			else:
+				return to_leader.normalized() * (move_speed * 1.25)
+
+	if not melee_combat_component.enabled:
+		melee_combat_component.enabled = true
+
+	var enemy: Node3D = melee_combat_component.find_nearest_enemy()
+	if enemy == null and has_leader and leader.has_method("get_bot_rally_target"):
+		var rally: Node3D = leader.call("get_bot_rally_target") as Node3D
+		if is_instance_valid(rally) and _is_valid_hostile_target(rally):
+			if _horizontal_delta(global_position, rally.global_position).length_squared() <= 144.0:
+				enemy = rally
+
+	if enemy != null:
+		_current_target = enemy
+
+		# SKINNY sınıfı düşük candayken kısa süreli geri çekilip mesafe açar.
+		if get_class_type() == UnitClassProfile.UnitClassType.SKINNY and health_component.get_health_ratio() <= get_flee_hp_ratio():
+			current_state = AIState.KITE_RETREAT
+			SquadManager.release_attack_slot(self)
+			var away: Vector3 = _horizontal_delta(enemy.global_position, global_position)
+			var retreat_dir: Vector3 = away.normalized() if away.length_squared() > 0.001 else Vector3.RIGHT
+			if has_leader and dist_to_leader > 2.5:
+				retreat_dir = (retreat_dir * 0.65 + to_leader.normalized() * 0.55).normalized()
+			return retreat_dir * move_speed
+
+		return _compute_target_engagement(enemy, move_speed, attack_range, faction_id != SquadManager.PLAYER_FACTION_ID)
+
+	SquadManager.release_attack_slot(self)
+	_current_target = null
+	current_state = AIState.FOLLOW
+
+	if has_leader:
+		var slot_pos: Vector3 = _compute_formation_slot_position(leader)
+		var to_slot: Vector3 = _horizontal_delta(global_position, slot_pos)
+		var slot_dist: float = to_slot.length()
+		if slot_dist > 0.65:
+			var speed_factor: float = 1.15 if dist_to_leader > follow_stop_distance * 2.2 else 1.0
+			return to_slot.normalized() * (move_speed * speed_factor)
+
+	return Vector3.ZERO
+
+
+func _compute_target_engagement(
+	enemy: Node3D,
+	move_speed: float,
+	attack_range: float,
+	respect_player_slots: bool
+) -> Vector3:
+	var to_enemy: Vector3 = _horizontal_delta(global_position, enemy.global_position)
+	var dist: float = to_enemy.length()
+	if dist < 0.001:
+		current_state = AIState.ATTACK
+		return Vector3.ZERO
+
+	# Oyuncuya karşı eşzamanlı saldırgan limiti (Anti-Dogpile)
+	if respect_player_slots:
+		var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+		if enemy == player_leader:
+			if not SquadManager.request_attack_slot(self, player_leader):
+				current_state = AIState.ORBIT_WAIT
+				return _compute_orbit_wait_velocity(to_enemy, dist, move_speed)
+
+	# Tarafsız/zayıf birimlerin oyuncuya yapışmasını önlemek için makul yaklaşma
+	if dist <= attack_range * 0.85:
+		current_state = AIState.ATTACK
+		return Vector3.ZERO
+
+	current_state = AIState.CHASE
+	return (to_enemy / dist) * move_speed
+
+
+func _compute_orbit_wait_velocity(to_enemy: Vector3, dist: float, move_speed: float) -> Vector3:
+	var dir_to: Vector3 = to_enemy / maxf(0.001, dist)
+	var tangent: Vector3 = dir_to.cross(Vector3.UP).normalized() * _orbit_sign
+	var radial: Vector3 = Vector3.ZERO
+
+	if dist < _orbit_radius - 0.4:
+		radial = -dir_to * 0.9
+	elif dist > _orbit_radius + 0.5:
+		radial = dir_to * 0.75
+
+	var orbit_vec: Vector3 = radial + tangent * 0.65
+	if orbit_vec.length_squared() < 0.001:
+		return Vector3.ZERO
+	return orbit_vec.normalized() * (move_speed * 0.72)
+
+
+func _compute_formation_slot_position(leader: Node3D) -> Vector3:
+	var members: Array[Node3D] = SquadManager.get_faction_members(faction_id)
+	var count: int = maxi(1, members.size())
+	var idx: int = members.find(self)
+	if idx == -1:
+		idx = get_instance_id() % count
+
+	var leader_forward: Vector3 = Vector3.RIGHT
+	if leader.get("facing_dir") is Vector3:
+		var lf: Vector3 = leader.get("facing_dir") as Vector3
+		if lf.length_squared() > 0.001:
+			leader_forward = lf.normalized()
+
+	var base_radius: float = follow_stop_distance
+	var forward_bias: float = 0.0
+	match get_class_type():
+		UnitClassProfile.UnitClassType.FAT:
+			base_radius = follow_stop_distance * 0.88
+			forward_bias = 0.65
+		UnitClassProfile.UnitClassType.SKINNY:
+			base_radius = follow_stop_distance * 1.25
+			forward_bias = -0.45
+		UnitClassProfile.UnitClassType.MUSCULAR:
+			base_radius = follow_stop_distance * 1.05
+			forward_bias = 0.15
+
+	var ring_tier: int = idx / 6
+	var ring_radius: float = base_radius + float(ring_tier) * 1.15
+	var angle: float = (TAU * float(idx % 6) / float(mini(6, count))) + float(ring_tier) * 0.55
+	var offset: Vector3 = Vector3(cos(angle) * ring_radius, 0.0, sin(angle) * ring_radius)
+	return leader.global_position + offset + leader_forward * forward_bias
+
+
+func _update_ai_facing(desired_move_xz: Vector3) -> void:
+	if (
+		current_state == AIState.ATTACK
+		or current_state == AIState.CHASE
+		or current_state == AIState.ORBIT_WAIT
+		or (current_state == AIState.BOT_LEADER and _current_target != null)
+	) and is_instance_valid(_current_target):
+		var to_enemy: Vector3 = _horizontal_delta(global_position, _current_target.global_position)
+		if to_enemy.length_squared() > 0.0001:
+			set_facing_dir(to_enemy)
+			return
+
+	if desired_move_xz.length_squared() > 0.04:
+		set_facing_dir(desired_move_xz)
+
+
+func _compute_separation_force() -> Vector3:
+	if separation_radius <= 0.0 or separation_weight <= 0.0:
+		return Vector3.ZERO
+
+	var allies: Array[Node3D] = SquadManager.get_faction_allies(faction_id, self)
+	if allies.is_empty():
+		return Vector3.ZERO
+
+	var push: Vector3 = Vector3.ZERO
+	var radius_sq: float = separation_radius * separation_radius
+
+	for ally: Node3D in allies:
+		var offset: Vector3 = _horizontal_delta(ally.global_position, global_position)
+		var dist_sq: float = offset.length_squared()
+		if dist_sq >= radius_sq:
+			continue
+
+		var dir: Vector3
+		var dist: float = sqrt(dist_sq)
+		if dist < 0.001:
+			var angle: float = fposmod(float(get_instance_id() % 360), 360.0) * (PI / 180.0)
+			dir = Vector3(cos(angle), 0.0, sin(angle))
+		else:
+			dir = offset / dist
+
+		var strength: float = (separation_radius - dist) / separation_radius
+		push += dir * strength
+
+	var max_sep_speed: float = stats.get_effective_move_speed() * 0.85
+	var result: Vector3 = push * separation_weight
+	if result.length() > max_sep_speed:
+		result = result.normalized() * max_sep_speed
+	return result
+
+
+func _apply_faction_visuals(faction_color: Color) -> void:
+	faction_ring.set_faction_color(faction_color)
+	facing_indicator.set_indicator_color(faction_color)
+
+	var base_tint: Color
+	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		base_tint = Color(0.95, 0.90, 0.90, 1.0)
+	elif is_faction_leader:
+		base_tint = Color.WHITE.lerp(faction_color, 0.25)
+	else:
+		base_tint = Color.WHITE.lerp(faction_color, 0.36)
+
+	body_visual.set_base_tint(base_tint)
+	health_bar_3d.set_bar_color(faction_color)
+
+
+func _ensure_bot_brain() -> void:
+	if is_instance_valid(_bot_brain):
+		_bot_brain.setup(self, health_component)
+		return
+	_bot_brain = get_node_or_null("BotBrainComponent") as BotBrainComponent
+	if _bot_brain == null:
+		_bot_brain = BotBrainComponent.new()
+		_bot_brain.name = "BotBrainComponent"
+		add_child(_bot_brain)
+	_bot_brain.setup(self, health_component)
+
+
+func _remove_bot_brain() -> void:
+	if is_instance_valid(_bot_brain):
+		_bot_brain.queue_free()
+		_bot_brain = null
+
+
+func _is_valid_hostile_target(node: Node3D) -> bool:
+	if not is_instance_valid(node) or node.is_queued_for_deletion() or node == self:
+		return false
+	var h: HealthComponent = node.get_node_or_null("HealthComponent") as HealthComponent
+	if h == null or h.is_dead:
+		return false
+	if not SquadManager.is_hostile(faction_id, h.faction_id):
+		return false
+	if faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace():
+		if node == SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID):
+			return false
+	return true
+
+
+func _on_damaged(_amount: float, _current_hp: float, _max_hp: float) -> void:
+	if is_instance_valid(health_component.last_attacker):
+		_provoked_target = health_component.last_attacker
+		_provoked_timer = 5.0
+
+	if melee_combat_component.last_melee_feedback_frame != Engine.get_physics_frames():
+		body_visual.play_hit_flash()
+
+
+func _on_health_changed(current_hp: float, max_hp: float) -> void:
+	health_bar_3d.update_health(current_hp, max_hp)
+
+
+func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
+	SquadManager.release_attack_slot(self)
+	var was_bot_leader: bool = is_faction_leader
+	var old_faction_id: int = faction_id
+	var death_pos: Vector3 = global_position
+
+	if was_bot_leader:
+		is_faction_leader = false
+		_remove_bot_brain()
+		faction_ring.set_leader_style(false)
+		SquadManager.unregister_leader(old_faction_id, self)
+
+	if killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
+		SquadManager.convert_unit(self, killer_faction_id)
+		if was_bot_leader:
+			SquadManager.promote_new_leader(old_faction_id, death_pos)
+		return
+
+	# Tarafsız düşman tarafından öldürüldüyse kalıcı olarak sahneden silinir.
+	_is_dying = true
+	melee_combat_component.enabled = false
+	if is_instance_valid(bounce_animator):
+		bounce_animator.set_enabled(false)
+	SquadManager.unregister_unit(old_faction_id, self)
+	if was_bot_leader:
+		SquadManager.promote_new_leader(old_faction_id, death_pos)
+	health_bar_3d.visible = false
+	facing_indicator.visible = false
+	set_physics_process(false)
+	body_visual.play_death_fade(queue_free)
+
+
+func _horizontal_delta(from_pos: Vector3, to_pos: Vector3) -> Vector3:
+	var diff: Vector3 = to_pos - from_pos
+	diff.y = 0.0
+	return diff

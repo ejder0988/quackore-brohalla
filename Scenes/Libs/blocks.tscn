@@ -2,7 +2,7 @@
 
 [ext_resource type="Texture2D" uid="uid://bm22rs2ydkvhj" path="res://Scenes/test_b5nq3f.png" id="1_vgpcy"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_uwrka"]
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rkfla"]
 resource_name = "Material"
 cull_mode = 2
 albedo_texture = ExtResource("1_vgpcy")
@@ -10,7 +10,7 @@ roughness = 0.5
 texture_filter = 2
 metadata/_gltf_primary_texture_coord = 0
 
-[sub_resource type="ArrayMesh" id="ArrayMesh_ek5n1"]
+[sub_resource type="ArrayMesh" id="ArrayMesh_151v2"]
 _surfaces = [{
 "aabb": AABB(-0.5, -0.5, -0.5, 1, 1, 1),
 "format": 34896613377,
@@ -32,7 +32,7 @@ _surfaces = [{
 "format": 34896613399,
 "index_count": 36,
 "index_data": PackedByteArray("AAABAAIAAAADAAEABAAFAAYABAAHAAUACAAJAAoACAALAAkADAANAA4ADAAPAA0AEAARABIAEAATABEAFAAVABYAFAAXABUA"),
-"material": SubResource("StandardMaterial3D_uwrka"),
+"material": SubResource("StandardMaterial3D_rkfla"),
 "name": "Material",
 "primitive": 3,
 "uv_scale": Vector4(0, 0, 0, 0),
@@ -40,7 +40,7 @@ _surfaces = [{
 "vertex_data": PackedByteArray("/////wAA3f8AAP/////d/wAA//8AAN3/////////3f///wAA///QvwAA/////9C/////////0L8AAAAA///QvwAAAAD//znVAAD//wAAOdUAAP////851QAAAAAAADnVAAAAAAAA/7///wAA////v///AAAAAP+/AAAAAP///7///wAAAAA51f///////znV/////wAAOdX//wAA//851QAAAAAAAP///////wAA//8AAP//AAD/////AAAAAP//EcAkABHAJAARwCQAEcAkAP////////////////////8z1WTVM9Vk1TPVZNUz1WTVkQC2f5EAtn+RALZ/kQC2f8sqmirLKpoqyyqaKssqmiravyPA2r8jwNq/I8DavyPA")
 }]
 blend_shape_mode = 0
-shadow_mesh = SubResource("ArrayMesh_ek5n1")
+shadow_mesh = SubResource("ArrayMesh_151v2")
 
 [sub_resource type="ConcavePolygonShape3D" id="ConcavePolygonShape3D_vgpcy"]
 data = PackedVector3Array(0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5)
@@ -54,7 +54,3 @@ mesh = SubResource("ArrayMesh_fv2lf")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Grass/StaticBody3D" unique_id=1027783300]
 shape = SubResource("ConcavePolygonShape3D_vgpcy")
-
-[node name="TestGrass" type="MeshInstance3D" parent="." unique_id=1281044459]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0088758, 0, 0)
-mesh = SubResource("ArrayMesh_fv2lf")

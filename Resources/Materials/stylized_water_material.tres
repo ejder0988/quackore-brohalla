@@ -1,0 +1,49 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://Shaders/stylized_water.gdshader" id="1_water"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_wave_a"]
+noise_type = 3
+seed = 11
+frequency = 0.032
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_wave_a"]
+seamless = true
+seamless_blend_skirt = 0.25
+noise = SubResource("FastNoiseLite_wave_a")
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_wave_b"]
+noise_type = 3
+seed = 77
+frequency = 0.048
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_wave_b"]
+seamless = true
+seamless_blend_skirt = 0.25
+noise = SubResource("FastNoiseLite_wave_b")
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_water")
+shader_parameter/shallow_color = Color(0.24, 0.72, 0.78, 0.72)
+shader_parameter/deep_color = Color(0.08, 0.3, 0.48, 0.94)
+shader_parameter/depth_fade_distance = 3.2
+shader_parameter/refraction_strength = 0.015
+shader_parameter/roughness = 0.14
+shader_parameter/specular = 0.65
+shader_parameter/wave_uv_scale = 0.18
+shader_parameter/sync_with_global_wind = true
+shader_parameter/wave_direction_a = Vector2(1, 0.35)
+shader_parameter/wave_direction_b = Vector2(-0.45, 0.85)
+shader_parameter/wave_speed_a = 0.045
+shader_parameter/wave_speed_b = 0.032
+shader_parameter/vertex_wave_height = 0.035
+shader_parameter/normal_perturbation = 0.28
+shader_parameter/foam_color = Color(0.95, 0.98, 1, 0.92)
+shader_parameter/foam_distance = 0.55
+shader_parameter/foam_edge_softness = 0.18
+shader_parameter/foam_noise_cutoff = 0.36
+shader_parameter/wave_noise_a = SubResource("NoiseTexture2D_wave_a")
+shader_parameter/wave_noise_b = SubResource("NoiseTexture2D_wave_b")

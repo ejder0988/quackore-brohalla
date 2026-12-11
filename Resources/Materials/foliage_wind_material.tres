@@ -1,0 +1,23 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://Shaders/wind_sway.gdshader" id="1_wind"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_wind")
+shader_parameter/albedo_tint = Color(1, 1, 1, 1)
+shader_parameter/alpha_scissor_threshold = 0.5
+shader_parameter/roughness = 0.85
+shader_parameter/specular = 0.15
+shader_parameter/normal_scale = 0.0
+shader_parameter/use_global_wind = true
+shader_parameter/wind_direction = Vector2(1, 0.45)
+shader_parameter/wind_speed = 1.0
+shader_parameter/wind_strength = 1.0
+shader_parameter/wave_spatial_frequency = 0.55
+shader_parameter/flutter_amount = 0.16
+shader_parameter/use_uv_mask = true
+shader_parameter/invert_uv_y = false
+shader_parameter/height_mask_min = 0.0
+shader_parameter/height_mask_max = 1.0
+shader_parameter/sway_bend_power = 1.6

@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://c4q8nbimn1cb8"]
+
+[ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+class_type = 2
+display_name = "Şişman"
+max_hp = 175.0
+move_speed = 2.9
+damage = 13.0
+attack_cooldown = 1.45
+attack_range = 1.95
+detection_range = 7.0
+auto_block_chance = 0.4
+knockback_resistance = 0.65
+knockback_dealt_multiplier = 1.1
+flee_hp_ratio = 0.0
+power_weight = 1.25
+walk_bounce_frequency = 2.05
+walk_hop_height = 0.17
+dust_amount = 11
+dust_scale_multiplier = 1.45
+dust_lifetime = 0.42
+dust_velocity = 1.9
+dust_emission_radius = 0.38
+dust_heavy_ring = true

@@ -1,0 +1,75 @@
+class_name HealthComponent
+extends Node
+
+signal damaged(amount: float, current_hp: float, max_hp: float)
+signal health_changed(current_hp: float, max_hp: float)
+signal died(victim: Node3D, killer: Node3D, killer_faction_id: int)
+
+@export var max_hp: float = 100.0
+@export var faction_id: int = 0
+
+var current_hp: float = 100.0
+var is_dead: bool = false
+var last_attacker: Node3D = null
+
+var _invulnerable_timer: float = 0.0
+
+
+func _ready() -> void:
+	max_hp = maxf(1.0, max_hp)
+	current_hp = max_hp
+	is_dead = false
+
+
+func _physics_process(delta: float) -> void:
+	if _invulnerable_timer > 0.0:
+		_invulnerable_timer = maxf(0.0, _invulnerable_timer - delta)
+
+
+func initialize(p_max_hp: float, p_faction_id: int) -> void:
+	max_hp = maxf(1.0, p_max_hp)
+	faction_id = p_faction_id
+	current_hp = max_hp
+	is_dead = false
+	last_attacker = null
+	health_changed.emit(current_hp, max_hp)
+
+
+func set_faction_id(new_faction_id: int) -> void:
+	faction_id = new_faction_id
+
+
+func set_invulnerable(duration: float) -> void:
+	_invulnerable_timer = maxf(_invulnerable_timer, duration)
+
+
+func is_invulnerable() -> bool:
+	return _invulnerable_timer > 0.0
+
+
+func take_damage(amount: float, attacker: Node3D, attacker_faction_id: int) -> void:
+	if is_dead or amount <= 0.0 or _invulnerable_timer > 0.0:
+		return
+	if not SquadManager.is_hostile(attacker_faction_id, faction_id):
+		return
+
+	last_attacker = attacker
+	current_hp = maxf(0.0, current_hp - amount)
+	damaged.emit(amount, current_hp, max_hp)
+	health_changed.emit(current_hp, max_hp)
+
+	if current_hp <= 0.0:
+		is_dead = true
+		var victim: Node3D = get_parent() as Node3D
+		died.emit(victim, attacker, attacker_faction_id)
+
+
+func reset_health() -> void:
+	is_dead = false
+	current_hp = max_hp
+	last_attacker = null
+	health_changed.emit(current_hp, max_hp)
+
+
+func get_health_ratio() -> float:
+	return clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="UnitClassRegistry" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/unit_class_registry.gd" id="1_registry"]
+[ext_resource type="Resource" path="res://Resources/Classes/class_skinny.tres" id="2_skinny"]
+[ext_resource type="Resource" path="res://Resources/Classes/class_muscular.tres" id="3_muscular"]
+[ext_resource type="Resource" path="res://Resources/Classes/class_fat.tres" id="4_fat"]
+
+[resource]
+script = ExtResource("1_registry")
+skinny_profile = ExtResource("2_skinny")
+muscular_profile = ExtResource("3_muscular")
+fat_profile = ExtResource("4_fat")
+skinny_weight = 0.4
+muscular_weight = 0.35
+fat_weight = 0.25

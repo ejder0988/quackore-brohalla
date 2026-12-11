@@ -1,0 +1,528 @@
+class_name MeleeCombatComponent
+extends Node3D
+
+signal attacked(target: Node3D, damage: float)
+signal hit_landed(target: Node3D, damage: float)
+signal hit_blocked(attacker: Node3D, defender: Node3D)
+signal blocked_incoming(attacker: Node3D)
+
+
+class MeleeHitData:
+	var damage: float = 0.0
+	var attacker: Node3D = null
+	var attacker_combat: MeleeCombatComponent = null
+	var attacker_faction_id: int = 0
+	var hit_direction: Vector3 = Vector3.RIGHT
+	var knockback_multiplier: float = 1.0
+
+	func _init(
+		p_damage: float,
+		p_attacker: Node3D,
+		p_attacker_combat: MeleeCombatComponent,
+		p_attacker_faction_id: int,
+		p_hit_direction: Vector3,
+		p_knockback_multiplier: float = 1.0
+	) -> void:
+		damage = p_damage
+		attacker = p_attacker
+		attacker_combat = p_attacker_combat
+		attacker_faction_id = p_attacker_faction_id
+		hit_direction = p_hit_direction
+		knockback_multiplier = p_knockback_multiplier
+
+
+@export var enabled: bool = true
+@export var faction_id: int = 0
+
+@export_group("Yakın Dövüş Ayarları")
+@export var attack_arc_degrees: float = 110.0
+@export var hit_all_in_arc: bool = false
+@export var punch_pose_duration: float = 0.18
+@export var pre_attack_windup: float = 0.12
+@export var lunge_distance: float = 0.38
+@export var max_vertical_attack_delta: float = 2.0
+
+@export_group("Blok Ayarları")
+@export_range(0.0, 1.0) var auto_block_chance: float = 0.28
+@export var block_cooldown: float = 1.4
+@export var block_pose_duration: float = 0.28
+@export_range(0.0, 1.0) var block_damage_multiplier: float = 0.0
+@export var auto_face_attacker_on_block: bool = true
+@export var allow_manual_block: bool = true
+
+@export_group("Darbe ve Blok Hissiyatı")
+@export var hit_knockback_impulse: float = 3.6
+@export var guard_pushback_impulse: float = 4.6
+@export var attacker_recoil_impulse: float = 4.2
+@export var block_hitstop_duration: float = 0.05
+@export_range(0.0, 1.0) var knockback_resistance: float = 0.0
+@export var knockback_dealt_multiplier: float = 1.0
+
+var facing_dir: Vector3 = Vector3.RIGHT
+var current_target: Node3D = null
+var is_manual_blocking: bool = false
+var last_melee_feedback_frame: int = -1
+
+var _owner_node: Node3D = null
+var _owner_health: HealthComponent = null
+var _stats: UnitStats = null
+var _body_visual: BodyVisualComponent = null
+
+var _attack_cooldown_timer: float = 0.0
+var _block_cooldown_timer: float = 0.0
+var _pose_timer: float = 0.0
+var _hitstop_timer: float = 0.0
+var _windup_timer: float = 0.0
+var _is_winding_up: bool = false
+var _active_pose: BodyVisualComponent.Pose = BodyVisualComponent.Pose.IDLE
+
+var _detection_area: Area3D = null
+var _detection_shape: CollisionShape3D = null
+
+
+func _ready() -> void:
+	_ensure_detection_area()
+
+
+func setup(
+	p_owner: Node3D,
+	p_health: HealthComponent,
+	p_stats: UnitStats,
+	p_body_visual: BodyVisualComponent,
+	p_faction_id: int
+) -> void:
+	_owner_node = p_owner
+	_owner_health = p_health
+	_stats = p_stats
+	_body_visual = p_body_visual
+	faction_id = p_faction_id
+	_ensure_detection_area()
+	sync_detection_radius()
+
+
+func apply_class_profile(profile: UnitClassProfile) -> void:
+	if profile == null:
+		return
+	auto_block_chance = profile.auto_block_chance
+	knockback_resistance = profile.knockback_resistance
+	knockback_dealt_multiplier = profile.knockback_dealt_multiplier
+	sync_detection_radius()
+
+
+func set_faction_id(new_faction_id: int) -> void:
+	faction_id = new_faction_id
+	_is_winding_up = false
+	_windup_timer = 0.0
+	if current_target != null and not _is_valid_target(current_target):
+		current_target = null
+
+
+func set_facing_dir(dir_xz: Vector3) -> void:
+	var flat: Vector3 = Vector3(dir_xz.x, 0.0, dir_xz.z)
+	if flat.length_squared() < 0.0001:
+		return
+	facing_dir = flat.normalized()
+
+
+func set_manual_blocking(blocking: bool) -> void:
+	var new_state: bool = allow_manual_block and blocking
+	if is_manual_blocking == new_state:
+		return
+	is_manual_blocking = new_state
+	if is_manual_blocking:
+		_is_winding_up = false
+		_windup_timer = 0.0
+		_set_pose(BodyVisualComponent.Pose.BLOCK)
+	elif _pose_timer <= 0.0:
+		_set_pose(BodyVisualComponent.Pose.IDLE)
+
+
+func is_in_hitstop() -> bool:
+	return _hitstop_timer > 0.0
+
+
+func sync_detection_radius() -> void:
+	if _stats == null or not is_instance_valid(_detection_shape):
+		return
+	var sphere: SphereShape3D = _detection_shape.shape as SphereShape3D
+	if sphere == null:
+		sphere = SphereShape3D.new()
+		_detection_shape.shape = sphere
+	sphere.radius = _stats.get_effective_detection_range()
+
+
+func _physics_process(delta: float) -> void:
+	if not SquadManager.is_gameplay_active():
+		_is_winding_up = false
+		_windup_timer = 0.0
+		return
+
+	if not is_instance_valid(_owner_node) or _stats == null:
+		return
+	if _owner_health != null and _owner_health.is_dead:
+		return
+
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		return
+
+	if _attack_cooldown_timer > 0.0:
+		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
+	if _block_cooldown_timer > 0.0:
+		_block_cooldown_timer = maxf(0.0, _block_cooldown_timer - delta)
+
+	if _pose_timer > 0.0:
+		_pose_timer = maxf(0.0, _pose_timer - delta)
+		if _pose_timer <= 0.0:
+			if is_manual_blocking:
+				_set_pose(BodyVisualComponent.Pose.BLOCK)
+			else:
+				_set_pose(BodyVisualComponent.Pose.IDLE)
+	elif is_manual_blocking and _active_pose != BodyVisualComponent.Pose.BLOCK:
+		_set_pose(BodyVisualComponent.Pose.BLOCK)
+
+	if not enabled or is_manual_blocking:
+		_is_winding_up = false
+		_windup_timer = 0.0
+		return
+
+	var attack_range: float = _stats.get_effective_attack_range()
+
+	if _is_winding_up:
+		_windup_timer -= delta
+		if _windup_timer <= 0.0:
+			_is_winding_up = false
+			var targets_now: Array[Node3D] = find_enemies_in_attack_arc(attack_range * 1.08)
+			if not targets_now.is_empty():
+				_perform_melee_attack(targets_now)
+		return
+
+	var targets: Array[Node3D] = find_enemies_in_attack_arc(attack_range)
+	current_target = targets[0] if not targets.is_empty() else null
+
+	if not targets.is_empty() and _attack_cooldown_timer <= 0.0:
+		if pre_attack_windup > 0.0:
+			_is_winding_up = true
+			_windup_timer = pre_attack_windup
+			if is_instance_valid(_body_visual):
+				var back_local: Vector3 = (_owner_node.global_transform.basis.inverse() * (-facing_dir)).normalized()
+				_body_visual.play_punch_lunge(back_local, 0.12, pre_attack_windup * 0.7, 0.05)
+		else:
+			_perform_melee_attack(targets)
+
+
+func is_in_attack_arc(target_pos: Vector3) -> bool:
+	if not is_instance_valid(_owner_node):
+		return false
+	var to_target: Vector3 = target_pos - _owner_node.global_position
+	to_target.y = 0.0
+	if to_target.length_squared() < 0.0001:
+		return true
+	to_target = to_target.normalized()
+	var min_dot: float = cos(deg_to_rad(attack_arc_degrees * 0.5))
+	return facing_dir.dot(to_target) >= min_dot
+
+
+func find_nearest_enemy(max_range: float = -1.0, require_arc: bool = false) -> Node3D:
+	if not is_instance_valid(_owner_node) or _stats == null:
+		return null
+
+	var search_range: float = max_range if max_range > 0.0 else _stats.get_effective_detection_range()
+	var search_range_sq: float = search_range * search_range
+	var origin: Vector3 = _owner_node.global_position
+	var candidates: Array[Node3D] = _gather_candidates()
+
+	var nearest: Node3D = null
+	var nearest_dist_sq: float = search_range_sq
+
+	for candidate: Node3D in candidates:
+		if not _is_valid_target(candidate):
+			continue
+		var delta_vec: Vector3 = candidate.global_position - origin
+		if absf(delta_vec.y) > max_vertical_attack_delta:
+			continue
+		delta_vec.y = 0.0
+		var dist_sq: float = delta_vec.length_squared()
+		if dist_sq > nearest_dist_sq:
+			continue
+		if require_arc and not is_in_attack_arc(candidate.global_position):
+			continue
+		nearest_dist_sq = dist_sq
+		nearest = candidate
+
+	return nearest
+
+
+func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	if not is_instance_valid(_owner_node) or _stats == null:
+		return result
+
+	var range_sq: float = max_range * max_range
+	var origin: Vector3 = _owner_node.global_position
+	var candidates: Array[Node3D] = _gather_candidates()
+
+	var scored: Array[Dictionary] = []
+	for candidate: Node3D in candidates:
+		if not _is_valid_target(candidate):
+			continue
+		var delta_vec: Vector3 = candidate.global_position - origin
+		if absf(delta_vec.y) > max_vertical_attack_delta:
+			continue
+		delta_vec.y = 0.0
+		var dist_sq: float = delta_vec.length_squared()
+		if dist_sq > range_sq:
+			continue
+		if not is_in_attack_arc(candidate.global_position):
+			continue
+		scored.append({
+			"node": candidate,
+			"dist_sq": dist_sq
+		})
+
+	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist_sq"]) < float(b["dist_sq"])
+	)
+
+	if hit_all_in_arc:
+		for entry: Dictionary in scored:
+			result.append(entry["node"] as Node3D)
+	elif not scored.is_empty():
+		result.append(scored[0]["node"] as Node3D)
+
+	return result
+
+
+func receive_melee_hit(hit_data: MeleeHitData) -> bool:
+	if not SquadManager.is_gameplay_active():
+		return false
+	if not is_instance_valid(_owner_node) or _owner_health == null or _owner_health.is_dead:
+		return false
+	if _owner_health.is_invulnerable():
+		return false
+	if not SquadManager.is_hostile(hit_data.attacker_faction_id, faction_id):
+		return false
+
+	var to_attacker: Vector3 = Vector3.ZERO
+	if is_instance_valid(hit_data.attacker):
+		to_attacker = hit_data.attacker.global_position - _owner_node.global_position
+		to_attacker.y = 0.0
+		if to_attacker.length_squared() > 0.0001:
+			to_attacker = to_attacker.normalized()
+
+	var is_from_front: bool = to_attacker == Vector3.ZERO or facing_dir.dot(to_attacker) >= 0.0
+	var did_block: bool = false
+
+	if is_manual_blocking and (auto_face_attacker_on_block or is_from_front):
+		did_block = true
+	elif _block_cooldown_timer <= 0.0 and auto_block_chance > 0.0 and (auto_face_attacker_on_block or is_from_front):
+		if randf() <= auto_block_chance:
+			did_block = true
+			_block_cooldown_timer = block_cooldown
+
+	last_melee_feedback_frame = Engine.get_physics_frames()
+
+	if did_block:
+		_handle_blocked_hit(hit_data, to_attacker)
+		return true
+
+	_handle_unblocked_hit(hit_data)
+	return false
+
+
+func apply_blocked_recoil(recoil_dir: Vector3, hitstop_duration: float) -> void:
+	_is_winding_up = false
+	_windup_timer = 0.0
+	_hitstop_timer = maxf(_hitstop_timer, hitstop_duration)
+	_pose_timer = maxf(_pose_timer, hitstop_duration + 0.08)
+	_set_pose(BodyVisualComponent.Pose.PUNCH)
+
+	if is_instance_valid(_body_visual):
+		_body_visual.play_recoil_hitstop(hitstop_duration)
+
+	if is_instance_valid(_owner_node):
+		var kb_factor: float = clampf(1.0 - knockback_resistance * 0.5, 0.25, 1.0)
+		if _owner_node.has_method("apply_knockback_impulse"):
+			_owner_node.call("apply_knockback_impulse", recoil_dir * (attacker_recoil_impulse * kb_factor))
+		if _owner_node.has_method("trigger_camera_shake"):
+			_owner_node.call("trigger_camera_shake", 0.11, 0.085)
+
+
+func _perform_melee_attack(targets: Array[Node3D]) -> void:
+	_attack_cooldown_timer = _stats.get_effective_attack_cooldown()
+	var damage_amount: float = _stats.get_effective_damage()
+
+	_set_pose(BodyVisualComponent.Pose.PUNCH)
+	_pose_timer = punch_pose_duration
+
+	if is_instance_valid(_body_visual):
+		var local_dir: Vector3 = (_owner_node.global_transform.basis.inverse() * facing_dir).normalized()
+		_body_visual.play_punch_lunge(local_dir, lunge_distance, 0.06, maxf(0.08, punch_pose_duration - 0.06))
+
+	for target: Node3D in targets:
+		if not _is_valid_target(target):
+			continue
+
+		var hit_dir: Vector3 = target.global_position - _owner_node.global_position
+		hit_dir.y = 0.0
+		hit_dir = hit_dir.normalized() if hit_dir.length_squared() > 0.0001 else facing_dir
+
+		attacked.emit(target, damage_amount)
+
+		var target_combat: MeleeCombatComponent = _get_combat_component(target)
+		if target_combat != null:
+			var hit_data := MeleeHitData.new(
+				damage_amount,
+				_owner_node,
+				self,
+				faction_id,
+				hit_dir,
+				knockback_dealt_multiplier
+			)
+			var was_blocked: bool = target_combat.receive_melee_hit(hit_data)
+			if was_blocked:
+				hit_blocked.emit(_owner_node, target)
+			else:
+				hit_landed.emit(target, damage_amount)
+		else:
+			var target_health: HealthComponent = _get_health_component(target)
+			if target_health != null:
+				target_health.take_damage(damage_amount, _owner_node, faction_id)
+				hit_landed.emit(target, damage_amount)
+
+
+func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
+	if auto_face_attacker_on_block and to_attacker.length_squared() > 0.0001:
+		facing_dir = to_attacker
+		if _owner_node.has_method("set_facing_dir"):
+			_owner_node.call("set_facing_dir", to_attacker)
+		elif is_instance_valid(_body_visual):
+			_body_visual.set_facing_dir(to_attacker)
+
+	_set_pose(BodyVisualComponent.Pose.BLOCK)
+	_pose_timer = maxf(_pose_timer, block_pose_duration)
+
+	if is_instance_valid(_body_visual):
+		_body_visual.play_guard_flash()
+
+	var kb_scale: float = clampf(1.0 - knockback_resistance, 0.1, 1.0) * hit_data.knockback_multiplier
+	if _owner_node.has_method("apply_knockback_impulse"):
+		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (guard_pushback_impulse * kb_scale))
+
+	if _owner_node.has_method("trigger_camera_shake"):
+		_owner_node.call("trigger_camera_shake", 0.12, 0.085)
+
+	if is_instance_valid(hit_data.attacker_combat):
+		hit_data.attacker_combat.apply_blocked_recoil(-hit_data.hit_direction, block_hitstop_duration)
+
+	var scene_root: Node = _get_vfx_parent()
+	if scene_root != null:
+		var midpoint: Vector3 = _owner_node.global_position
+		if is_instance_valid(hit_data.attacker):
+			midpoint = hit_data.attacker.global_position.lerp(_owner_node.global_position, 0.5)
+		CombatEffects.spawn_block_clash(scene_root, midpoint)
+
+	if block_damage_multiplier > 0.0:
+		var chip_damage: float = hit_data.damage * block_damage_multiplier
+		if chip_damage > 0.0:
+			_owner_health.take_damage(chip_damage, hit_data.attacker, hit_data.attacker_faction_id)
+
+	blocked_incoming.emit(hit_data.attacker)
+
+
+func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
+	if is_instance_valid(_body_visual):
+		_body_visual.play_hit_flash()
+
+	var kb_scale: float = clampf(1.0 - knockback_resistance, 0.1, 1.0) * hit_data.knockback_multiplier
+	if _owner_node.has_method("apply_knockback_impulse"):
+		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
+
+	if _owner_node.has_method("trigger_camera_shake"):
+		_owner_node.call("trigger_camera_shake", 0.055, 0.055)
+
+	var scene_root: Node = _get_vfx_parent()
+	if scene_root != null:
+		var attacker_color: Color = SquadManager.get_faction_color(hit_data.attacker_faction_id)
+		CombatEffects.spawn_hit_sparks(scene_root, _owner_node.global_position, hit_data.hit_direction, attacker_color)
+
+	_owner_health.take_damage(hit_data.damage, hit_data.attacker, hit_data.attacker_faction_id)
+
+
+func _set_pose(pose: BodyVisualComponent.Pose) -> void:
+	_active_pose = pose
+	if is_instance_valid(_body_visual):
+		_body_visual.set_pose(pose)
+
+
+func _gather_candidates() -> Array[Node3D]:
+	var candidates: Array[Node3D] = []
+	if is_instance_valid(_detection_area) and _detection_area.monitoring:
+		for body: Node3D in _detection_area.get_overlapping_bodies():
+			if not candidates.has(body):
+				candidates.append(body)
+
+	for combatant: Node3D in SquadManager.get_all_combatants():
+		if not candidates.has(combatant):
+			candidates.append(combatant)
+
+	return candidates
+
+
+func _is_valid_target(candidate: Node3D) -> bool:
+	if not is_instance_valid(candidate) or candidate.is_queued_for_deletion():
+		return false
+	if candidate == _owner_node:
+		return false
+	var target_health: HealthComponent = _get_health_component(candidate)
+	if target_health == null or target_health.is_dead:
+		return false
+	if not SquadManager.is_hostile(faction_id, target_health.faction_id):
+		return false
+
+	# Başlangıç ısınma süresinde yapay zeka oyuncuyu hedef almaz.
+	if faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace():
+		var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+		if candidate == player_leader:
+			return false
+
+	return true
+
+
+func _ensure_detection_area() -> void:
+	_detection_area = get_node_or_null("DetectionArea") as Area3D
+	if _detection_area == null:
+		_detection_area = Area3D.new()
+		_detection_area.name = "DetectionArea"
+		add_child(_detection_area)
+
+	_detection_area.collision_layer = 0
+	_detection_area.collision_mask = 2
+	_detection_area.monitoring = true
+	_detection_area.monitorable = false
+
+	_detection_shape = _detection_area.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if _detection_shape == null:
+		_detection_shape = CollisionShape3D.new()
+		_detection_shape.name = "CollisionShape3D"
+		var sphere := SphereShape3D.new()
+		sphere.radius = 7.0
+		_detection_shape.shape = sphere
+		_detection_area.add_child(_detection_shape)
+
+
+func _get_vfx_parent() -> Node:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	if tree.current_scene != null:
+		return tree.current_scene
+	return tree.root
+
+
+func _get_health_component(node: Node3D) -> HealthComponent:
+	return node.get_node_or_null("HealthComponent") as HealthComponent
+
+
+func _get_combat_component(node: Node3D) -> MeleeCombatComponent:
+	return node.get_node_or_null("MeleeCombatComponent") as MeleeCombatComponent

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://dm11geh3qrwqj"]
+
+[ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+class_type = 0
+display_name = "Zayıf"
+max_hp = 65.0
+move_speed = 5.0
+damage = 10.0
+attack_cooldown = 1.05
+attack_range = 1.75
+detection_range = 8.0
+auto_block_chance = 0.18
+knockback_resistance = 0.0
+knockback_dealt_multiplier = 0.85
+flee_hp_ratio = 0.45
+power_weight = 0.85
+walk_bounce_frequency = 3.2
+walk_hop_height = 0.22
+dust_amount = 4
+dust_scale_multiplier = 0.75
+dust_lifetime = 0.22
+dust_velocity = 1.0
+dust_emission_radius = 0.18

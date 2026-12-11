@@ -1,0 +1,513 @@
+class_name BodyVisualComponent
+extends Node
+
+enum Pose {
+	IDLE,
+	PUNCH,
+	BLOCK
+}
+
+@export var sprite_path: NodePath = NodePath("../Sprite3D")
+
+@export_group("Vücut Tipi Ayarları")
+@export var body_count: int = 15:
+	set(value):
+		body_count = maxi(1, value)
+		body_index = clampi(body_index, 0, body_count - 1)
+		if is_node_ready():
+			_refresh_sprite_frame()
+
+@export var body_index: int = 0:
+	set(value):
+		body_index = clampi(value, 0, maxi(0, body_count - 1))
+		if is_node_ready():
+			_refresh_sprite_frame()
+
+@export_group("Sprite Sheet'ler (1 Satır x N Sütun)")
+@export var idle_sheet: Texture2D = null:
+	set(value):
+		idle_sheet = value
+		if is_node_ready():
+			_refresh_sprite_frame()
+
+@export var punch_sheet: Texture2D = null:
+	set(value):
+		punch_sheet = value
+		if is_node_ready():
+			_refresh_sprite_frame()
+
+@export var block_sheet: Texture2D = null:
+	set(value):
+		block_sheet = value
+		if is_node_ready():
+			_refresh_sprite_frame()
+
+@export var auto_detect_square_frames: bool = false
+
+@export_group("2.5D Işıklandırma ve Gölge (HD-2D)")
+@export var shaded: bool = true:
+	set(value):
+		shaded = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+@export var alpha_cut_mode: SpriteBase3D.AlphaCutMode = SpriteBase3D.ALPHA_CUT_DISCARD:
+	set(value):
+		alpha_cut_mode = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+@export_range(0.05, 0.95, 0.05) var alpha_scissor_threshold: float = 0.5:
+	set(value):
+		alpha_scissor_threshold = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+@export var cast_shadow_mode: GeometryInstance3D.ShadowCastingSetting = GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+	set(value):
+		cast_shadow_mode = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+## İleride normal map eklendiğinde otomatik StandardMaterial3D override kurar.
+@export var normal_map_texture: Texture2D = null:
+	set(value):
+		normal_map_texture = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+@export_range(0.0, 2.0, 0.05) var normal_scale: float = 1.0:
+	set(value):
+		normal_scale = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+@export_range(0.0, 1.0, 0.02) var sprite_roughness: float = 0.85:
+	set(value):
+		sprite_roughness = value
+		if is_node_ready():
+			_enforce_pixel_billboard()
+
+var current_pose: Pose = Pose.IDLE
+var facing_dir: Vector3 = Vector3.RIGHT
+
+var _sprite: Sprite3D = null
+var _fallback_texture: Texture2D = null
+var _normal_override_material: StandardMaterial3D = null
+var _base_sprite_position: Vector3 = Vector3.ZERO
+var _base_sprite_scale: Vector3 = Vector3.ONE
+var _base_tint: Color = Color.WHITE
+
+var _lunge_offset: Vector3 = Vector3.ZERO
+var _shake_offset: Vector3 = Vector3.ZERO
+var _bounce_offset: Vector3 = Vector3.ZERO
+var _bounce_scale_mult: Vector3 = Vector3.ONE
+var _shake_timer: float = 0.0
+var _shake_intensity: float = 0.0
+
+var _lunge_tween: Tween = null
+var _flash_tween: Tween = null
+var _scale_tween: Tween = null
+var _resume_tween: Tween = null
+
+
+func _ready() -> void:
+	_resolve_sprite()
+	if _sprite != null:
+		_fallback_texture = _sprite.texture
+		_base_sprite_position = _sprite.position
+		_base_sprite_scale = _sprite.scale
+		_base_tint = _sprite.modulate
+		_enforce_pixel_billboard()
+		_refresh_sprite_frame()
+
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	_update_camera_relative_flip()
+
+	if _shake_timer > 0.0:
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		if _shake_timer > 0.0:
+			_shake_offset = Vector3(
+				randf_range(-_shake_intensity, _shake_intensity),
+				randf_range(-_shake_intensity * 0.5, _shake_intensity * 0.5),
+				randf_range(-_shake_intensity, _shake_intensity)
+			)
+		else:
+			_shake_offset = Vector3.ZERO
+
+	_sprite.position = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset
+	if _scale_tween == null or not _scale_tween.is_valid():
+		_sprite.scale = Vector3(
+			_base_sprite_scale.x * _bounce_scale_mult.x,
+			_base_sprite_scale.y * _bounce_scale_mult.y,
+			_base_sprite_scale.z * _bounce_scale_mult.z
+		)
+
+
+func get_sprite() -> Sprite3D:
+	if _sprite == null:
+		_resolve_sprite()
+	return _sprite
+
+
+func get_max_body_index() -> int:
+	return maxi(0, body_count - 1)
+
+
+func set_body_index(index: int) -> void:
+	body_index = clampi(index, 0, get_max_body_index())
+	if _sprite != null:
+		_refresh_sprite_frame()
+
+
+func get_body_index() -> int:
+	return body_index
+
+
+func set_base_tint(color: Color) -> void:
+	_base_tint = color
+	if is_instance_valid(_sprite):
+		if _flash_tween == null or not _flash_tween.is_valid():
+			_sprite.modulate = _base_tint
+
+
+func set_pose(pose: Pose) -> void:
+	if current_pose == pose and is_instance_valid(_sprite):
+		_refresh_sprite_frame()
+		return
+	current_pose = pose
+	_refresh_sprite_frame()
+
+
+func set_facing_dir(dir_xz: Vector3) -> void:
+	var flat: Vector3 = Vector3(dir_xz.x, 0.0, dir_xz.z)
+	if flat.length_squared() < 0.0001:
+		return
+	facing_dir = flat.normalized()
+	_update_camera_relative_flip()
+
+
+func play_punch_lunge(local_dir: Vector3, distance: float = 0.38, out_time: float = 0.06, return_time: float = 0.12) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	var flat_local: Vector3 = Vector3(local_dir.x, 0.0, local_dir.z)
+	if flat_local.length_squared() < 0.0001:
+		flat_local = Vector3.RIGHT
+	else:
+		flat_local = flat_local.normalized()
+
+	var target_offset: Vector3 = flat_local * distance
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.kill()
+
+	_lunge_tween = create_tween()
+	_lunge_tween.tween_property(self, "_lunge_offset", target_offset, out_time) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_lunge_tween.tween_property(self, "_lunge_offset", Vector3.ZERO, return_time) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.22, _base_sprite_scale.y * 0.90, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, out_time + return_time) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func play_hit_flash() -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	_sprite.modulate = Color(2.8, 1.85, 1.85, 1.0)
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.13) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.20, _base_sprite_scale.y * 0.82, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.14) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	_shake_timer = 0.12
+	_shake_intensity = 0.08
+
+
+func play_guard_flash() -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	_sprite.modulate = Color(1.35, 2.35, 3.0, 1.0)
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", Color(2.5, 2.1, 1.0, 1.0), 0.07) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.18) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.24, _base_sprite_scale.y * 0.76, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.22) \
+		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+	_shake_timer = 0.08
+	_shake_intensity = 0.05
+
+
+func play_recoil_hitstop(duration: float) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	_shake_timer = maxf(_shake_timer, duration + 0.04)
+	_shake_intensity = maxf(_shake_intensity, 0.06)
+
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.pause()
+		if _resume_tween != null and _resume_tween.is_valid():
+			_resume_tween.kill()
+		_resume_tween = create_tween()
+		_resume_tween.tween_interval(duration)
+		_resume_tween.tween_callback(_resume_after_hitstop)
+
+
+func play_conversion_pop(faction_color: Color) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	var flash_color: Color = faction_color.lerp(Color.WHITE, 0.65) * 1.8
+	flash_color.a = 1.0
+	_sprite.modulate = flash_color
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.25) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.38, _base_sprite_scale.y * 1.38, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.28) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func play_transfer_pop(faction_color: Color) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	var flash_color: Color = faction_color.lerp(Color.WHITE, 0.65) * 2.0
+	flash_color.a = 1.0
+	_sprite.modulate = flash_color
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.30) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.42, _base_sprite_scale.y * 1.42, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.30) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func set_bounce_transform(offset: Vector3, scale_mult: Vector3) -> void:
+	_bounce_offset = offset
+	_bounce_scale_mult = scale_mult
+
+
+func reset_bounce_transform() -> void:
+	_bounce_offset = Vector3.ZERO
+	_bounce_scale_mult = Vector3.ONE
+
+
+func is_action_override_active() -> bool:
+	if current_pose != Pose.IDLE:
+		return true
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		return true
+	if _scale_tween != null and _scale_tween.is_valid():
+		return true
+	return false
+
+
+func set_game_over_visual() -> void:
+	_kill_visual_tweens()
+	reset_bounce_transform()
+	set_pose(Pose.IDLE)
+	if is_instance_valid(_sprite):
+		_sprite.scale = _base_sprite_scale
+		_sprite.modulate = Color(0.45, 0.45, 0.5, 0.75)
+
+
+func play_death_fade(on_finished: Callable) -> void:
+	_kill_visual_tweens()
+	reset_bounce_transform()
+	set_pose(Pose.IDLE)
+	if not is_instance_valid(_sprite):
+		if on_finished.is_valid():
+			on_finished.call()
+		return
+
+	if _sprite.alpha_cut == SpriteBase3D.ALPHA_CUT_DISCARD:
+		_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var death_tween: Tween = create_tween().set_parallel(true)
+	death_tween.tween_property(_sprite, "scale", Vector3(0.1, 0.1, 1.0), 0.16) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	death_tween.tween_property(_sprite, "modulate:a", 0.0, 0.16)
+	if on_finished.is_valid():
+		death_tween.chain().tween_callback(on_finished)
+
+
+func _resume_after_hitstop() -> void:
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.play()
+
+
+func _kill_visual_tweens() -> void:
+	if _resume_tween != null and _resume_tween.is_valid():
+		_resume_tween.kill()
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.kill()
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_lunge_offset = Vector3.ZERO
+	_shake_offset = Vector3.ZERO
+	_shake_timer = 0.0
+
+
+func _resolve_sprite() -> void:
+	if not sprite_path.is_empty():
+		_sprite = get_node_or_null(sprite_path) as Sprite3D
+	if _sprite == null and get_parent() != null:
+		_sprite = get_parent().get_node_or_null("Sprite3D") as Sprite3D
+
+
+func _enforce_pixel_billboard() -> void:
+	if not is_instance_valid(_sprite):
+		return
+	_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_sprite.shaded = shaded
+	_sprite.alpha_cut = alpha_cut_mode
+	_sprite.alpha_scissor_threshold = alpha_scissor_threshold
+	_sprite.cast_shadow = cast_shadow_mode
+	_sync_normal_map_material()
+
+
+func _sync_normal_map_material() -> void:
+	if not is_instance_valid(_sprite):
+		return
+	if normal_map_texture == null:
+		if _normal_override_material != null and _sprite.material_override == _normal_override_material:
+			_sprite.material_override = null
+		return
+
+	if _normal_override_material == null:
+		_normal_override_material = StandardMaterial3D.new()
+
+	_normal_override_material.shading_mode = (
+		BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		if shaded
+		else BaseMaterial3D.SHADING_MODE_UNSHADED
+	)
+	_normal_override_material.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	_normal_override_material.billboard_keep_scale = true
+	_normal_override_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_normal_override_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_normal_override_material.vertex_color_use_as_albedo = true
+	_normal_override_material.albedo_texture = _sprite.texture
+	_normal_override_material.normal_enabled = true
+	_normal_override_material.normal_texture = normal_map_texture
+	_normal_override_material.normal_scale = normal_scale
+	_normal_override_material.roughness = sprite_roughness
+	_normal_override_material.alpha_scissor_threshold = alpha_scissor_threshold
+
+	match alpha_cut_mode:
+		SpriteBase3D.ALPHA_CUT_DISCARD:
+			_normal_override_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS:
+			_normal_override_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		_:
+			_normal_override_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	_sprite.material_override = _normal_override_material
+
+
+func _refresh_sprite_frame() -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	var sheet: Texture2D = _resolve_sheet_for_pose(current_pose)
+	if sheet == null:
+		return
+
+	_sprite.texture = sheet
+	_enforce_pixel_billboard()
+
+	var tex_w: int = sheet.get_width()
+	var tex_h: int = sheet.get_height()
+
+	# Tek karelik fallback görseli (örn. 48x48) dilimlememek için güvenli kontrol.
+	var frames_x: int = 1
+	if tex_h > 0 and tex_w >= tex_h * 2:
+		if auto_detect_square_frames and tex_w % tex_h == 0:
+			frames_x = maxi(1, tex_w / tex_h)
+		else:
+			frames_x = maxi(1, body_count)
+
+	_sprite.vframes = 1
+	_sprite.hframes = frames_x
+	_sprite.frame = clampi(body_index, 0, frames_x - 1)
+
+
+func _resolve_sheet_for_pose(pose: Pose) -> Texture2D:
+	match pose:
+		Pose.PUNCH:
+			if punch_sheet != null:
+				return punch_sheet
+		Pose.BLOCK:
+			if block_sheet != null:
+				return block_sheet
+		Pose.IDLE:
+			if idle_sheet != null:
+				return idle_sheet
+
+	if idle_sheet != null:
+		return idle_sheet
+	return _fallback_texture
+
+
+func _update_camera_relative_flip() -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	var viewport: Viewport = get_viewport()
+	var cam: Camera3D = viewport.get_camera_3d() if viewport != null else null
+	if cam != null:
+		var cam_right: Vector3 = cam.global_transform.basis.x
+		cam_right.y = 0.0
+		if cam_right.length_squared() > 0.0001:
+			var dot_right: float = facing_dir.dot(cam_right.normalized())
+			if absf(dot_right) > 0.08:
+				_sprite.flip_h = dot_right < 0.0
+			return
+
+	if absf(facing_dir.x) > 0.08:
+		_sprite.flip_h = facing_dir.x < 0.0
