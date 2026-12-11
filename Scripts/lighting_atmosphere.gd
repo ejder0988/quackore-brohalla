@@ -5,18 +5,29 @@ extends Node3D
 ## 2.5D İzometrik Oyunlar için Modüler Işıklandırma, Atmosfer ve Derinlik Kontrolcüsü.
 ## Inspector üzerinden yapılan tüm değişiklikler hem Editör'de hem çalışma zamanında anlık uygulanır.
 
+signal atmosphere_updated()
+signal preset_changed(new_preset: AtmospherePreset)
+
 enum AtmospherePreset {
-	CUSTOM,        ## Manuel ince ayar
-	WARM_DAYLIGHT, ## Sıcak güneş, serin gökyüzü gölgeleri (varsayılan)
-	GOLDEN_HOUR,   ## Alçak altın güneş, derin mavi gölgeler
-	CRISP_MORNING, ## Ferah sabah ışığı ve hafif sis
-	TWILIGHT_MOOD, ## Serin ay ışığı ve sıcak ufuk kontrastı
+	CUSTOM,             ## Manuel ince ayar
+	WARM_DAYLIGHT,      ## Sıcak güneş, serin gökyüzü gölgeleri (varsayılan)
+	GOLDEN_HOUR,        ## Alçak altın güneş, derin mavi gölgeler
+	CRISP_MORNING,      ## Ferah sabah ışığı ve hafif sis
+	TWILIGHT_MOOD,      ## Serin ay ışığı ve sıcak ufuk kontrastı
+	SUNRISE_BLUSH,      ## Pembe-şeftali şafak ve pastel lavanta gökyüzü
+	HIGH_NOON_TROPICAL, ## Canlı turkuaz gökyüzü ve parlak yaz öğlesi
+	OVERCAST_MIST,      ## Yumuşak kapalı hava ve yoğun bulut sisi
+	AUTUMN_AMBER,       ## Sıcak kehribar ikindi ışığı ve yumuşak sis
+	CRIMSON_SUNSET,     ## Dramatik kızıl-turuncu gün batımı ve mor gölgeler
+	MYSTIC_AURORA,      ## Mistik turkuaz-gece atmosferi ve parlayan sporlar
 }
 
 enum SunCycleMode {
 	ARC_LOOP,  ## Sabah -> Öğle -> Akşam -> tekrar Sabah
 	PING_PONG, ## Sabah -> Öğle -> Akşam -> Öğle -> Sabah (kesintisiz gidiş-geliş)
 }
+
+@export_tool_button("Rastgele Profil Dene") var btn_random_preset: Callable = _on_random_preset_button
 
 @export_group("Hazır Profil")
 ## Seçildiğinde tüm ışık ve atmosfer parametrelerini ilgili stile göre günceller.
@@ -25,6 +36,13 @@ enum SunCycleMode {
 		preset = value
 		if is_node_ready() and not _suppress_updates and not _in_bulk_apply and value != AtmospherePreset.CUSTOM:
 			apply_preset(value)
+
+## Açıkken oyun başlangıcında tüm hazır profiller arasından rastgele biri seçilir.
+## Kapalıyken aşağıdaki varsayılan (default) profil ile başlar.
+@export var randomize_preset_on_ready: bool = false
+
+## randomize_preset_on_ready kapalıyken başlangıçta kullanılacak varsayılan profil.
+@export var default_preset: AtmospherePreset = AtmospherePreset.WARM_DAYLIGHT
 
 @export_group("1. Güneş Işığı (DirectionalLight3D)")
 @export var sun_color: Color = Color("#FFF0D6"):
@@ -82,7 +100,7 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_sun_light()
 
-@export_range(10.0, 150.0, 1.0, "suffix:m") var shadow_max_distance: float = 45.0:
+@export_range(10.0, 150.0, 1.0, "suffix:m") var shadow_max_distance: float = 32.0:
 	set(value):
 		shadow_max_distance = value
 		if is_node_ready():
@@ -94,7 +112,7 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_sun_light()
 
-@export_range(0.0, 5.0, 0.05) var shadow_blur: float = 1.6:
+@export_range(0.0, 5.0, 0.05) var shadow_blur: float = 1.2:
 	set(value):
 		shadow_blur = value
 		if is_node_ready():
@@ -157,27 +175,39 @@ enum SunCycleMode {
 			_apply_fill_light()
 
 @export_group("3. Gökyüzü ve Ortam Işığı")
-@export var sky_top_color: Color = Color("#4B79B8"):
+@export var sky_top_color: Color = Color("#5A9AD4"):
 	set(value):
 		sky_top_color = value
 		if is_node_ready():
 			_apply_sky_and_ambient()
 
-@export var sky_horizon_color: Color = Color("#B7D5EA"):
+@export var sky_horizon_color: Color = Color("#FAF1E0"):
 	set(value):
 		sky_horizon_color = value
 		if is_node_ready():
 			_apply_sky_and_ambient()
 
-@export var ground_bottom_color: Color = Color("#2D3B4E"):
+@export_range(0.02, 1.0, 0.01) var sky_curve: float = 0.28:
+	set(value):
+		sky_curve = value
+		if is_node_ready():
+			_apply_sky_and_ambient()
+
+@export var ground_bottom_color: Color = Color("#A8D0EC"):
 	set(value):
 		ground_bottom_color = value
 		if is_node_ready():
 			_apply_sky_and_ambient()
 
-@export var ground_horizon_color: Color = Color("#8EAAC2"):
+@export var ground_horizon_color: Color = Color("#FAF1E0"):
 	set(value):
 		ground_horizon_color = value
+		if is_node_ready():
+			_apply_sky_and_ambient()
+
+@export_range(0.02, 1.0, 0.01) var ground_curve: float = 0.26:
+	set(value):
+		ground_curve = value
 		if is_node_ready():
 			_apply_sky_and_ambient()
 
@@ -249,7 +279,7 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_post_process()
 
-@export_range(0.0, 5.0, 0.05) var ssao_detail: float = 0.5:
+@export_range(0.0, 5.0, 0.05) var ssao_detail: float = 0.0:
 	set(value):
 		ssao_detail = value
 		if is_node_ready():
@@ -347,55 +377,61 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_fog()
 
-@export var fog_color: Color = Color("#A8C5DE"):
+@export var fog_color: Color = Color("#DFECF5"):
 	set(value):
 		fog_color = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.0, 1.0, 0.01) var fog_density: float = 0.28:
+@export_range(0.0, 1.0, 0.01) var fog_density: float = 0.58:
 	set(value):
 		fog_density = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.0, 1.0, 0.02) var fog_sun_scatter: float = 0.25:
+@export_range(0.0, 1.0, 0.02) var fog_aerial_perspective: float = 0.65:
+	set(value):
+		fog_aerial_perspective = value
+		if is_node_ready():
+			_apply_fog()
+
+@export_range(0.0, 1.0, 0.02) var fog_sun_scatter: float = 0.28:
 	set(value):
 		fog_sun_scatter = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.0, 80.0, 0.5, "suffix:m") var fog_depth_begin: float = 18.0:
+@export_range(0.0, 120.0, 0.5, "suffix:m") var fog_depth_begin: float = 34.0:
 	set(value):
 		fog_depth_begin = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(5.0, 150.0, 1.0, "suffix:m") var fog_depth_end: float = 45.0:
+@export_range(5.0, 220.0, 1.0, "suffix:m") var fog_depth_end: float = 118.0:
 	set(value):
 		fog_depth_end = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.2, 4.0, 0.05) var fog_depth_curve: float = 1.35:
+@export_range(0.2, 4.0, 0.05) var fog_depth_curve: float = 1.25:
 	set(value):
 		fog_depth_curve = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.0, 1.0, 0.05) var fog_sky_affect: float = 0.2:
+@export_range(0.0, 1.0, 0.05) var fog_sky_affect: float = 0.12:
 	set(value):
 		fog_sky_affect = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(-30.0, 30.0, 0.5, "suffix:m") var fog_height: float = -2.5:
+@export_range(-40.0, 30.0, 0.5, "suffix:m") var fog_height: float = -11.0:
 	set(value):
 		fog_height = value
 		if is_node_ready():
 			_apply_fog()
 
-@export_range(0.0, 1.0, 0.01) var fog_height_density: float = 0.06:
+@export_range(0.0, 1.0, 0.005) var fog_height_density: float = 0.045:
 	set(value):
 		fog_height_density = value
 		if is_node_ready():
@@ -453,6 +489,13 @@ enum SunCycleMode {
 @export var cloud_shadows_enabled: bool = true:
 	set(value):
 		cloud_shadows_enabled = value
+		if is_node_ready():
+			_apply_cloud_shadows()
+
+## Açıkken bulut gölgeleri tam ekran Depth Copy yerine doğrudan zemin shader'ında hesaplanır (çok daha hızlı).
+@export var cloud_shadows_use_ground_shader: bool = true:
+	set(value):
+		cloud_shadows_use_ground_shader = value
 		if is_node_ready():
 			_apply_cloud_shadows()
 
@@ -529,14 +572,17 @@ enum SunCycleMode {
 			_apply_sun_light()
 			_apply_fill_light()
 			_apply_cloud_shadows()
+			_sync_process_state()
 
 ## Editör görünümünde de güneşin canlı akmasını görmek için açabilirsin (sahne dosyasını bozmaz).
 @export var preview_in_editor: bool = false:
 	set(value):
 		preview_in_editor = value
-		if not value and is_node_ready():
-			_runtime_time_of_day = time_of_day
-			_apply_dynamic_sun_frame()
+		if is_node_ready():
+			if not value:
+				_runtime_time_of_day = time_of_day
+				_apply_dynamic_sun_frame()
+			_sync_process_state()
 
 @export var sun_cycle_mode: SunCycleMode = SunCycleMode.ARC_LOOP:
 	set(value):
@@ -642,8 +688,8 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_ambient_particles()
 
-## Performans dostu aralık: 30 - 80 arası (0 = kapalı).
-@export_range(0, 200, 1) var ambient_particle_amount: int = 48:
+## Performans dostu aralık: 24 - 48 arası (0 = kapalı).
+@export_range(0, 200, 1) var ambient_particle_amount: int = 32:
 	set(value):
 		ambient_particle_amount = value
 		if is_node_ready():
@@ -680,12 +726,18 @@ enum SunCycleMode {
 			_apply_ambient_particles()
 
 ## Çalışma zamanında parçacık hacmini aktif izometrik kameranın odak noktasına taşır.
-@export var ambient_follow_camera: bool = true
+@export var ambient_follow_camera: bool = true:
+	set(value):
+		ambient_follow_camera = value
+		if is_node_ready():
+			_sync_process_state()
 
 var _suppress_updates: bool = false
 var _in_bulk_apply: bool = false
 var _runtime_time_of_day: float = 0.42
 var _ping_pong_direction: float = 1.0
+var _sun_update_accum: float = 0.0
+var _particle_follow_accum: float = 0.0
 
 @onready var sun_light: DirectionalLight3D = get_node_or_null("SunLight")
 @onready var fill_light: DirectionalLight3D = get_node_or_null("CoolFillLight")
@@ -697,13 +749,42 @@ var _ping_pong_direction: float = 1.0
 func _ready() -> void:
 	_runtime_time_of_day = time_of_day
 	_ping_pong_direction = 1.0
+
+	if not Engine.is_editor_hint():
+		if randomize_preset_on_ready:
+			apply_random_preset()
+			return
+		elif default_preset != AtmospherePreset.CUSTOM:
+			apply_preset(default_preset)
+			return
+		elif preset != AtmospherePreset.CUSTOM:
+			apply_preset(preset)
+			return
+
 	_in_bulk_apply = true
 	_apply_all()
 	_in_bulk_apply = false
+	_sync_process_state()
+
+
+func _sync_process_state() -> void:
+	var needs_sun: bool = dynamic_sun_enabled and day_cycle_duration_seconds > 0.0 and (not Engine.is_editor_hint() or preview_in_editor)
+	var needs_follow: bool = (
+		not Engine.is_editor_hint()
+		and ambient_follow_camera
+		and ambient_particles_enabled
+		and ambient_particle_amount > 0
+		and ambient_particles != null
+	)
+	set_process(needs_sun or needs_follow)
 
 
 func _process(delta: float) -> void:
-	_update_ambient_particles_follow()
+	if not Engine.is_editor_hint() and ambient_follow_camera and ambient_particles != null and ambient_particles.visible:
+		_particle_follow_accum += delta
+		if _particle_follow_accum >= 0.12:
+			_particle_follow_accum = 0.0
+			_update_ambient_particles_follow()
 
 	if not dynamic_sun_enabled or day_cycle_duration_seconds <= 0.0:
 		return
@@ -721,7 +802,12 @@ func _process(delta: float) -> void:
 		_runtime_time_of_day = clampf(_runtime_time_of_day, 0.0, 1.0)
 	else:
 		_runtime_time_of_day = fposmod(_runtime_time_of_day + step, 1.0)
-	_apply_dynamic_sun_frame()
+
+	# Güneş dönüşünü saniyede ~15 kez güncelle: gökyüzü radiance haritasını her karede yeniden çizmez.
+	_sun_update_accum += delta
+	if _sun_update_accum >= 0.066:
+		_sun_update_accum = 0.0
+		_apply_dynamic_sun_frame()
 
 
 ## Çalışma zamanında mevcut gün saatini (0.0 - 1.0) döndürür.
@@ -729,37 +815,119 @@ func get_current_time_of_day() -> float:
 	return _runtime_time_of_day
 
 
+## CUSTOM hariç kullanılabilir tüm hazır profillerin listesini döndürür.
+func get_available_presets() -> Array[AtmospherePreset]:
+	return [
+		AtmospherePreset.WARM_DAYLIGHT,
+		AtmospherePreset.GOLDEN_HOUR,
+		AtmospherePreset.CRISP_MORNING,
+		AtmospherePreset.TWILIGHT_MOOD,
+		AtmospherePreset.SUNRISE_BLUSH,
+		AtmospherePreset.HIGH_NOON_TROPICAL,
+		AtmospherePreset.OVERCAST_MIST,
+		AtmospherePreset.AUTUMN_AMBER,
+		AtmospherePreset.CRIMSON_SUNSET,
+		AtmospherePreset.MYSTIC_AURORA,
+	]
+
+
+## Hazır profil için okunabilir Türkçe ad döndürür.
+func get_preset_display_name(target_preset: AtmospherePreset = preset) -> String:
+	match target_preset:
+		AtmospherePreset.WARM_DAYLIGHT:
+			return "Sıcak Gündüz"
+		AtmospherePreset.GOLDEN_HOUR:
+			return "Altın Saat"
+		AtmospherePreset.CRISP_MORNING:
+			return "Ferah Sabah"
+		AtmospherePreset.TWILIGHT_MOOD:
+			return "Alacakaranlık"
+		AtmospherePreset.SUNRISE_BLUSH:
+			return "Şafak Pembesi"
+		AtmospherePreset.HIGH_NOON_TROPICAL:
+			return "Tropik Öğle"
+		AtmospherePreset.OVERCAST_MIST:
+			return "Bulutlu & Sisli"
+		AtmospherePreset.AUTUMN_AMBER:
+			return "Sonbahar Kehribarı"
+		AtmospherePreset.CRIMSON_SUNSET:
+			return "Kızıl Gün Batımı"
+		AtmospherePreset.MYSTIC_AURORA:
+			return "Mistik Aurora"
+		_:
+			return "Özel (Custom)"
+
+
+## Editördeki "Rastgele Profil Dene" düğmesi için mevcut profilden farklı bir profil seçer.
+func _on_random_preset_button() -> void:
+	apply_random_preset(true)
+
+
+## Kullanılabilir hazır profiller arasından rastgele birini seçip uygular.
+func apply_random_preset(exclude_current: bool = false) -> AtmospherePreset:
+	var pool: Array[AtmospherePreset] = get_available_presets()
+	if exclude_current and pool.size() > 1:
+		pool.erase(preset)
+	var chosen: AtmospherePreset = pool[randi_range(0, pool.size() - 1)]
+	apply_preset(chosen)
+	return chosen
+
+
+## Sıradaki hazır profile geçer (F3 debug paneli için kullanışlı).
+func cycle_next_preset() -> AtmospherePreset:
+	var pool: Array[AtmospherePreset] = get_available_presets()
+	var idx: int = pool.find(preset)
+	var next_preset: AtmospherePreset = pool[(idx + 1) % pool.size()]
+	apply_preset(next_preset)
+	return next_preset
+
+
 func apply_preset(target_preset: AtmospherePreset) -> void:
 	if target_preset == AtmospherePreset.CUSTOM:
 		return
 	_suppress_updates = true
 	preset = target_preset
+	# Ortak temiz taban değerler (önceki profilden kalan değerleri sıfırlar)
+	fill_light_enabled = true
+	ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	tonemap_mode = Environment.TONE_MAPPER_ACES
+	tonemap_exposure = 1.0
+	glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	glow_hdr_threshold = 1.0
+	color_brightness = 1.0
+	color_contrast = 1.05
+	color_saturation = 1.10
+	fog_aerial_perspective = 0.65
+	fog_sky_affect = 0.12
+	fog_depth_begin = 34.0
+	fog_depth_end = 118.0
+	fog_depth_curve = 1.25
+	fog_height = -11.0
+	fog_height_density = 0.045
+
 	match target_preset:
 		AtmospherePreset.WARM_DAYLIGHT:
 			sun_color = Color("#FFF0D6")
 			sun_energy = 0.55
 			sun_pitch_degrees = -62.0
 			sun_yaw_degrees = 72.0
-			fill_light_enabled = true
 			fill_light_color = Color("#9EC5FF")
 			fill_light_energy = 0.12
-			sky_top_color = Color("#4B79B8")
-			sky_horizon_color = Color("#B7D5EA")
-			ground_bottom_color = Color("#2D3B4E")
-			ground_horizon_color = Color("#8EAAC2")
-			ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			sky_top_color = Color("#5A9AD4")
+			sky_horizon_color = Color("#FAF1E0")
+			sky_curve = 0.28
+			ground_bottom_color = Color("#A8D0EC")
+			ground_horizon_color = Color("#FAF1E0")
+			ground_curve = 0.26
 			ambient_color = Color("#2A3550")
 			ambient_sky_contribution = 0.35
 			ambient_energy = 0.65
-			tonemap_mode = Environment.TONE_MAPPER_ACES
-			tonemap_exposure = 1.0
-			glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-			glow_hdr_threshold = 1.0
-			fog_color = Color("#A8C5DE")
-			fog_density = 0.28
-			fog_sun_scatter = 0.25
+			fog_color = Color("#DFECF5")
+			fog_density = 0.58
+			fog_aerial_perspective = 0.65
+			fog_sun_scatter = 0.28
 			color_contrast = 1.05
-			color_saturation = 1.1
+			color_saturation = 1.10
 			cloud_shadow_tint = Color("#9EB3D6")
 			cloud_shadow_opacity = 0.32
 			ambient_particle_color = Color(1.0, 0.96, 0.84, 0.85)
@@ -770,20 +938,22 @@ func apply_preset(target_preset: AtmospherePreset) -> void:
 			sun_energy = 0.60
 			sun_pitch_degrees = -34.0
 			sun_yaw_degrees = -25.0
-			fill_light_enabled = true
 			fill_light_color = Color("#7FA6F0")
 			fill_light_energy = 0.16
-			sky_top_color = Color("#34528A")
-			sky_horizon_color = Color("#E8B98D")
-			ground_bottom_color = Color("#292B3D")
-			ground_horizon_color = Color("#9E837D")
+			sky_top_color = Color("#446EA8")
+			sky_horizon_color = Color("#F5D3AD")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#9EB2D1")
+			ground_horizon_color = Color("#F5D3AD")
+			ground_curve = 0.28
 			ambient_color = Color("#5E7BB8")
 			ambient_sky_contribution = 0.55
-			ambient_energy = 0.50
-			tonemap_exposure = 1.0
-			fog_color = Color("#C9A896")
-			fog_density = 0.34
+			ambient_energy = 0.52
+			fog_color = Color("#DFC5AE")
+			fog_density = 0.54
+			fog_aerial_perspective = 0.68
 			fog_sun_scatter = 0.45
+			color_contrast = 1.06
 			color_saturation = 1.12
 			cloud_shadow_tint = Color("#8D87B8")
 			cloud_shadow_opacity = 0.36
@@ -795,20 +965,22 @@ func apply_preset(target_preset: AtmospherePreset) -> void:
 			sun_energy = 0.52
 			sun_pitch_degrees = -58.0
 			sun_yaw_degrees = 10.0
-			fill_light_enabled = true
 			fill_light_color = Color("#A8DCFF")
 			fill_light_energy = 0.14
-			sky_top_color = Color("#5E97CC")
-			sky_horizon_color = Color("#CFE6F2")
-			ground_bottom_color = Color("#364859")
-			ground_horizon_color = Color("#A5C2D4")
+			sky_top_color = Color("#6AA8DE")
+			sky_horizon_color = Color("#F2F7FA")
+			sky_curve = 0.28
+			ground_bottom_color = Color("#B8DAEE")
+			ground_horizon_color = Color("#F2F7FA")
+			ground_curve = 0.26
 			ambient_color = Color("#85B0D9")
 			ambient_sky_contribution = 0.70
 			ambient_energy = 0.58
-			tonemap_exposure = 1.0
-			fog_color = Color("#C2DBE8")
-			fog_density = 0.32
+			fog_color = Color("#D4E7F2")
+			fog_density = 0.55
+			fog_aerial_perspective = 0.65
 			fog_sun_scatter = 0.20
+			color_contrast = 1.03
 			color_saturation = 1.05
 			cloud_shadow_tint = Color("#A5C2DB")
 			cloud_shadow_opacity = 0.28
@@ -817,33 +989,201 @@ func apply_preset(target_preset: AtmospherePreset) -> void:
 			time_of_day = 0.22
 		AtmospherePreset.TWILIGHT_MOOD:
 			sun_color = Color("#B5D2FF")
-			sun_energy = 0.38
+			sun_energy = 0.42
 			sun_pitch_degrees = -48.0
 			sun_yaw_degrees = -20.0
-			fill_light_enabled = true
 			fill_light_color = Color("#F5B882")
-			fill_light_energy = 0.10
-			sky_top_color = Color("#1B2847")
-			sky_horizon_color = Color("#4D5B80")
-			ground_bottom_color = Color("#141926")
-			ground_horizon_color = Color("#333C54")
+			fill_light_energy = 0.12
+			sky_top_color = Color("#233459")
+			sky_horizon_color = Color("#6678A1")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#38476B")
+			ground_horizon_color = Color("#6678A1")
+			ground_curve = 0.28
 			ambient_color = Color("#465D91")
 			ambient_sky_contribution = 0.55
-			ambient_energy = 0.45
-			tonemap_exposure = 0.95
-			fog_color = Color("#3D4D70")
-			fog_density = 0.36
+			ambient_energy = 0.50
+			tonemap_exposure = 0.96
+			fog_color = Color("#4E6085")
+			fog_density = 0.58
+			fog_aerial_perspective = 0.60
 			fog_sun_scatter = 0.15
+			color_contrast = 1.06
 			color_saturation = 1.04
 			cloud_shadow_tint = Color("#6D7CA6")
 			cloud_shadow_opacity = 0.22
 			ambient_particle_color = Color(1.35, 1.45, 0.75, 0.92)
 			dynamic_sun_enabled = false
+		AtmospherePreset.SUNRISE_BLUSH:
+			sun_color = Color("#FFE0CC")
+			sun_energy = 0.54
+			sun_pitch_degrees = -30.0
+			sun_yaw_degrees = -42.0
+			fill_light_color = Color("#C2B8FF")
+			fill_light_energy = 0.16
+			sky_top_color = Color("#5C78B8")
+			sky_horizon_color = Color("#F9C8BE")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#C2B6D6")
+			ground_horizon_color = Color("#F9C8BE")
+			ground_curve = 0.28
+			ambient_color = Color("#7A6E9E")
+			ambient_sky_contribution = 0.60
+			ambient_energy = 0.58
+			fog_color = Color("#EBD0CE")
+			fog_density = 0.56
+			fog_aerial_perspective = 0.68
+			fog_sun_scatter = 0.38
+			color_contrast = 1.04
+			color_saturation = 1.12
+			cloud_shadow_tint = Color("#A89AC7")
+			cloud_shadow_opacity = 0.28
+			ambient_particle_color = Color(1.15, 0.90, 0.88, 0.84)
+			dynamic_sun_enabled = true
+			time_of_day = 0.12
+		AtmospherePreset.HIGH_NOON_TROPICAL:
+			sun_color = Color("#FFFBF0")
+			sun_energy = 0.64
+			sun_pitch_degrees = -72.0
+			sun_yaw_degrees = 48.0
+			fill_light_color = Color("#8CE6FF")
+			fill_light_energy = 0.14
+			sky_top_color = Color("#2F9CE0")
+			sky_horizon_color = Color("#E6F7FF")
+			sky_curve = 0.26
+			ground_bottom_color = Color("#8FD4F0")
+			ground_horizon_color = Color("#E6F7FF")
+			ground_curve = 0.24
+			ambient_color = Color("#4888B8")
+			ambient_sky_contribution = 0.62
+			ambient_energy = 0.66
+			fog_color = Color("#CFEFF9")
+			fog_density = 0.48
+			fog_aerial_perspective = 0.70
+			fog_sun_scatter = 0.22
+			color_contrast = 1.06
+			color_saturation = 1.16
+			cloud_shadow_tint = Color("#88B8D8")
+			cloud_shadow_opacity = 0.34
+			ambient_particle_color = Color(1.0, 1.0, 0.92, 0.82)
+			dynamic_sun_enabled = true
+			time_of_day = 0.50
+		AtmospherePreset.OVERCAST_MIST:
+			sun_color = Color("#E6EEF5")
+			sun_energy = 0.44
+			sun_pitch_degrees = -52.0
+			sun_yaw_degrees = 25.0
+			fill_light_color = Color("#B5C9DB")
+			fill_light_energy = 0.20
+			sky_top_color = Color("#8299B0")
+			sky_horizon_color = Color("#DCE5ED")
+			sky_curve = 0.32
+			ground_bottom_color = Color("#B2C3D1")
+			ground_horizon_color = Color("#DCE5ED")
+			ground_curve = 0.30
+			ambient_color = Color("#7A8FA3")
+			ambient_sky_contribution = 0.72
+			ambient_energy = 0.64
+			fog_color = Color("#CFDCE6")
+			fog_density = 0.68
+			fog_aerial_perspective = 0.60
+			fog_sun_scatter = 0.12
+			fog_height_density = 0.065
+			color_contrast = 1.01
+			color_saturation = 0.92
+			cloud_shadow_tint = Color("#90A0B0")
+			cloud_shadow_opacity = 0.42
+			ambient_particle_color = Color(0.92, 0.96, 1.0, 0.74)
+			dynamic_sun_enabled = false
+		AtmospherePreset.AUTUMN_AMBER:
+			sun_color = Color("#FFCB80")
+			sun_energy = 0.58
+			sun_pitch_degrees = -38.0
+			sun_yaw_degrees = 105.0
+			fill_light_color = Color("#98BBE0")
+			fill_light_energy = 0.14
+			sky_top_color = Color("#567E9E")
+			sky_horizon_color = Color("#F5D8B3")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#B8B4A8")
+			ground_horizon_color = Color("#F5D8B3")
+			ground_curve = 0.28
+			ambient_color = Color("#6B645C")
+			ambient_sky_contribution = 0.52
+			ambient_energy = 0.56
+			fog_color = Color("#E3CEB4")
+			fog_density = 0.56
+			fog_aerial_perspective = 0.64
+			fog_sun_scatter = 0.36
+			color_contrast = 1.07
+			color_saturation = 1.14
+			cloud_shadow_tint = Color("#968D9E")
+			cloud_shadow_opacity = 0.34
+			ambient_particle_color = Color(1.22, 0.88, 0.48, 0.88)
+			dynamic_sun_enabled = true
+			time_of_day = 0.76
+		AtmospherePreset.CRIMSON_SUNSET:
+			sun_color = Color("#FFA575")
+			sun_energy = 0.60
+			sun_pitch_degrees = -24.0
+			sun_yaw_degrees = 128.0
+			fill_light_color = Color("#8E82D6")
+			fill_light_energy = 0.18
+			sky_top_color = Color("#3D3466")
+			sky_horizon_color = Color("#F29B79")
+			sky_curve = 0.32
+			ground_bottom_color = Color("#7E5C7D")
+			ground_horizon_color = Color("#F29B79")
+			ground_curve = 0.28
+			ambient_color = Color("#5C4870")
+			ambient_sky_contribution = 0.54
+			ambient_energy = 0.52
+			tonemap_exposure = 0.98
+			fog_color = Color("#CC887A")
+			fog_density = 0.58
+			fog_aerial_perspective = 0.65
+			fog_sun_scatter = 0.52
+			color_contrast = 1.08
+			color_saturation = 1.16
+			cloud_shadow_tint = Color("#7A6894")
+			cloud_shadow_opacity = 0.34
+			ambient_particle_color = Color(1.38, 0.82, 0.50, 0.90)
+			dynamic_sun_enabled = false
+		AtmospherePreset.MYSTIC_AURORA:
+			sun_color = Color("#B8F0E8")
+			sun_energy = 0.44
+			sun_pitch_degrees = -46.0
+			sun_yaw_degrees = -60.0
+			fill_light_color = Color("#A48EF5")
+			fill_light_energy = 0.16
+			sky_top_color = Color("#1A2E47")
+			sky_horizon_color = Color("#5BB5AD")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#294A5E")
+			ground_horizon_color = Color("#5BB5AD")
+			ground_curve = 0.28
+			ambient_color = Color("#366675")
+			ambient_sky_contribution = 0.58
+			ambient_energy = 0.52
+			tonemap_exposure = 0.98
+			fog_color = Color("#3D7578")
+			fog_density = 0.60
+			fog_aerial_perspective = 0.62
+			fog_sun_scatter = 0.18
+			color_contrast = 1.06
+			color_saturation = 1.12
+			cloud_shadow_tint = Color("#57788A")
+			cloud_shadow_opacity = 0.26
+			ambient_particle_color = Color(0.72, 1.45, 1.28, 0.92)
+			dynamic_sun_enabled = false
+
+	_runtime_time_of_day = time_of_day
 	_suppress_updates = false
 	_in_bulk_apply = true
 	_apply_all()
 	_in_bulk_apply = false
 	notify_property_list_changed()
+	preset_changed.emit(preset)
 
 
 func _mark_custom_if_manual() -> void:
@@ -863,6 +1203,8 @@ func _apply_all() -> void:
 	_apply_global_wind()
 	_apply_cloud_shadows()
 	_apply_ambient_particles()
+	_sync_process_state()
+	atmosphere_updated.emit()
 
 
 func _compute_active_sun_pitch() -> float:
@@ -902,10 +1244,14 @@ func _apply_dynamic_sun_frame() -> void:
 		sun_light.light_energy = _compute_active_sun_energy()
 	if fill_light != null:
 		fill_light.rotation_degrees = Vector3(fill_pitch_degrees, wrapf(active_yaw + fill_yaw_offset_degrees, -180.0, 180.0), 0.0)
-	if cloud_shadows != null and sun_light != null:
-		var mat := cloud_shadows.get_surface_override_material(0) as ShaderMaterial
-		if mat != null:
-			mat.set_shader_parameter("sun_direction", -sun_light.transform.basis.z.normalized())
+	if sun_light != null:
+		var sun_dir := -sun_light.transform.basis.z.normalized()
+		if cloud_shadows_use_ground_shader:
+			_sync_global_cloud_wind_sun(sun_dir)
+		elif cloud_shadows != null:
+			var mat := cloud_shadows.get_surface_override_material(0) as ShaderMaterial
+			if mat != null:
+				mat.set_shader_parameter("sun_direction", sun_dir)
 
 
 func _apply_sun_light() -> void:
@@ -968,8 +1314,10 @@ func _apply_sky_and_ambient() -> void:
 		var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
 		sky_mat.sky_top_color = sky_top_color
 		sky_mat.sky_horizon_color = sky_horizon_color
+		sky_mat.sky_curve = sky_curve
 		sky_mat.ground_bottom_color = ground_bottom_color
 		sky_mat.ground_horizon_color = ground_horizon_color
+		sky_mat.ground_curve = ground_curve
 
 
 func _apply_post_process() -> void:
@@ -998,6 +1346,13 @@ func _apply_post_process() -> void:
 
 	env.glow_enabled = glow_enabled
 	env.glow_normalized = true
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 1.0)
+	env.set_glow_level(2, 0.5)
+	env.set_glow_level(3, 0.0)
+	env.set_glow_level(4, 0.0)
+	env.set_glow_level(5, 0.0)
+	env.set_glow_level(6, 0.0)
 	env.glow_intensity = glow_intensity
 	env.glow_strength = glow_strength
 	env.glow_bloom = glow_bloom
@@ -1023,6 +1378,7 @@ func _apply_fog() -> void:
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = fog_sun_scatter
 	env.fog_density = fog_density
+	env.fog_aerial_perspective = fog_aerial_perspective
 	env.fog_sky_affect = fog_sky_affect
 	env.fog_depth_begin = fog_depth_begin
 	env.fog_depth_end = maxf(fog_depth_end, fog_depth_begin + 1.0)
@@ -1065,9 +1421,28 @@ func _apply_cloud_shadows() -> void:
 	if _suppress_updates:
 		return
 	_mark_custom_if_manual()
+
+	var effective_cloud_dir: Vector2 = _get_normalized_wind_dir() if sync_cloud_wind_with_global else cloud_wind_direction
+	var sun_dir: Vector3 = -sun_light.transform.basis.z.normalized() if sun_light != null else Vector3(0.166, -0.766, -0.621)
+
+	# 1. Zemin shader'ı modu (varsayılan): tam ekran Depth Copy ve ek draw call maliyetini sıfırlar.
+	var lo: float = clampf(cloud_coverage - cloud_softness, 0.0, 0.99)
+	var hi: float = clampf(cloud_coverage + cloud_softness, lo + 0.01, 1.0)
+	var ground_opacity: float = cloud_shadow_opacity if (cloud_shadows_enabled and cloud_shadows_use_ground_shader) else 0.0
+	RenderingServer.global_shader_parameter_set(&"global_cloud_shadow_opacity", ground_opacity)
+	RenderingServer.global_shader_parameter_set(&"global_cloud_shadow_tint", cloud_shadow_tint)
+	RenderingServer.global_shader_parameter_set(&"global_cloud_params", Vector4(cloud_scale, lo, hi, cloud_wall_shadow_factor))
+	_sync_global_cloud_wind_sun(sun_dir)
+
 	if cloud_shadows == null:
 		return
-	cloud_shadows.visible = cloud_shadows_enabled
+
+	# Tam ekran post-process quad yalnızca açıkça zemin dışı mod seçilirse görünür olur.
+	var use_fullscreen: bool = cloud_shadows_enabled and not cloud_shadows_use_ground_shader
+	cloud_shadows.visible = use_fullscreen
+	if not use_fullscreen:
+		return
+
 	var mat := cloud_shadows.get_surface_override_material(0) as ShaderMaterial
 	if mat == null:
 		return
@@ -1076,15 +1451,22 @@ func _apply_cloud_shadows() -> void:
 	mat.set_shader_parameter("cloud_scale", cloud_scale)
 	mat.set_shader_parameter("cloud_coverage", cloud_coverage)
 	mat.set_shader_parameter("cloud_softness", cloud_softness)
-	var effective_cloud_dir: Vector2 = _get_normalized_wind_dir() if sync_cloud_wind_with_global else cloud_wind_direction
 	mat.set_shader_parameter("wind_direction", effective_cloud_dir)
 	mat.set_shader_parameter("wind_speed", cloud_wind_speed)
 	mat.set_shader_parameter("wall_shadow_factor", cloud_wall_shadow_factor)
 	mat.set_shader_parameter("fade_distance_start", cloud_fade_start)
 	mat.set_shader_parameter("fade_distance_end", maxf(cloud_fade_end, cloud_fade_start + 1.0))
-	if sun_light != null:
-		var sun_dir := -sun_light.transform.basis.z.normalized()
-		mat.set_shader_parameter("sun_direction", sun_dir)
+	mat.set_shader_parameter("sun_direction", sun_dir)
+
+
+func _sync_global_cloud_wind_sun(sun_dir: Vector3) -> void:
+	var raw_dir: Vector2 = _get_normalized_wind_dir() if sync_cloud_wind_with_global else cloud_wind_direction
+	var dir_norm: Vector2 = raw_dir.normalized() if raw_dir.length_squared() > 0.0001 else Vector2(1.0, 0.0)
+	var sun_y: float = minf(sun_dir.y, -0.25)
+	RenderingServer.global_shader_parameter_set(
+		&"global_cloud_wind_sun",
+		Vector4(dir_norm.x * cloud_wind_speed, dir_norm.y * cloud_wind_speed, sun_dir.x / sun_y, sun_dir.z / sun_y)
+	)
 
 
 func _get_normalized_wind_dir() -> Vector2:
@@ -1114,6 +1496,7 @@ func _apply_ambient_particles() -> void:
 	var should_emit: bool = ambient_particles_enabled and ambient_particle_amount > 0
 	ambient_particles.visible = should_emit
 	ambient_particles.emitting = should_emit
+	_sync_process_state()
 	if ambient_particle_amount > 0 and ambient_particles.amount != ambient_particle_amount:
 		ambient_particles.amount = ambient_particle_amount
 

@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Props/ambient_critter.gd" id="1_critter"]
+
+[node name="AmbientCritter" type="Node3D"]
+script = ExtResource("1_critter")
+critter_type = 0
+primary_color = Color(1, 0.86, 0.34, 1)
+accent_color = Color(0.92, 0.48, 0.18, 1)
+startle_radius = 3.2
+respawn_delay = 14.0

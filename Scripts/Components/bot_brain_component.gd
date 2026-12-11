@@ -27,6 +27,8 @@ var _roam_point: Vector3 = Vector3.ZERO
 var _has_roam_point: bool = false
 var _roam_timeout: float = 0.0
 var _strafe_sign: float = 1.0
+var _wall_probe_timer: float = 0.0
+var _cached_wall_ahead: bool = false
 
 
 func setup(owner_unit: Unit, health_component: HealthComponent) -> void:
@@ -54,6 +56,8 @@ func compute_leader_velocity(delta: float) -> Vector3:
 		return Vector3.ZERO
 
 	_decision_timer -= delta
+	if _wall_probe_timer > 0.0:
+		_wall_probe_timer = maxf(0.0, _wall_probe_timer - delta)
 	if _decision_timer <= 0.0:
 		_decision_timer = decision_interval
 		_evaluate_tactics()
@@ -63,18 +67,36 @@ func compute_leader_velocity(delta: float) -> Vector3:
 
 	match current_bot_state:
 		BotState.EVADE_AND_KITE:
+			if not _is_target_valid_hostile(evade_threat):
+				evade_threat = null
+				_decision_timer = decision_interval
+				_evaluate_tactics()
+				return _dispatch_state_velocity(delta, move_speed, attack_range)
 			return _compute_evade_velocity(move_speed)
 		BotState.FARM_NEUTRALS, BotState.HUNT_RIVAL:
 			if not _is_target_valid_hostile(active_target):
 				active_target = null
 				SquadManager.release_attack_slot(_owner_unit)
-				current_bot_state = BotState.ROAM
-				return _compute_roam_velocity(delta, move_speed)
+				# Hedef öldüğü veya saf değiştirdiği an beklemeden en yakın yeni hedefe geç.
+				_decision_timer = decision_interval
+				_evaluate_tactics()
+				return _dispatch_state_velocity(delta, move_speed, attack_range)
 			return _compute_engage_velocity(active_target, move_speed, attack_range)
 		BotState.ROAM:
 			return _compute_roam_velocity(delta, move_speed)
 
 	return Vector3.ZERO
+
+
+func _dispatch_state_velocity(delta: float, move_speed: float, attack_range: float) -> Vector3:
+	match current_bot_state:
+		BotState.EVADE_AND_KITE:
+			if _is_target_valid_hostile(evade_threat):
+				return _compute_evade_velocity(move_speed)
+		BotState.FARM_NEUTRALS, BotState.HUNT_RIVAL:
+			if _is_target_valid_hostile(active_target):
+				return _compute_engage_velocity(active_target, move_speed, attack_range)
+	return _compute_roam_velocity(delta, move_speed)
 
 
 func _evaluate_tactics() -> void:
@@ -199,9 +221,12 @@ func _compute_evade_velocity(move_speed: float) -> Vector3:
 
 	var steer_dir: Vector3 = away
 
-	# Duvar / harita sınırı engelleme + harita merkezine kavisli yönelim
+	# Duvar / harita sınırı engelleme + harita merkezine kavisli yönelim (raycast seyreltildi)
 	var near_edge: bool = SquadManager.is_near_map_edge(my_pos, 2.8)
-	var wall_ahead: bool = _is_wall_in_direction(my_pos, steer_dir, wall_probe_distance)
+	if _wall_probe_timer <= 0.0:
+		_wall_probe_timer = 0.14
+		_cached_wall_ahead = _is_wall_in_direction(my_pos, steer_dir, wall_probe_distance)
+	var wall_ahead: bool = _cached_wall_ahead
 	if near_edge or wall_ahead:
 		var to_center: Vector3 = _horizontal_delta(my_pos, SquadManager.map_center)
 		if to_center.length_squared() > 0.001:
@@ -229,11 +254,13 @@ func _compute_engage_velocity(target: Node3D, move_speed: float, attack_range: f
 	if dist < 0.001:
 		return Vector3.ZERO
 
-	# Oyuncuya saldırırken anti-dogpile slot kuralına uy.
+	# Oyuncuya saldırırken anti-dogpile slot kuralına uy; başka hedefe geçildiyse slotu serbest bırak.
 	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
 	if target == player_leader:
 		if not SquadManager.request_attack_slot(_owner_unit, player_leader):
 			return _compute_standoff_orbit(to_target, dist, move_speed)
+	else:
+		SquadManager.release_attack_slot(_owner_unit)
 
 	if dist <= attack_range * 0.85:
 		return Vector3.ZERO
@@ -271,9 +298,11 @@ func _compute_roam_velocity(delta: float, move_speed: float) -> Vector3:
 		return Vector3.ZERO
 
 	var move_dir: Vector3 = to_point.normalized()
-	if _is_wall_in_direction(my_pos, move_dir, 1.5):
-		_pick_new_roam_point(my_pos)
-		return Vector3.ZERO
+	if _wall_probe_timer <= 0.0:
+		_wall_probe_timer = 0.16
+		if _is_wall_in_direction(my_pos, move_dir, 1.5):
+			_pick_new_roam_point(my_pos)
+			return Vector3.ZERO
 
 	return move_dir * (move_speed * 0.78)
 
@@ -285,7 +314,7 @@ func _pick_new_roam_point(my_pos: Vector3) -> void:
 
 
 func _find_nearest_neutral(origin: Vector3) -> Node3D:
-	var neutrals: Array[Node3D] = SquadManager.get_faction_members(SquadManager.NEUTRAL_FACTION_ID)
+	var neutrals: Array[Node3D] = SquadManager.get_faction_members_raw(SquadManager.NEUTRAL_FACTION_ID)
 	var nearest: Node3D = null
 	var nearest_dist_sq: float = neutral_search_range * neutral_search_range
 
@@ -304,7 +333,7 @@ func _pick_closest_member_or_leader(rival_fid: int, origin: Vector3, rival_leade
 	var best: Node3D = rival_leader
 	var best_dist_sq: float = _horizontal_delta(origin, rival_leader.global_position).length_squared()
 
-	for member: Node3D in SquadManager.get_faction_members(rival_fid):
+	for member: Node3D in SquadManager.get_faction_members_raw(rival_fid):
 		if not _is_target_alive(member):
 			continue
 		var dist_sq: float = _horizontal_delta(origin, member.global_position).length_squared()
@@ -333,9 +362,9 @@ func _is_wall_in_direction(origin: Vector3, dir_xz: Vector3, distance: float) ->
 func _is_target_valid_hostile(node: Node3D) -> bool:
 	if not _is_target_alive(node):
 		return false
-	var health_node: Node = node.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		var target_fid: int = (health_node as HealthComponent).faction_id
+	var health_node: HealthComponent = SquadManager.get_unit_health(node)
+	if health_node != null:
+		var target_fid: int = health_node.faction_id
 		if not SquadManager.is_hostile(_owner_unit.get_faction_id(), target_fid):
 			return false
 		if target_fid == SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace():
@@ -346,16 +375,16 @@ func _is_target_valid_hostile(node: Node3D) -> bool:
 func _is_target_alive(node: Node3D) -> bool:
 	if not is_instance_valid(node) or node.is_queued_for_deletion():
 		return false
-	var health_node: Node = node.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		return not (health_node as HealthComponent).is_dead
+	var health_node: HealthComponent = SquadManager.get_unit_health(node)
+	if health_node != null:
+		return not health_node.is_dead
 	return true
 
 
 func _get_target_hp_ratio(node: Node3D) -> float:
-	var health_node: Node = node.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		return (health_node as HealthComponent).get_health_ratio()
+	var health_node: HealthComponent = SquadManager.get_unit_health(node)
+	if health_node != null:
+		return health_node.get_health_ratio()
 	return 1.0
 
 

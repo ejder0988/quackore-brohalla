@@ -35,9 +35,6 @@ var is_game_over: bool = false
 var facing_dir: Vector3 = Vector3.RIGHT
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
-var _camera_shake_timer: float = 0.0
-var _camera_shake_duration: float = 0.08
-var _camera_shake_intensity: float = 0.0
 
 
 func _ready() -> void:
@@ -138,29 +135,12 @@ func apply_knockback_impulse(impulse: Vector3) -> void:
 	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
 
 
-func trigger_camera_shake(intensity: float = 0.11, duration: float = 0.08) -> void:
+func trigger_camera_shake(intensity: float = 0.11, duration: float = 0.08, punch_dir: Vector3 = Vector3.ZERO) -> void:
 	if not SquadManager.is_gameplay_active():
 		return
-	_camera_shake_intensity = maxf(_camera_shake_intensity, intensity)
-	_camera_shake_duration = maxf(0.01, duration)
-	_camera_shake_timer = maxf(_camera_shake_timer, duration)
-
-
-func _process(delta: float) -> void:
-	if not is_instance_valid(camera_3d):
-		return
-
-	if _camera_shake_timer > 0.0:
-		_camera_shake_timer = maxf(0.0, _camera_shake_timer - delta)
-		if _camera_shake_timer > 0.0:
-			var falloff: float = _camera_shake_timer / _camera_shake_duration
-			var mag: float = _camera_shake_intensity * falloff
-			camera_3d.h_offset = randf_range(-mag, mag)
-			camera_3d.v_offset = randf_range(-mag, mag)
-		else:
-			camera_3d.h_offset = 0.0
-			camera_3d.v_offset = 0.0
-			_camera_shake_intensity = 0.0
+	var rig: CameraRig = camera_pivot_y as CameraRig
+	if rig != null:
+		rig.add_screen_shake(intensity, duration, punch_dir)
 
 
 func _physics_process(delta: float) -> void:
@@ -260,6 +240,7 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 
 	is_game_over = true
 	SquadManager.set_match_state(SquadManager.MatchState.GAME_OVER)
+	HitFeedbackController.reset_all()
 	melee_combat_component.enabled = false
 	melee_combat_component.set_manual_blocking(false)
 	if is_instance_valid(bounce_animator):

@@ -1,6 +1,8 @@
 class_name FactionRing
 extends MeshInstance3D
 
+static var _shared_ring_meshes: Dictionary = {}
+
 @export var inner_radius: float = 0.34
 @export var outer_radius: float = 0.46
 @export var leader_inner_radius: float = 0.46
@@ -9,7 +11,7 @@ extends MeshInstance3D
 
 var _material: StandardMaterial3D = null
 var _pulse_tween: Tween = null
-var _base_scale: Vector3 = Vector3(1.0, 0.06, 1.0)
+var _base_scale: Vector3 = Vector3.ONE
 var _base_color: Color = Color.WHITE
 var _is_leader_style: bool = false
 
@@ -22,7 +24,7 @@ func _setup_ring() -> void:
 	_rebuild_mesh()
 
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_base_scale = Vector3(1.0, 0.06, 1.0)
+	_base_scale = Vector3.ONE
 	scale = _base_scale
 
 	if _material == null:
@@ -63,12 +65,45 @@ func play_pulse() -> void:
 
 
 func _rebuild_mesh() -> void:
-	var torus := TorusMesh.new()
-	torus.inner_radius = leader_inner_radius if _is_leader_style else inner_radius
-	torus.outer_radius = leader_outer_radius if _is_leader_style else outer_radius
-	torus.rings = 28 if _is_leader_style else 24
-	torus.ring_segments = 8
-	mesh = torus
+	var r_in: float = leader_inner_radius if _is_leader_style else inner_radius
+	var r_out: float = leader_outer_radius if _is_leader_style else outer_radius
+	var segs: int = 24 if _is_leader_style else 20
+	mesh = _get_or_create_flat_ring(r_in, r_out, segs)
+
+
+static func _get_or_create_flat_ring(r_in: float, r_out: float, segments: int) -> ArrayMesh:
+	var key: String = "%.3f_%.3f_%d" % [r_in, r_out, segments]
+	if _shared_ring_meshes.has(key):
+		return _shared_ring_meshes[key] as ArrayMesh
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in range(segments):
+		var a0: float = (TAU * float(i)) / float(segments)
+		var a1: float = (TAU * float(i + 1)) / float(segments)
+		var c0: float = cos(a0)
+		var s0: float = sin(a0)
+		var c1: float = cos(a1)
+		var s1: float = sin(a1)
+
+		var in0 := Vector3(c0 * r_in, 0.0, s0 * r_in)
+		var out0 := Vector3(c0 * r_out, 0.0, s0 * r_out)
+		var in1 := Vector3(c1 * r_in, 0.0, s1 * r_in)
+		var out1 := Vector3(c1 * r_out, 0.0, s1 * r_out)
+
+		st.set_normal(Vector3.UP)
+		st.add_vertex(in0)
+		st.add_vertex(out0)
+		st.add_vertex(out1)
+
+		st.set_normal(Vector3.UP)
+		st.add_vertex(in0)
+		st.add_vertex(out1)
+		st.add_vertex(in1)
+
+	var ring_mesh: ArrayMesh = st.commit()
+	_shared_ring_meshes[key] = ring_mesh
+	return ring_mesh
 
 
 func _apply_material_color() -> void:

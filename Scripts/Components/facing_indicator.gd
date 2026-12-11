@@ -1,6 +1,8 @@
 class_name FacingIndicator
 extends MeshInstance3D
 
+static var _shared_arrow_meshes: Dictionary = {}
+
 @export var show_indicator: bool = true:
 	set(value):
 		show_indicator = value
@@ -20,12 +22,29 @@ func _ready() -> void:
 
 
 func _setup_arrow_mesh() -> void:
+	mesh = _get_or_create_arrow_mesh(radius_offset, arrow_length, arrow_width)
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	if _material == null:
+		_material = StandardMaterial3D.new()
+		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_material.albedo_color = Color(1.0, 1.0, 1.0, indicator_alpha)
+		material_override = _material
+
+
+static func _get_or_create_arrow_mesh(p_radius_offset: float, p_length: float, p_width: float) -> ArrayMesh:
+	var key: String = "%.3f_%.3f_%.3f" % [p_radius_offset, p_length, p_width]
+	if _shared_arrow_meshes.has(key):
+		return _shared_arrow_meshes[key] as ArrayMesh
+
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 
-	var half_w: float = arrow_width * 0.5
-	var base_z: float = radius_offset
-	var tip_z: float = radius_offset + arrow_length
+	var half_w: float = p_width * 0.5
+	var base_z: float = p_radius_offset
+	var tip_z: float = p_radius_offset + p_length
 
 	var verts: PackedVector3Array = PackedVector3Array([
 		Vector3(0.0, 0.0, tip_z),
@@ -42,16 +61,8 @@ func _setup_arrow_mesh() -> void:
 
 	var arrow_mesh := ArrayMesh.new()
 	arrow_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh = arrow_mesh
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	if _material == null:
-		_material = StandardMaterial3D.new()
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_material.albedo_color = Color(1.0, 1.0, 1.0, indicator_alpha)
-		material_override = _material
+	_shared_arrow_meshes[key] = arrow_mesh
+	return arrow_mesh
 
 
 func set_indicator_color(color: Color) -> void:

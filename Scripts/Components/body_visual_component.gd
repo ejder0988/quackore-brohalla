@@ -139,13 +139,17 @@ func _process(delta: float) -> void:
 		else:
 			_shake_offset = Vector3.ZERO
 
-	_sprite.position = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset
+	var target_pos: Vector3 = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset
+	if not _sprite.position.is_equal_approx(target_pos):
+		_sprite.position = target_pos
 	if _scale_tween == null or not _scale_tween.is_valid():
-		_sprite.scale = Vector3(
+		var target_scale := Vector3(
 			_base_sprite_scale.x * _bounce_scale_mult.x,
 			_base_sprite_scale.y * _bounce_scale_mult.y,
 			_base_sprite_scale.z * _bounce_scale_mult.z
 		)
+		if not _sprite.scale.is_equal_approx(target_scale):
+			_sprite.scale = target_scale
 
 
 func get_sprite() -> Sprite3D:
@@ -299,6 +303,27 @@ func play_conversion_pop(faction_color: Color) -> void:
 	_sprite.scale = Vector3(_base_sprite_scale.x * 1.38, _base_sprite_scale.y * 1.38, _base_sprite_scale.z)
 	_scale_tween = create_tween()
 	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.28) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func play_spawn_pop(accent_color: Color, duration: float = 0.28) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	var flash_color: Color = accent_color.lerp(Color.WHITE, 0.72) * 1.65
+	flash_color.a = 1.0
+	_sprite.modulate = flash_color
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, maxf(0.10, duration)) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(0.01, 0.01, 0.01)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, maxf(0.12, duration)) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
@@ -503,11 +528,16 @@ func _update_camera_relative_flip() -> void:
 	if cam != null:
 		var cam_right: Vector3 = cam.global_transform.basis.x
 		cam_right.y = 0.0
-		if cam_right.length_squared() > 0.0001:
-			var dot_right: float = facing_dir.dot(cam_right.normalized())
+		var len_sq: float = cam_right.length_squared()
+		if len_sq > 0.0001:
+			var dot_right: float = facing_dir.dot(cam_right) / sqrt(len_sq)
 			if absf(dot_right) > 0.08:
-				_sprite.flip_h = dot_right < 0.0
+				var should_flip: bool = dot_right < 0.0
+				if _sprite.flip_h != should_flip:
+					_sprite.flip_h = should_flip
 			return
 
 	if absf(facing_dir.x) > 0.08:
-		_sprite.flip_h = facing_dir.x < 0.0
+		var should_flip_x: bool = facing_dir.x < 0.0
+		if _sprite.flip_h != should_flip_x:
+			_sprite.flip_h = should_flip_x

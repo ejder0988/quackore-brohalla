@@ -186,6 +186,9 @@ func _physics_process(delta: float) -> void:
 		_windup_timer = 0.0
 		return
 
+	if current_target != null and not _is_valid_target(current_target):
+		current_target = null
+
 	var attack_range: float = _stats.get_effective_attack_range()
 
 	if _is_winding_up:
@@ -230,13 +233,16 @@ func find_nearest_enemy(max_range: float = -1.0, require_arc: bool = false) -> N
 	var search_range: float = max_range if max_range > 0.0 else _stats.get_effective_detection_range()
 	var search_range_sq: float = search_range * search_range
 	var origin: Vector3 = _owner_node.global_position
-	var candidates: Array[Node3D] = _gather_candidates()
+	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+	var min_dot: float = cos(deg_to_rad(attack_arc_degrees * 0.5)) if require_arc else -2.0
+	var protect_player: bool = faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace()
+	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if protect_player else null
 
 	var nearest: Node3D = null
 	var nearest_dist_sq: float = search_range_sq
 
 	for candidate: Node3D in candidates:
-		if not _is_valid_target(candidate):
+		if not _is_valid_target_fast(candidate, protect_player, player_leader):
 			continue
 		var delta_vec: Vector3 = candidate.global_position - origin
 		if absf(delta_vec.y) > max_vertical_attack_delta:
@@ -245,8 +251,10 @@ func find_nearest_enemy(max_range: float = -1.0, require_arc: bool = false) -> N
 		var dist_sq: float = delta_vec.length_squared()
 		if dist_sq > nearest_dist_sq:
 			continue
-		if require_arc and not is_in_attack_arc(candidate.global_position):
-			continue
+		if require_arc and dist_sq >= 0.0001:
+			var inv_dist: float = 1.0 / sqrt(dist_sq)
+			if facing_dir.dot(delta_vec * inv_dist) < min_dot:
+				continue
 		nearest_dist_sq = dist_sq
 		nearest = candidate
 
@@ -260,11 +268,37 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 
 	var range_sq: float = max_range * max_range
 	var origin: Vector3 = _owner_node.global_position
-	var candidates: Array[Node3D] = _gather_candidates()
+	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+	var min_dot: float = cos(deg_to_rad(attack_arc_degrees * 0.5))
+	var protect_player: bool = faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace()
+	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if protect_player else null
+
+	if not hit_all_in_arc:
+		var best_node: Node3D = null
+		var best_dist_sq: float = range_sq
+		for candidate: Node3D in candidates:
+			if not _is_valid_target_fast(candidate, protect_player, player_leader):
+				continue
+			var delta_vec: Vector3 = candidate.global_position - origin
+			if absf(delta_vec.y) > max_vertical_attack_delta:
+				continue
+			delta_vec.y = 0.0
+			var dist_sq: float = delta_vec.length_squared()
+			if dist_sq > best_dist_sq:
+				continue
+			if dist_sq >= 0.0001:
+				var inv_dist: float = 1.0 / sqrt(dist_sq)
+				if facing_dir.dot(delta_vec * inv_dist) < min_dot:
+					continue
+			best_dist_sq = dist_sq
+			best_node = candidate
+		if best_node != null:
+			result.append(best_node)
+		return result
 
 	var scored: Array[Dictionary] = []
 	for candidate: Node3D in candidates:
-		if not _is_valid_target(candidate):
+		if not _is_valid_target_fast(candidate, protect_player, player_leader):
 			continue
 		var delta_vec: Vector3 = candidate.global_position - origin
 		if absf(delta_vec.y) > max_vertical_attack_delta:
@@ -273,8 +307,10 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 		var dist_sq: float = delta_vec.length_squared()
 		if dist_sq > range_sq:
 			continue
-		if not is_in_attack_arc(candidate.global_position):
-			continue
+		if dist_sq >= 0.0001:
+			var inv_dist: float = 1.0 / sqrt(dist_sq)
+			if facing_dir.dot(delta_vec * inv_dist) < min_dot:
+				continue
 		scored.append({
 			"node": candidate,
 			"dist_sq": dist_sq
@@ -284,11 +320,8 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 		return float(a["dist_sq"]) < float(b["dist_sq"])
 	)
 
-	if hit_all_in_arc:
-		for entry: Dictionary in scored:
-			result.append(entry["node"] as Node3D)
-	elif not scored.is_empty():
-		result.append(scored[0]["node"] as Node3D)
+	for entry: Dictionary in scored:
+		result.append(entry["node"] as Node3D)
 
 	return result
 
@@ -344,8 +377,6 @@ func apply_blocked_recoil(recoil_dir: Vector3, hitstop_duration: float) -> void:
 		var kb_factor: float = clampf(1.0 - knockback_resistance * 0.5, 0.25, 1.0)
 		if _owner_node.has_method("apply_knockback_impulse"):
 			_owner_node.call("apply_knockback_impulse", recoil_dir * (attacker_recoil_impulse * kb_factor))
-		if _owner_node.has_method("trigger_camera_shake"):
-			_owner_node.call("trigger_camera_shake", 0.11, 0.085)
 
 
 func _perform_melee_attack(targets: Array[Node3D]) -> void:
@@ -387,8 +418,18 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		else:
 			var target_health: HealthComponent = _get_health_component(target)
 			if target_health != null:
+				var was_lethal: bool = (
+					not target_health.is_dead
+					and not target_health.is_invulnerable()
+					and damage_amount >= target_health.current_hp
+				)
 				target_health.take_damage(damage_amount, _owner_node, faction_id)
+				if _owner_node is Player:
+					HitFeedbackController.trigger_player_hit(was_lethal, hit_dir)
 				hit_landed.emit(target, damage_amount)
+
+	if current_target != null and not _is_valid_target(current_target):
+		current_target = null
 
 
 func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
@@ -409,9 +450,6 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 	if _owner_node.has_method("apply_knockback_impulse"):
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (guard_pushback_impulse * kb_scale))
 
-	if _owner_node.has_method("trigger_camera_shake"):
-		_owner_node.call("trigger_camera_shake", 0.12, 0.085)
-
 	if is_instance_valid(hit_data.attacker_combat):
 		hit_data.attacker_combat.apply_blocked_recoil(-hit_data.hit_direction, block_hitstop_duration)
 
@@ -421,6 +459,12 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 		if is_instance_valid(hit_data.attacker):
 			midpoint = hit_data.attacker.global_position.lerp(_owner_node.global_position, 0.5)
 		CombatEffects.spawn_block_clash(scene_root, midpoint)
+
+	# Yalnızca Player saldıran veya savunan ise Hit Stop + Screen Shake tetiklenir.
+	if hit_data.attacker is Player:
+		HitFeedbackController.trigger_player_block_clash(true, hit_data.hit_direction)
+	elif _owner_node is Player:
+		HitFeedbackController.trigger_player_block_clash(false, -hit_data.hit_direction)
 
 	if block_damage_multiplier > 0.0:
 		var chip_damage: float = hit_data.damage * block_damage_multiplier
@@ -438,15 +482,27 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 	if _owner_node.has_method("apply_knockback_impulse"):
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
 
-	if _owner_node.has_method("trigger_camera_shake"):
-		_owner_node.call("trigger_camera_shake", 0.055, 0.055)
-
 	var scene_root: Node = _get_vfx_parent()
 	if scene_root != null:
 		var attacker_color: Color = SquadManager.get_faction_color(hit_data.attacker_faction_id)
 		CombatEffects.spawn_hit_sparks(scene_root, _owner_node.global_position, hit_data.hit_direction, attacker_color)
 
+	# Öldürme/safına katma tespiti take_damage öncesinde yapılmalıdır (convert_unit canı sıfırlayıp yeniler).
+	var was_lethal: bool = (
+		_owner_health != null
+		and not _owner_health.is_dead
+		and not _owner_health.is_invulnerable()
+		and hit_data.damage >= _owner_health.current_hp
+	)
+	var owner_max_hp: float = _owner_health.max_hp if _owner_health != null else 100.0
+
 	_owner_health.take_damage(hit_data.damage, hit_data.attacker, hit_data.attacker_faction_id)
+
+	# Yalnızca Player etkileşiminde merkezi Hit Stop ve yönlü Screen Shake uygula.
+	if hit_data.attacker is Player:
+		HitFeedbackController.trigger_player_hit(was_lethal, hit_data.hit_direction)
+	elif _owner_node is Player:
+		HitFeedbackController.trigger_player_damaged(hit_data.damage, owner_max_hp, hit_data.hit_direction)
 
 
 func _set_pose(pose: BodyVisualComponent.Pose) -> void:
@@ -455,60 +511,35 @@ func _set_pose(pose: BodyVisualComponent.Pose) -> void:
 		_body_visual.set_pose(pose)
 
 
-func _gather_candidates() -> Array[Node3D]:
-	var candidates: Array[Node3D] = []
-	if is_instance_valid(_detection_area) and _detection_area.monitoring:
-		for body: Node3D in _detection_area.get_overlapping_bodies():
-			if not candidates.has(body):
-				candidates.append(body)
-
-	for combatant: Node3D in SquadManager.get_all_combatants():
-		if not candidates.has(combatant):
-			candidates.append(combatant)
-
-	return candidates
-
-
 func _is_valid_target(candidate: Node3D) -> bool:
-	if not is_instance_valid(candidate) or candidate.is_queued_for_deletion():
+	var protect_player: bool = faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace()
+	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if protect_player else null
+	return _is_valid_target_fast(candidate, protect_player, player_leader)
+
+
+func _is_valid_target_fast(candidate: Node3D, protect_player: bool, player_leader: Node3D) -> bool:
+	if candidate == _owner_node or not is_instance_valid(candidate) or candidate.is_queued_for_deletion():
 		return false
-	if candidate == _owner_node:
-		return false
-	var target_health: HealthComponent = _get_health_component(candidate)
+	var target_health: HealthComponent = SquadManager.get_unit_health(candidate)
 	if target_health == null or target_health.is_dead:
 		return false
 	if not SquadManager.is_hostile(faction_id, target_health.faction_id):
 		return false
-
-	# Başlangıç ısınma süresinde yapay zeka oyuncuyu hedef almaz.
-	if faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace():
-		var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-		if candidate == player_leader:
-			return false
-
+	if protect_player and candidate == player_leader:
+		return false
 	return true
 
 
 func _ensure_detection_area() -> void:
 	_detection_area = get_node_or_null("DetectionArea") as Area3D
-	if _detection_area == null:
-		_detection_area = Area3D.new()
-		_detection_area.name = "DetectionArea"
-		add_child(_detection_area)
-
-	_detection_area.collision_layer = 0
-	_detection_area.collision_mask = 2
-	_detection_area.monitoring = true
-	_detection_area.monitorable = false
-
-	_detection_shape = _detection_area.get_node_or_null("CollisionShape3D") as CollisionShape3D
-	if _detection_shape == null:
-		_detection_shape = CollisionShape3D.new()
-		_detection_shape.name = "CollisionShape3D"
-		var sphere := SphereShape3D.new()
-		sphere.radius = 7.0
-		_detection_shape.shape = sphere
-		_detection_area.add_child(_detection_shape)
+	if _detection_area != null:
+		# Savaşçı taraması SquadManager bellek önbelleğinden yapıldığı için
+		# 21 adet büyük 3D fizik küresinin sürekli çakışma testi kapatılır.
+		_detection_area.collision_layer = 0
+		_detection_area.collision_mask = 0
+		_detection_area.monitoring = false
+		_detection_area.monitorable = false
+		_detection_shape = _detection_area.get_node_or_null("CollisionShape3D") as CollisionShape3D
 
 
 func _get_vfx_parent() -> Node:
@@ -521,8 +552,8 @@ func _get_vfx_parent() -> Node:
 
 
 func _get_health_component(node: Node3D) -> HealthComponent:
-	return node.get_node_or_null("HealthComponent") as HealthComponent
+	return SquadManager.get_unit_health(node)
 
 
 func _get_combat_component(node: Node3D) -> MeleeCombatComponent:
-	return node.get_node_or_null("MeleeCombatComponent") as MeleeCombatComponent
+	return SquadManager.get_unit_combat(node)

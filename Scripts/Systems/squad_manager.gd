@@ -19,6 +19,8 @@ signal faction_eliminated(faction_id: int)
 signal unit_registered(faction_id: int, unit: Node3D)
 signal unit_unregistered(faction_id: int, unit: Node3D)
 signal unit_converted(unit: Node3D, old_faction_id: int, new_faction_id: int)
+signal attack_slot_released(attacker: Node3D)
+signal attack_slot_assigned(attacker: Node3D)
 
 
 class FactionData:
@@ -44,6 +46,12 @@ var valid_walkable_points: Array[Vector3] = []
 var _factions: Dictionary = {}
 var _opening_grace_timer: float = 0.0
 var _player_attack_slots: Array[Node3D] = []
+var _player_attack_waiters: Array[Node3D] = []
+var _combatants_cache: Array[Node3D] = []
+var _combatants_cache_frame: int = -1
+var _combatants_dirty: bool = true
+var _health_cache: Dictionary = {}
+var _combat_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -64,6 +72,12 @@ func reset_match_runtime() -> void:
 	match_elapsed_time = 0.0
 	_opening_grace_timer = 0.0
 	_player_attack_slots.clear()
+	_player_attack_waiters.clear()
+	_combatants_cache.clear()
+	_combatants_cache_frame = -1
+	_combatants_dirty = true
+	_health_cache.clear()
+	_combat_cache.clear()
 
 
 func set_match_state(new_state: MatchState) -> void:
@@ -73,6 +87,7 @@ func set_match_state(new_state: MatchState) -> void:
 	if new_state == MatchState.INTRO:
 		match_elapsed_time = 0.0
 		_player_attack_slots.clear()
+		_player_attack_waiters.clear()
 	match_state_changed.emit(new_state)
 
 
@@ -146,6 +161,7 @@ func register_leader(faction_id: int, leader_node: Node3D, color: Color) -> void
 		data.members.remove_at(member_idx)
 	data.leader = leader_node
 	data.color = color
+	_combatants_dirty = true
 	leader_registered.emit(faction_id, leader_node)
 
 
@@ -155,6 +171,11 @@ func unregister_leader(faction_id: int, leader_node: Node3D) -> void:
 	var data: FactionData = _factions[faction_id] as FactionData
 	if data.leader == leader_node:
 		data.leader = null
+	if leader_node != null:
+		var uid: int = leader_node.get_instance_id()
+		_health_cache.erase(uid)
+		_combat_cache.erase(uid)
+	_combatants_dirty = true
 	release_attack_slot(leader_node)
 
 
@@ -167,6 +188,7 @@ func register_unit(faction_id: int, unit: Node3D) -> void:
 		return
 	if not data.members.has(unit):
 		data.members.append(unit)
+		_combatants_dirty = true
 		unit_registered.emit(faction_id, unit)
 
 
@@ -180,6 +202,11 @@ func unregister_unit(faction_id: int, unit: Node3D) -> void:
 		unit_unregistered.emit(faction_id, unit)
 	if data.leader == unit:
 		data.leader = null
+	if unit != null:
+		var uid: int = unit.get_instance_id()
+		_health_cache.erase(uid)
+		_combat_cache.erase(uid)
+	_combatants_dirty = true
 	release_attack_slot(unit)
 	_prune_invalid_members(data)
 
@@ -238,6 +265,7 @@ func promote_new_leader(faction_id: int, former_leader_pos: Vector3 = Vector3.ZE
 		data.members.remove_at(idx)
 
 	data.leader = best_candidate
+	_combatants_dirty = true
 	if best_candidate.has_method("promote_to_faction_leader"):
 		best_candidate.call("promote_to_faction_leader", faction_id, data.color)
 
@@ -255,6 +283,14 @@ func get_faction_members(faction_id: int) -> Array[Node3D]:
 	for member: Node3D in data.members:
 		result.append(member)
 	return result
+
+
+## Tahsissiz salt-okunur üye erişimi (AI/fizik sıcak döngüleri için).
+func get_faction_members_raw(faction_id: int) -> Array[Node3D]:
+	if not _factions.has(faction_id):
+		return []
+	var data: FactionData = _factions[faction_id] as FactionData
+	return data.members
 
 
 func get_faction_leader(faction_id: int) -> Node3D:
@@ -313,6 +349,34 @@ func get_active_leader_factions(exclude_faction_id: int = -1) -> Array[int]:
 	return active
 
 
+func get_active_rival_factions() -> Array[int]:
+	return get_active_leader_factions(PLAYER_FACTION_ID)
+
+
+func get_neutral_unit_count() -> int:
+	return get_faction_size(NEUTRAL_FACTION_ID)
+
+
+func get_total_active_unit_count() -> int:
+	var total: int = 0
+	for key: Variant in _factions.keys():
+		total += get_faction_size(int(key))
+	return total
+
+
+func get_reusable_eliminated_rival_faction_id() -> int:
+	var existing_ids: Array[int] = []
+	for key: Variant in _factions.keys():
+		var fid: int = int(key)
+		if fid > PLAYER_FACTION_ID:
+			existing_ids.append(fid)
+	existing_ids.sort()
+	for fid: int in existing_ids:
+		if get_faction_size(fid) == 0:
+			return fid
+	return -1
+
+
 func is_hostile(attacker_faction_id: int, target_faction_id: int) -> bool:
 	if attacker_faction_id == target_faction_id:
 		return false
@@ -322,17 +386,57 @@ func is_hostile(attacker_faction_id: int, target_faction_id: int) -> bool:
 
 
 func get_all_combatants() -> Array[Node3D]:
-	var combatants: Array[Node3D] = []
+	return get_all_combatants_cached().duplicate()
+
+
+## Her fizik karesinde en fazla bir kez yenilenen, tahsissiz savaşçı listesi.
+func get_all_combatants_cached() -> Array[Node3D]:
+	var cur_frame: int = Engine.get_physics_frames()
+	if not _combatants_dirty and _combatants_cache_frame == cur_frame:
+		return _combatants_cache
+
+	_combatants_cache.clear()
 	for key: Variant in _factions.keys():
 		var data: FactionData = _factions[key] as FactionData
 		if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion():
-			if not combatants.has(data.leader):
-				combatants.append(data.leader)
+			_combatants_cache.append(data.leader)
+		else:
+			data.leader = null
 		_prune_invalid_members(data)
 		for member: Node3D in data.members:
-			if not combatants.has(member):
-				combatants.append(member)
-	return combatants
+			_combatants_cache.append(member)
+
+	_combatants_dirty = false
+	_combatants_cache_frame = cur_frame
+	return _combatants_cache
+
+
+func get_unit_health(unit: Node3D) -> HealthComponent:
+	if not is_instance_valid(unit):
+		return null
+	var uid: int = unit.get_instance_id()
+	if _health_cache.has(uid):
+		var cached: HealthComponent = _health_cache[uid] as HealthComponent
+		if is_instance_valid(cached):
+			return cached
+	var health_node: HealthComponent = unit.get_node_or_null("HealthComponent") as HealthComponent
+	if health_node != null:
+		_health_cache[uid] = health_node
+	return health_node
+
+
+func get_unit_combat(unit: Node3D) -> MeleeCombatComponent:
+	if not is_instance_valid(unit):
+		return null
+	var uid: int = unit.get_instance_id()
+	if _combat_cache.has(uid):
+		var cached: MeleeCombatComponent = _combat_cache[uid] as MeleeCombatComponent
+		if is_instance_valid(cached):
+			return cached
+	var combat_node: MeleeCombatComponent = unit.get_node_or_null("MeleeCombatComponent") as MeleeCombatComponent
+	if combat_node != null:
+		_combat_cache[uid] = combat_node
+	return combat_node
 
 
 func get_faction_allies(faction_id: int, exclude: Node3D = null) -> Array[Node3D]:
@@ -370,7 +474,7 @@ func get_nearest_squad_member(faction_id: int, origin: Vector3, exclude: Node3D 
 
 
 func request_attack_slot(attacker: Node3D, target: Node3D) -> bool:
-	if not is_instance_valid(attacker) or not is_instance_valid(target):
+	if not is_instance_valid(attacker) or attacker.is_queued_for_deletion() or not is_instance_valid(target):
 		return false
 
 	var player_leader: Node3D = get_faction_leader(PLAYER_FACTION_ID)
@@ -385,7 +489,7 @@ func request_attack_slot(attacker: Node3D, target: Node3D) -> bool:
 
 	var max_slots: int = get_effective_player_attack_slots()
 	if _player_attack_slots.size() < max_slots:
-		_player_attack_slots.append(attacker)
+		_assign_player_attack_slot(attacker)
 		return true
 
 	# Eğer saldıran kişi oyuncuya mevcut slottaki birinden belirgin şekilde yakınsa yer değiştir.
@@ -401,34 +505,149 @@ func request_attack_slot(attacker: Node3D, target: Node3D) -> bool:
 			farthest_idx = i
 
 	if farthest_idx != -1:
+		var displaced: Node3D = _player_attack_slots[farthest_idx]
 		_player_attack_slots[farthest_idx] = attacker
+		_player_attack_waiters.erase(attacker)
+		_connect_slot_lifecycle_signals(attacker)
+		if is_instance_valid(displaced) and not displaced.is_queued_for_deletion() and not _player_attack_waiters.has(displaced):
+			_player_attack_waiters.append(displaced)
+		attack_slot_assigned.emit(attacker)
 		return true
+
+	# Slota giremeyen birimi bekleme kuyruğuna al (yer boşaldığı an devralması için).
+	if not _player_attack_waiters.has(attacker):
+		_player_attack_waiters.append(attacker)
+		_connect_slot_lifecycle_signals(attacker)
 
 	return false
 
 
+func release_slot(attacker: Node3D) -> void:
+	release_attack_slot(attacker)
+
+
 func release_attack_slot(attacker: Node3D) -> void:
+	if attacker != null:
+		_player_attack_waiters.erase(attacker)
+
 	var idx: int = _player_attack_slots.find(attacker)
-	if idx != -1:
-		_player_attack_slots.remove_at(idx)
+	if idx == -1:
+		return
+
+	_player_attack_slots.remove_at(idx)
+	attack_slot_released.emit(attacker)
+	_promote_nearest_waiting_attacker()
 
 
 func get_effective_player_attack_slots() -> int:
 	return maxi(1, max_simultaneous_attackers_on_player)
 
 
+func _assign_player_attack_slot(attacker: Node3D) -> void:
+	_player_attack_waiters.erase(attacker)
+	if not _player_attack_slots.has(attacker):
+		_player_attack_slots.append(attacker)
+		_connect_slot_lifecycle_signals(attacker)
+		attack_slot_assigned.emit(attacker)
+
+
+func _connect_slot_lifecycle_signals(unit: Node3D) -> void:
+	if not is_instance_valid(unit):
+		return
+	var exit_cb: Callable = _on_slot_unit_exiting.bind(unit)
+	if not unit.tree_exiting.is_connected(exit_cb):
+		unit.tree_exiting.connect(exit_cb, CONNECT_ONE_SHOT)
+
+	var health: HealthComponent = get_unit_health(unit)
+	if health != null:
+		if not health.died.is_connected(_on_slot_unit_died):
+			health.died.connect(_on_slot_unit_died)
+
+
+func _on_slot_unit_exiting(unit: Node3D) -> void:
+	release_attack_slot(unit)
+
+
+func _on_slot_unit_died(victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void:
+	release_attack_slot(victim)
+
+
+func _promote_nearest_waiting_attacker() -> void:
+	var player_leader: Node3D = get_faction_leader(PLAYER_FACTION_ID)
+	if not is_instance_valid(player_leader) or not _is_unit_alive(player_leader):
+		return
+
+	_prune_player_attack_slots(player_leader)
+	var max_slots: int = get_effective_player_attack_slots()
+	if _player_attack_slots.size() >= max_slots:
+		return
+
+	while _player_attack_slots.size() < max_slots and not _player_attack_waiters.is_empty():
+		var best_waiter: Node3D = null
+		var best_dist_sq: float = 100.0 # 10m içindeki bekleyenler öncelikli
+		for i: int in range(_player_attack_waiters.size() - 1, -1, -1):
+			var waiter: Node3D = _player_attack_waiters[i]
+			if not _is_valid_player_attacker(waiter, player_leader):
+				_player_attack_waiters.remove_at(i)
+				continue
+			var dist_sq: float = _horizontal_dist_sq(waiter.global_position, player_leader.global_position)
+			if dist_sq < best_dist_sq:
+				best_dist_sq = dist_sq
+				best_waiter = waiter
+
+		if best_waiter == null:
+			break
+		_assign_player_attack_slot(best_waiter)
+
+
+func _is_valid_player_attacker(unit: Node3D, player_leader: Node3D) -> bool:
+	if not is_instance_valid(unit) or unit.is_queued_for_deletion() or not _is_unit_alive(unit):
+		return false
+	if unit == player_leader:
+		return false
+	if _resolve_unit_faction(unit) == PLAYER_FACTION_ID:
+		return false
+	if _player_attack_slots.has(unit):
+		return false
+	if is_instance_valid(player_leader):
+		if _horizontal_dist_sq(unit.global_position, player_leader.global_position) > 100.0:
+			return false
+	return true
+
+
 func _prune_player_attack_slots(player_leader: Node3D) -> void:
+	var removed_any: bool = false
 	for i: int in range(_player_attack_slots.size() - 1, -1, -1):
 		var holder: Node3D = _player_attack_slots[i]
 		if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not _is_unit_alive(holder):
 			_player_attack_slots.remove_at(i)
+			removed_any = true
 			continue
 		if _resolve_unit_faction(holder) == PLAYER_FACTION_ID:
 			_player_attack_slots.remove_at(i)
+			removed_any = true
 			continue
 		if is_instance_valid(player_leader):
 			if _horizontal_dist_sq(holder.global_position, player_leader.global_position) > 36.0:
 				_player_attack_slots.remove_at(i)
+				removed_any = true
+
+	if removed_any and _player_attack_slots.size() < get_effective_player_attack_slots():
+		# Bir slot temizlendiyse sıradaki en yakın bekleyeni anında içeri al.
+		if is_instance_valid(player_leader) and _is_unit_alive(player_leader):
+			var best_waiter: Node3D = null
+			var best_dist_sq: float = 100.0
+			for i: int in range(_player_attack_waiters.size() - 1, -1, -1):
+				var waiter: Node3D = _player_attack_waiters[i]
+				if not _is_valid_player_attacker(waiter, player_leader):
+					_player_attack_waiters.remove_at(i)
+					continue
+				var dist_sq: float = _horizontal_dist_sq(waiter.global_position, player_leader.global_position)
+				if dist_sq < best_dist_sq:
+					best_dist_sq = dist_sq
+					best_waiter = waiter
+			if best_waiter != null:
+				_assign_player_attack_slot(best_waiter)
 
 
 func _get_or_create_faction(faction_id: int) -> FactionData:
@@ -468,11 +687,11 @@ func _prune_invalid_members(data: FactionData) -> void:
 
 
 func _resolve_unit_faction(unit: Node3D) -> int:
+	var health_node: HealthComponent = get_unit_health(unit)
+	if health_node != null:
+		return health_node.faction_id
 	if unit.has_method("get_faction_id"):
 		return int(unit.call("get_faction_id"))
-	var health_node: Node = unit.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		return (health_node as HealthComponent).faction_id
 	for key: Variant in _factions.keys():
 		var data: FactionData = _factions[key] as FactionData
 		if data.leader == unit or data.members.has(unit):
@@ -481,16 +700,16 @@ func _resolve_unit_faction(unit: Node3D) -> int:
 
 
 func _is_unit_alive(unit: Node3D) -> bool:
-	var health_node: Node = unit.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		return not (health_node as HealthComponent).is_dead
+	var health_node: HealthComponent = get_unit_health(unit)
+	if health_node != null:
+		return not health_node.is_dead
 	return true
 
 
 func _get_unit_hp(unit: Node3D) -> float:
-	var health_node: Node = unit.get_node_or_null("HealthComponent")
-	if health_node is HealthComponent:
-		return (health_node as HealthComponent).current_hp
+	var health_node: HealthComponent = get_unit_health(unit)
+	if health_node != null:
+		return health_node.current_hp
 	return 100.0
 
 

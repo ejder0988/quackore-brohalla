@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Props/procedural_decal.gd" id="1_decal"]
+
+[node name="DecalStoneCracks" type="Decal"]
+size = Vector3(1.9, 0.7, 1.9)
+albedo_mix = 0.85
+upper_fade = 0.25
+lower_fade = 0.25
+distance_fade_enabled = true
+distance_fade_begin = 26.0
+distance_fade_length = 10.0
+cull_mask = 1
+script = ExtResource("1_decal")
+decal_preset = 2
+noise_seed = 812
+primary_color = Color(0.16, 0.15, 0.14, 0.72)
+secondary_color = Color(0.34, 0.32, 0.28, 0.45)

@@ -1,6 +1,13 @@
 class_name StepDustComponent
 extends Node3D
 
+static var particles_globally_enabled: bool = true
+static var _shared_particle_material: StandardMaterial3D = null
+static var _shared_particle_meshes: Dictionary = {}
+static var _shared_gradients: Dictionary = {}
+static var _shared_scale_curve: Curve = null
+static var _shared_heavy_ring_mesh: ArrayMesh = null
+
 @export_group("Toz Görünümü")
 @export var dust_color: Color = Color(0.86, 0.84, 0.76, 0.85):
 	set(value):
@@ -61,10 +68,6 @@ extends Node3D
 
 var _emitters: Array[CPUParticles3D] = []
 var _next_emitter_index: int = 0
-var _particle_mesh: BoxMesh = null
-var _particle_material: StandardMaterial3D = null
-var _color_gradient: Gradient = null
-var _scale_curve: Curve = null
 
 var _heavy_ring_mesh: MeshInstance3D = null
 var _heavy_ring_material: StandardMaterial3D = null
@@ -72,9 +75,9 @@ var _heavy_ring_tween: Tween = null
 
 
 func _ready() -> void:
-	_build_shared_resources()
 	_build_ping_pong_emitters()
-	_build_heavy_ring()
+	if enable_heavy_ring and heavy_ring_active:
+		_build_heavy_ring()
 	_sync_emitter_settings()
 
 
@@ -97,11 +100,13 @@ func apply_class_profile(profile: UnitClassProfile) -> void:
 	emission_radius = maxf(0.02, profile.dust_emission_radius)
 	heavy_ring_active = profile.dust_heavy_ring
 	if is_node_ready():
+		if enable_heavy_ring and heavy_ring_active and _heavy_ring_mesh == null:
+			_build_heavy_ring()
 		_sync_emitter_settings()
 
 
 func trigger_dust(strength: float = 1.0) -> void:
-	if not is_inside_tree() or not visible or _emitters.is_empty():
+	if not particles_globally_enabled or not is_inside_tree() or not visible or _emitters.is_empty():
 		return
 
 	var clamped_strength: float = clampf(strength, 0.35, 2.0)
@@ -119,45 +124,93 @@ func trigger_dust(strength: float = 1.0) -> void:
 		emitter.emitting = true
 
 	if enable_heavy_ring and heavy_ring_active:
+		if _heavy_ring_mesh == null:
+			_build_heavy_ring()
 		_trigger_heavy_ring(clamped_strength)
 
 
-func _build_shared_resources() -> void:
-	_particle_material = StandardMaterial3D.new()
-	_particle_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_particle_material.vertex_color_use_as_albedo = true
-	_particle_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+static func _get_shared_particle_mesh(size_val: float) -> BoxMesh:
+	if _shared_particle_material == null:
+		_shared_particle_material = StandardMaterial3D.new()
+		_shared_particle_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shared_particle_material.vertex_color_use_as_albedo = true
+		_shared_particle_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	_particle_mesh = BoxMesh.new()
-	_particle_mesh.size = Vector3(base_particle_size, base_particle_size, base_particle_size)
-	_particle_mesh.material = _particle_material
+	var key: String = "%.3f" % size_val
+	if _shared_particle_meshes.has(key):
+		return _shared_particle_meshes[key] as BoxMesh
 
-	_color_gradient = Gradient.new()
-	_color_gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	_color_gradient.colors = PackedColorArray([
-		dust_color,
-		Color(dust_color.r, dust_color.g, dust_color.b, dust_color.a * 0.55),
-		Color(dust_color.r, dust_color.g, dust_color.b, 0.0)
+	var box := BoxMesh.new()
+	box.size = Vector3(size_val, size_val, size_val)
+	box.material = _shared_particle_material
+	_shared_particle_meshes[key] = box
+	return box
+
+
+static func _get_shared_gradient(color: Color) -> Gradient:
+	var key: String = color.to_html()
+	if _shared_gradients.has(key):
+		return _shared_gradients[key] as Gradient
+
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	grad.colors = PackedColorArray([
+		color,
+		Color(color.r, color.g, color.b, color.a * 0.55),
+		Color(color.r, color.g, color.b, 0.0)
 	])
+	_shared_gradients[key] = grad
+	return grad
 
-	_scale_curve = Curve.new()
-	_scale_curve.add_point(Vector2(0.0, 0.85))
-	_scale_curve.add_point(Vector2(0.2, 1.0))
-	_scale_curve.add_point(Vector2(1.0, 0.0))
+
+static func _get_shared_scale_curve() -> Curve:
+	if _shared_scale_curve == null:
+		_shared_scale_curve = Curve.new()
+		_shared_scale_curve.add_point(Vector2(0.0, 0.85))
+		_shared_scale_curve.add_point(Vector2(0.2, 1.0))
+		_shared_scale_curve.add_point(Vector2(1.0, 0.0))
+	return _shared_scale_curve
+
+
+static func _get_shared_heavy_ring_mesh() -> ArrayMesh:
+	if _shared_heavy_ring_mesh != null:
+		return _shared_heavy_ring_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_in: float = 0.30
+	var r_out: float = 0.42
+	var segs: int = 16
+	for i: int in range(segs):
+		var a0: float = (TAU * float(i)) / float(segs)
+		var a1: float = (TAU * float(i + 1)) / float(segs)
+		var in0 := Vector3(cos(a0) * r_in, 0.0, sin(a0) * r_in)
+		var out0 := Vector3(cos(a0) * r_out, 0.0, sin(a0) * r_out)
+		var in1 := Vector3(cos(a1) * r_in, 0.0, sin(a1) * r_in)
+		var out1 := Vector3(cos(a1) * r_out, 0.0, sin(a1) * r_out)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(in0); st.add_vertex(out0); st.add_vertex(out1)
+		st.add_vertex(in0); st.add_vertex(out1); st.add_vertex(in1)
+	_shared_heavy_ring_mesh = st.commit()
+	return _shared_heavy_ring_mesh
 
 
 func _build_ping_pong_emitters() -> void:
 	_emitters.clear()
+	var p_mesh: BoxMesh = _get_shared_particle_mesh(base_particle_size)
+	var grad: Gradient = _get_shared_gradient(dust_color)
+	var curve: Curve = _get_shared_scale_curve()
+
 	for idx: int in range(2):
 		var emitter := CPUParticles3D.new()
 		emitter.name = "DustEmitter%d" % idx
+		emitter.layers = 4
 		emitter.local_coords = false
 		emitter.one_shot = true
 		emitter.explosiveness = 0.9
 		emitter.emitting = false
-		emitter.mesh = _particle_mesh
-		emitter.color_ramp = _color_gradient
-		emitter.scale_amount_curve = _scale_curve
+		emitter.mesh = p_mesh
+		emitter.color_ramp = grad
+		emitter.scale_amount_curve = curve
 		emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
 		emitter.emission_ring_axis = Vector3.UP
 		emitter.emission_ring_height = 0.04
@@ -171,18 +224,15 @@ func _build_ping_pong_emitters() -> void:
 
 
 func _build_heavy_ring() -> void:
+	if _heavy_ring_mesh != null:
+		return
 	_heavy_ring_mesh = MeshInstance3D.new()
 	_heavy_ring_mesh.name = "HeavyLandingRing"
+	_heavy_ring_mesh.layers = 4
 	_heavy_ring_mesh.top_level = true
 	_heavy_ring_mesh.visible = false
 	_heavy_ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.30
-	torus.outer_radius = 0.42
-	torus.rings = 16
-	torus.ring_segments = 6
-	_heavy_ring_mesh.mesh = torus
+	_heavy_ring_mesh.mesh = _get_shared_heavy_ring_mesh()
 
 	_heavy_ring_material = StandardMaterial3D.new()
 	_heavy_ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -195,17 +245,14 @@ func _build_heavy_ring() -> void:
 
 
 func _sync_emitter_settings() -> void:
-	if _particle_mesh != null:
-		_particle_mesh.size = Vector3(base_particle_size, base_particle_size, base_particle_size)
-
-	if _color_gradient != null:
-		_color_gradient.set_color(0, dust_color)
-		_color_gradient.set_color(1, Color(dust_color.r, dust_color.g, dust_color.b, dust_color.a * 0.55))
-		_color_gradient.set_color(2, Color(dust_color.r, dust_color.g, dust_color.b, 0.0))
+	var p_mesh: BoxMesh = _get_shared_particle_mesh(base_particle_size)
+	var grad: Gradient = _get_shared_gradient(dust_color)
 
 	for emitter: CPUParticles3D in _emitters:
 		if not is_instance_valid(emitter):
 			continue
+		emitter.mesh = p_mesh
+		emitter.color_ramp = grad
 		if emitter.amount != particle_amount:
 			emitter.amount = particle_amount
 		emitter.lifetime = particle_lifetime
@@ -229,13 +276,13 @@ func _trigger_heavy_ring(strength: float) -> void:
 	var end_s: float = heavy_ring_end_scale * lerpf(0.85, 1.12, minf(1.0, strength))
 
 	_heavy_ring_mesh.global_position = global_position + Vector3(0.0, 0.01, 0.0)
-	_heavy_ring_mesh.scale = Vector3(start_s, 0.10, start_s)
+	_heavy_ring_mesh.scale = Vector3(start_s, 1.0, start_s)
 	_heavy_ring_material.albedo_color = heavy_ring_color
 	_heavy_ring_mesh.visible = true
 
 	var dur: float = maxf(0.06, heavy_ring_duration)
 	_heavy_ring_tween = create_tween().set_parallel(true)
-	_heavy_ring_tween.tween_property(_heavy_ring_mesh, "scale", Vector3(end_s, 0.05, end_s), dur) \
+	_heavy_ring_tween.tween_property(_heavy_ring_mesh, "scale", Vector3(end_s, 1.0, end_s), dur) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_heavy_ring_tween.tween_property(_heavy_ring_material, "albedo_color:a", 0.0, dur) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)

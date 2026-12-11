@@ -11,12 +11,15 @@ var _image: Image = null
 var _texture: ImageTexture = null
 var _accent_color: Color = Color(0.28, 0.9, 0.35, 1.0)
 var _use_custom_color: bool = false
+var _last_filled_px: int = -1
+var _last_fill_color: Color = Color(0.0, 0.0, 0.0, 0.0)
 
 
 func _ready() -> void:
-	_setup_bar()
 	if hide_when_full:
 		visible = false
+	else:
+		_setup_bar()
 
 
 func _setup_bar() -> void:
@@ -28,6 +31,8 @@ func _setup_bar() -> void:
 
 	_sprite = Sprite3D.new()
 	_sprite.name = "BarSprite"
+	_sprite.layers = 2
+	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sprite.texture = _texture
 	_sprite.pixel_size = pixel_size
 	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -46,25 +51,30 @@ func set_bar_color(color: Color) -> void:
 
 
 func update_health(current_hp: float, max_hp: float) -> void:
-	if _sprite == null:
-		_setup_bar()
-
 	var ratio: float = clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)
 	if ratio <= 0.0 or (hide_when_full and ratio >= 0.999):
 		visible = false
 		return
+
+	if _sprite == null:
+		_setup_bar()
 
 	visible = true
 	_redraw(ratio)
 
 
 func _redraw(ratio: float) -> void:
-	var border_color := Color(0.06, 0.06, 0.08, 0.92)
-	var bg_color := Color(0.18, 0.16, 0.2, 0.85)
 	var fill_color: Color = _resolve_fill_color(ratio)
-
 	var inner_width: int = maxi(1, bar_width_px - 2)
 	var filled_px: int = clampi(int(ceil(float(inner_width) * ratio)), 0, inner_width)
+
+	if filled_px == _last_filled_px and fill_color == _last_fill_color:
+		return
+	_last_filled_px = filled_px
+	_last_fill_color = fill_color
+
+	var border_color := Color(0.06, 0.06, 0.08, 0.92)
+	var bg_color := Color(0.18, 0.16, 0.2, 0.85)
 
 	for y: int in range(bar_height_px):
 		for x: int in range(bar_width_px):

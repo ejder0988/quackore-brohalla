@@ -34,7 +34,7 @@ projection = 1
 current = true
 size = 10.0
 near = 0.25
-far = 150.0
+far = 160.0
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1512319586]
 transform = Transform3D(0.75, 0, 0, 0, 1, 0, 0, 0, 0.75, 0, 0, 0)
@@ -42,6 +42,7 @@ shape = SubResource("BoxShape3D_f60y1")
 
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=374124852]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5184405, 0)
+layers = 2
 offset = Vector2(0, 0.5)
 pixel_size = 0.07
 billboard = 2
@@ -63,12 +64,14 @@ script = ExtResource("11_dust")
 
 [node name="FactionRing" type="MeshInstance3D" parent="." unique_id=1438133966]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.47, 0)
+layers = 2
 script = ExtResource("6_ring")
 inner_radius = 0.42
 outer_radius = 0.56
 
 [node name="FacingIndicator" type="MeshInstance3D" parent="." unique_id=1113672379]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
+layers = 2
 script = ExtResource("9_facing")
 radius_offset = 0.68
 
@@ -85,7 +88,8 @@ pre_attack_windup = 0.0
 
 [node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=1270052246]
 collision_layer = 0
-collision_mask = 2
+collision_mask = 0
+monitoring = false
 monitorable = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="MeleeCombatComponent/DetectionArea" unique_id=445693863]

@@ -2,6 +2,7 @@ class_name EnemySpawner
 extends Node3D
 
 signal spawning_finished()
+signal dynamic_unit_spawned(unit: Unit, is_rival_leader: bool)
 
 @export var grid_map_path: NodePath
 @export var unit_scene: PackedScene
@@ -19,6 +20,16 @@ signal spawning_finished()
 @export_group("Erken Oyun Dengesi")
 @export var max_simultaneous_attackers_on_player: int = 2
 
+@export_group("Dinamik Yenileme (Respawn)")
+@export var enable_dynamic_respawn: bool = true
+@export var min_neutral_units: int = 12
+@export var target_rival_factions: int = 4
+@export var max_total_units: int = 45
+@export_range(0.25, 15.0, 0.25, "suffix:sn") var respawn_check_interval: float = 2.0
+@export_range(0.0, 15.0, 0.25, "suffix:sn") var respawn_delay: float = 2.5
+@export_range(2.0, 30.0, 0.5, "suffix:m") var min_spawn_distance_from_player: float = 9.0
+@export_range(0.0, 2.0, 0.05, "suffix:sn") var respawn_invulnerability_time: float = 0.4
+
 @export_group("Rakip Bot Renkleri")
 @export var rival_bot_colors: Array[Color] = [
 	Color(0.95, 0.28, 0.24, 1.0),
@@ -31,14 +42,61 @@ signal spawning_finished()
 
 var has_spawned: bool = false
 
+var _cached_walkable_positions: Array[Vector3] = []
+var _cached_unit_scene: PackedScene = null
+var _cached_registry: UnitClassRegistry = null
+
+var _respawn_check_timer: float = 0.0
+var _pending_neutral_timers: Array[float] = []
+var _pending_rival_timers: Array[float] = []
+var _next_rival_faction_id: int = SquadManager.PLAYER_FACTION_ID + 1
+var _neutral_serial: int = 0
+var _rival_serial: int = 0
+
 
 func _ready() -> void:
+	_connect_squad_signals()
 	if spawn_on_ready:
 		call_deferred("spawn_match_actors")
 
 
+func _exit_tree() -> void:
+	if is_instance_valid(SquadManager):
+		if SquadManager.match_state_changed.is_connected(_on_match_state_changed):
+			SquadManager.match_state_changed.disconnect(_on_match_state_changed)
+		if SquadManager.faction_eliminated.is_connected(_on_faction_eliminated):
+			SquadManager.faction_eliminated.disconnect(_on_faction_eliminated)
+		if SquadManager.unit_unregistered.is_connected(_on_unit_lost):
+			SquadManager.unit_unregistered.disconnect(_on_unit_lost)
+		if SquadManager.unit_converted.is_connected(_on_unit_converted):
+			SquadManager.unit_converted.disconnect(_on_unit_converted)
+
+
+func _process(delta: float) -> void:
+	if not enable_dynamic_respawn or not has_spawned:
+		return
+	if not SquadManager.is_gameplay_active():
+		return
+	if _cached_walkable_positions.is_empty():
+		return
+
+	_tick_respawn_queues(delta)
+
+	_respawn_check_timer += delta
+	if _respawn_check_timer >= maxf(0.25, respawn_check_interval):
+		_respawn_check_timer = 0.0
+		_audit_and_queue_respawns()
+
+
 func spawn_match_actors() -> Array[Unit]:
 	var spawned: Array[Unit] = []
+	_pending_neutral_timers.clear()
+	_pending_rival_timers.clear()
+	_respawn_check_timer = 0.0
+	_neutral_serial = 0
+	_rival_serial = 0
+	_next_rival_faction_id = SquadManager.PLAYER_FACTION_ID + 1
+
 	SquadManager.set_max_simultaneous_attackers_on_player(max_simultaneous_attackers_on_player)
 
 	var grid_map: GridMap = _resolve_grid_map()
@@ -48,29 +106,24 @@ func spawn_match_actors() -> Array[Unit]:
 		spawning_finished.emit()
 		return spawned
 
-	var scene_to_spawn: PackedScene = unit_scene
-	if scene_to_spawn == null:
-		scene_to_spawn = load("res://Scenes/unit.tscn") as PackedScene
-	if scene_to_spawn == null:
+	_cached_unit_scene = _resolve_unit_scene()
+	if _cached_unit_scene == null:
 		push_warning("EnemySpawner: Unit sahnesi yüklenemedi.")
 		has_spawned = true
 		spawning_finished.emit()
 		return spawned
 
-	var registry: UnitClassRegistry = class_registry
-	if registry == null:
-		registry = load("res://Resources/Classes/unit_class_registry.tres") as UnitClassRegistry
-	if registry == null:
-		registry = UnitClassRegistry.create_default()
+	_cached_registry = _resolve_class_registry()
 
 	var all_walkable: Array[Vector3] = _collect_all_walkable_positions_and_register_map(grid_map)
+	_cached_walkable_positions = all_walkable
 	if all_walkable.is_empty():
 		push_warning("EnemySpawner: GridMap üzerinde geçerli spawn bloğu bulunamadı.")
 		has_spawned = true
 		spawning_finished.emit()
 		return spawned
 
-	var safe_candidates: Array[Vector3] = _filter_outside_player_safe_radius(all_walkable)
+	var safe_candidates: Array[Vector3] = _filter_outside_player_radius(all_walkable, player_safe_spawn_radius)
 	if safe_candidates.is_empty():
 		safe_candidates = all_walkable
 
@@ -95,12 +148,14 @@ func spawn_match_actors() -> Array[Unit]:
 		occupied.append(bot_pos)
 
 		var faction_id: int = SquadManager.PLAYER_FACTION_ID + 1 + i
+		_next_rival_faction_id = maxi(_next_rival_faction_id, faction_id + 1)
+		_rival_serial += 1
 		var bot_color: Color = _resolve_bot_color(i, faction_id)
-		var bot_profile: UnitClassProfile = registry.get_profile(bot_class_rotation[i % bot_class_rotation.size()])
+		var bot_profile: UnitClassProfile = _cached_registry.get_profile(bot_class_rotation[i % bot_class_rotation.size()])
 
 		var bot_unit: Unit = _instantiate_unit(
-			scene_to_spawn,
-			"RivalBotLeader_%d" % (i + 1),
+			_cached_unit_scene,
+			"RivalBotLeader_%d" % _rival_serial,
 			faction_id,
 			true,
 			bot_color,
@@ -122,10 +177,11 @@ func spawn_match_actors() -> Array[Unit]:
 		var neutral_pos: Vector3 = neutral_positions[i]
 		occupied.append(neutral_pos)
 
-		var neutral_profile: UnitClassProfile = registry.pick_random_profile()
+		_neutral_serial += 1
+		var neutral_profile: UnitClassProfile = _cached_registry.pick_random_profile()
 		var neutral_unit: Unit = _instantiate_unit(
-			scene_to_spawn,
-			"NeutralUnit_%d" % (i + 1),
+			_cached_unit_scene,
+			"NeutralUnit_%d" % _neutral_serial,
 			SquadManager.NEUTRAL_FACTION_ID,
 			false,
 			Color(0.0, 0.0, 0.0, 0.0),
@@ -138,6 +194,257 @@ func spawn_match_actors() -> Array[Unit]:
 	has_spawned = true
 	spawning_finished.emit()
 	return spawned
+
+
+func _connect_squad_signals() -> void:
+	if not is_instance_valid(SquadManager):
+		return
+	if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):
+		SquadManager.match_state_changed.connect(_on_match_state_changed)
+	if not SquadManager.faction_eliminated.is_connected(_on_faction_eliminated):
+		SquadManager.faction_eliminated.connect(_on_faction_eliminated)
+	if not SquadManager.unit_unregistered.is_connected(_on_unit_lost):
+		SquadManager.unit_unregistered.connect(_on_unit_lost)
+	if not SquadManager.unit_converted.is_connected(_on_unit_converted):
+		SquadManager.unit_converted.connect(_on_unit_converted)
+
+
+func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
+	if new_state != SquadManager.MatchState.PLAYING:
+		_pending_neutral_timers.clear()
+		_pending_rival_timers.clear()
+		_respawn_check_timer = 0.0
+
+
+func _on_faction_eliminated(_faction_id: int) -> void:
+	if not enable_dynamic_respawn or not has_spawned or not SquadManager.is_gameplay_active():
+		return
+	_try_queue_rival_respawn()
+
+
+func _on_unit_lost(faction_id: int, _unit: Node3D) -> void:
+	if not enable_dynamic_respawn or not has_spawned or not SquadManager.is_gameplay_active():
+		return
+	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		_try_queue_neutral_respawn()
+
+
+func _on_unit_converted(_unit: Node3D, old_faction_id: int, _new_faction_id: int) -> void:
+	if not enable_dynamic_respawn or not has_spawned or not SquadManager.is_gameplay_active():
+		return
+	if old_faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		_try_queue_neutral_respawn()
+
+
+func _audit_and_queue_respawns() -> void:
+	var total_active: int = SquadManager.get_total_active_unit_count()
+	var total_pending: int = _pending_neutral_timers.size() + _pending_rival_timers.size()
+	var remaining_budget: int = maxi(0, max_total_units - (total_active + total_pending))
+	if remaining_budget <= 0:
+		return
+
+	# 1. Önce elenmiş rakip bot ordularını hedef sayıya tamamla
+	var active_rivals: int = SquadManager.get_active_rival_factions().size()
+	var rival_deficit: int = maxi(0, target_rival_factions - (active_rivals + _pending_rival_timers.size()))
+	var rivals_to_queue: int = mini(rival_deficit, remaining_budget)
+	for _i: int in range(rivals_to_queue):
+		_pending_rival_timers.append(maxf(0.0, respawn_delay))
+		remaining_budget -= 1
+
+	if remaining_budget <= 0:
+		return
+
+	# 2. Tarafsız birimler minimum eşiğin altındaysa kademeli yenileme kuyruğuna ekle
+	var active_neutrals: int = SquadManager.get_neutral_unit_count()
+	var neutral_deficit: int = maxi(0, min_neutral_units - (active_neutrals + _pending_neutral_timers.size()))
+	var neutrals_to_queue: int = mini(neutral_deficit, remaining_budget)
+	for i: int in range(neutrals_to_queue):
+		# Aynı karede toplu patlama yerine küçük zaman yayılımıyla akıcı giriş
+		_pending_neutral_timers.append(maxf(0.0, respawn_delay) + float(i) * 0.25)
+
+
+func _try_queue_rival_respawn() -> void:
+	var total_planned: int = SquadManager.get_total_active_unit_count() + _pending_neutral_timers.size() + _pending_rival_timers.size()
+	if total_planned >= max_total_units:
+		return
+	var active_rivals: int = SquadManager.get_active_rival_factions().size()
+	if active_rivals + _pending_rival_timers.size() < target_rival_factions:
+		_pending_rival_timers.append(maxf(0.0, respawn_delay))
+
+
+func _try_queue_neutral_respawn() -> void:
+	var total_planned: int = SquadManager.get_total_active_unit_count() + _pending_neutral_timers.size() + _pending_rival_timers.size()
+	if total_planned >= max_total_units:
+		return
+	var active_neutrals: int = SquadManager.get_neutral_unit_count()
+	if active_neutrals + _pending_neutral_timers.size() < min_neutral_units:
+		_pending_neutral_timers.append(maxf(0.0, respawn_delay))
+
+
+func _tick_respawn_queues(delta: float) -> void:
+	for i: int in range(_pending_rival_timers.size() - 1, -1, -1):
+		_pending_rival_timers[i] -= delta
+		if _pending_rival_timers[i] <= 0.0:
+			_pending_rival_timers.remove_at(i)
+			_spawn_dynamic_rival_leader()
+
+	for i: int in range(_pending_neutral_timers.size() - 1, -1, -1):
+		_pending_neutral_timers[i] -= delta
+		if _pending_neutral_timers[i] <= 0.0:
+			_pending_neutral_timers.remove_at(i)
+			_spawn_dynamic_neutral_unit()
+
+
+func _spawn_dynamic_rival_leader() -> Unit:
+	if not SquadManager.is_gameplay_active():
+		return null
+	if SquadManager.get_total_active_unit_count() >= max_total_units:
+		return null
+	if SquadManager.get_active_rival_factions().size() >= target_rival_factions:
+		return null
+
+	var scene_to_spawn: PackedScene = _resolve_unit_scene()
+	var registry: UnitClassRegistry = _resolve_class_registry()
+	if scene_to_spawn == null:
+		return null
+
+	var spawn_pos: Vector3 = _pick_dynamic_safe_spawn_position(true)
+	if not is_finite(spawn_pos.x):
+		return null
+
+	var faction_id: int = SquadManager.get_reusable_eliminated_rival_faction_id()
+	if faction_id <= SquadManager.PLAYER_FACTION_ID:
+		faction_id = _next_rival_faction_id
+		_next_rival_faction_id += 1
+
+	_rival_serial += 1
+	var color_idx: int = maxi(0, faction_id - (SquadManager.PLAYER_FACTION_ID + 1))
+	var bot_color: Color = _resolve_bot_color(color_idx, faction_id)
+	var bot_profile: UnitClassProfile = registry.pick_random_profile()
+
+	var bot_unit: Unit = _instantiate_unit(
+		scene_to_spawn,
+		"RivalBotLeader_%d" % _rival_serial,
+		faction_id,
+		true,
+		bot_color,
+		bot_profile,
+		spawn_pos
+	)
+	if bot_unit != null:
+		bot_unit.play_spawn_entrance(respawn_invulnerability_time)
+		CombatEffects.spawn_spawn_puff(self, spawn_pos, bot_color)
+		dynamic_unit_spawned.emit(bot_unit, true)
+	return bot_unit
+
+
+func _spawn_dynamic_neutral_unit() -> Unit:
+	if not SquadManager.is_gameplay_active():
+		return null
+	if SquadManager.get_total_active_unit_count() >= max_total_units:
+		return null
+	if SquadManager.get_neutral_unit_count() >= min_neutral_units:
+		return null
+
+	var scene_to_spawn: PackedScene = _resolve_unit_scene()
+	var registry: UnitClassRegistry = _resolve_class_registry()
+	if scene_to_spawn == null:
+		return null
+
+	var spawn_pos: Vector3 = _pick_dynamic_safe_spawn_position(false)
+	if not is_finite(spawn_pos.x):
+		return null
+
+	_neutral_serial += 1
+	var neutral_profile: UnitClassProfile = registry.pick_random_profile()
+	var neutral_unit: Unit = _instantiate_unit(
+		scene_to_spawn,
+		"NeutralUnit_%d" % _neutral_serial,
+		SquadManager.NEUTRAL_FACTION_ID,
+		false,
+		Color(0.0, 0.0, 0.0, 0.0),
+		neutral_profile,
+		spawn_pos
+	)
+	if neutral_unit != null:
+		neutral_unit.play_spawn_entrance(respawn_invulnerability_time)
+		CombatEffects.spawn_spawn_puff(self, spawn_pos, SquadManager.DEFAULT_NEUTRAL_COLOR)
+		dynamic_unit_spawned.emit(neutral_unit, false)
+	return neutral_unit
+
+
+func _pick_dynamic_safe_spawn_position(is_rival_leader: bool) -> Vector3:
+	if _cached_walkable_positions.is_empty():
+		return Vector3(INF, INF, INF)
+
+	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	var has_player: bool = is_instance_valid(player_leader)
+	var player_pos: Vector3 = player_leader.global_position if has_player else SquadManager.map_center
+
+	var active_combatants: Array[Node3D] = SquadManager.get_all_combatants_cached()
+	var active_positions: Array[Vector3] = []
+	var combat_centroid: Vector3 = Vector3.ZERO
+	var combat_count: int = 0
+	for c: Node3D in active_combatants:
+		if is_instance_valid(c) and not c.is_queued_for_deletion():
+			active_positions.append(c.global_position)
+			combat_centroid += c.global_position
+			combat_count += 1
+	if combat_count > 0:
+		combat_centroid /= float(combat_count)
+
+	# 1. Öncelik: Oyuncudan en az min_spawn_distance_from_player (9.0m) uzaktaki geçerli GridMap hücreleri
+	var candidates: Array[Vector3] = _filter_outside_player_radius(
+		_cached_walkable_positions,
+		min_spawn_distance_from_player
+	)
+	if candidates.is_empty():
+		# Harita küçükse veya oyuncu merkezdeyse yine de oyuncuya en uzak %25'lik hücrelerden seç
+		candidates = _filter_outside_player_radius(_cached_walkable_positions, min_spawn_distance_from_player * 0.65)
+	if candidates.is_empty():
+		candidates = _cached_walkable_positions
+
+	var desired_unit_clearance: float = min_distance_between_bots * 0.65 if is_rival_leader else min_distance_between_units
+	var min_clearance_sq: float = desired_unit_clearance * desired_unit_clearance
+
+	var sample_count: int = mini(candidates.size(), 42)
+	var best_pos: Vector3 = candidates[randi() % candidates.size()]
+	var best_score: float = -INF
+
+	for _s: int in range(sample_count):
+		var cand: Vector3 = candidates[randi() % candidates.size()]
+		var nearest_other_sq: float = INF
+		for other: Vector3 in active_positions:
+			var dx: float = cand.x - other.x
+			var dz: float = cand.z - other.z
+			var d_sq: float = dx * dx + dz * dz
+			if d_sq < nearest_other_sq:
+				nearest_other_sq = d_sq
+
+		var score: float = 0.0
+		if nearest_other_sq < min_clearance_sq:
+			score -= 60.0 - sqrt(nearest_other_sq) * 10.0
+		else:
+			score += minf(sqrt(nearest_other_sq), 14.0) * 2.2
+
+		if has_player:
+			var pdx: float = cand.x - player_pos.x
+			var pdz: float = cand.z - player_pos.z
+			score += minf(sqrt(pdx * pdx + pdz * pdz), 20.0) * 1.4
+
+		if combat_count > 0:
+			var cdx: float = cand.x - combat_centroid.x
+			var cdz: float = cand.z - combat_centroid.z
+			score += minf(sqrt(cdx * cdx + cdz * cdz), 16.0) * 0.85
+
+		# Hafif rastgelelik ile hep aynı köşede yığılmayı önle
+		score += randf_range(0.0, 4.5)
+
+		if score > best_score:
+			best_score = score
+			best_pos = cand
+
+	return best_pos
 
 
 func _instantiate_unit(
@@ -166,9 +473,31 @@ func _instantiate_unit(
 	return unit
 
 
+func _resolve_unit_scene() -> PackedScene:
+	if _cached_unit_scene != null:
+		return _cached_unit_scene
+	if unit_scene != null:
+		_cached_unit_scene = unit_scene
+	else:
+		_cached_unit_scene = load("res://Scenes/unit.tscn") as PackedScene
+	return _cached_unit_scene
+
+
+func _resolve_class_registry() -> UnitClassRegistry:
+	if _cached_registry != null:
+		return _cached_registry
+	if class_registry != null:
+		_cached_registry = class_registry
+	else:
+		_cached_registry = load("res://Resources/Classes/unit_class_registry.tres") as UnitClassRegistry
+	if _cached_registry == null:
+		_cached_registry = UnitClassRegistry.create_default()
+	return _cached_registry
+
+
 func _resolve_bot_color(index: int, faction_id: int) -> Color:
-	if index >= 0 and index < rival_bot_colors.size():
-		return rival_bot_colors[index]
+	if not rival_bot_colors.is_empty():
+		return rival_bot_colors[index % rival_bot_colors.size()]
 	return SquadManager.get_faction_color(faction_id)
 
 
@@ -241,12 +570,12 @@ func _collect_all_walkable_positions_and_register_map(grid_map: GridMap) -> Arra
 	return positions
 
 
-func _filter_outside_player_safe_radius(candidates: Array[Vector3]) -> Array[Vector3]:
+func _filter_outside_player_radius(candidates: Array[Vector3], min_radius: float) -> Array[Vector3]:
 	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
 	if not is_instance_valid(player_leader):
 		return candidates
 
-	var safe_dist_sq: float = player_safe_spawn_radius * player_safe_spawn_radius
+	var safe_dist_sq: float = min_radius * min_radius
 	var filtered: Array[Vector3] = []
 
 	for pos: Vector3 in candidates:

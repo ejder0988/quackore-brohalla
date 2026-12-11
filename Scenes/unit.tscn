@@ -27,6 +27,7 @@ shape = SubResource("CapsuleShape3D_unit")
 
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=1381965918]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+layers = 2
 offset = Vector2(0, 0.5)
 pixel_size = 0.065
 billboard = 2
@@ -48,10 +49,12 @@ script = ExtResource("10_dust")
 
 [node name="FactionRing" type="MeshInstance3D" parent="." unique_id=894593138]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.47, 0)
+layers = 2
 script = ExtResource("5_ring")
 
 [node name="FacingIndicator" type="MeshInstance3D" parent="." unique_id=322555601]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
+layers = 2
 script = ExtResource("8_facing")
 
 [node name="HealthBar3D" type="Node3D" parent="." unique_id=802637056]
@@ -66,7 +69,8 @@ script = ExtResource("4_combat")
 
 [node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=778772906]
 collision_layer = 0
-collision_mask = 2
+collision_mask = 0
+monitoring = false
 monitorable = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="MeleeCombatComponent/DetectionArea" unique_id=744637280]

@@ -9,6 +9,8 @@ frequency = 0.032
 fractal_octaves = 3
 
 [sub_resource type="NoiseTexture2D" id="NoiseTexture2D_wave_a"]
+width = 128
+height = 128
 seamless = true
 seamless_blend_skirt = 0.25
 noise = SubResource("FastNoiseLite_wave_a")
@@ -20,6 +22,8 @@ frequency = 0.048
 fractal_octaves = 3
 
 [sub_resource type="NoiseTexture2D" id="NoiseTexture2D_wave_b"]
+width = 128
+height = 128
 seamless = true
 seamless_blend_skirt = 0.25
 noise = SubResource("FastNoiseLite_wave_b")
@@ -30,7 +34,6 @@ shader = ExtResource("1_water")
 shader_parameter/shallow_color = Color(0.24, 0.72, 0.78, 0.72)
 shader_parameter/deep_color = Color(0.08, 0.3, 0.48, 0.94)
 shader_parameter/depth_fade_distance = 3.2
-shader_parameter/refraction_strength = 0.015
 shader_parameter/roughness = 0.14
 shader_parameter/specular = 0.65
 shader_parameter/wave_uv_scale = 0.18

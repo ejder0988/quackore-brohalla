@@ -243,6 +243,18 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 	faction_ring.play_pulse()
 
 
+func play_spawn_entrance(invuln_duration: float = 0.4) -> void:
+	if is_instance_valid(health_component) and invuln_duration > 0.0:
+		health_component.set_invulnerable(invuln_duration)
+	var accent: Color = SquadManager.get_faction_color(faction_id)
+	if is_instance_valid(body_visual):
+		body_visual.play_spawn_pop(accent)
+	if is_instance_valid(faction_ring):
+		faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.1)
+
+
 func deactivate_for_transfer() -> void:
 	_is_dying = true
 	is_faction_leader = false
@@ -313,9 +325,14 @@ func _compute_neutral_ai(delta: float) -> Vector3:
 	var attack_range: float = stats.get_effective_attack_range()
 
 	var enemy: Node3D = null
-	if is_instance_valid(_provoked_target) and _is_valid_hostile_target(_provoked_target):
-		enemy = _provoked_target
-	else:
+	if _provoked_target != null:
+		if is_instance_valid(_provoked_target) and _is_valid_hostile_target(_provoked_target):
+			enemy = _provoked_target
+		else:
+			_provoked_target = null
+			_provoked_timer = 0.0
+
+	if enemy == null:
 		# Tarafsız birimler sadece yakın çevrelerindeki hedeflere bulaşır.
 		enemy = melee_combat_component.find_nearest_enemy(stats.get_effective_detection_range() * 0.62)
 
@@ -432,6 +449,8 @@ func _compute_target_engagement(
 			if not SquadManager.request_attack_slot(self, player_leader):
 				current_state = AIState.ORBIT_WAIT
 				return _compute_orbit_wait_velocity(to_enemy, dist, move_speed)
+		else:
+			SquadManager.release_attack_slot(self)
 
 	# Tarafsız/zayıf birimlerin oyuncuya yapışmasını önlemek için makul yaklaşma
 	if dist <= attack_range * 0.85:
@@ -459,7 +478,7 @@ func _compute_orbit_wait_velocity(to_enemy: Vector3, dist: float, move_speed: fl
 
 
 func _compute_formation_slot_position(leader: Node3D) -> Vector3:
-	var members: Array[Node3D] = SquadManager.get_faction_members(faction_id)
+	var members: Array[Node3D] = SquadManager.get_faction_members_raw(faction_id)
 	var count: int = maxi(1, members.size())
 	var idx: int = members.find(self)
 	if idx == -1:
@@ -497,11 +516,13 @@ func _update_ai_facing(desired_move_xz: Vector3) -> void:
 		or current_state == AIState.CHASE
 		or current_state == AIState.ORBIT_WAIT
 		or (current_state == AIState.BOT_LEADER and _current_target != null)
-	) and is_instance_valid(_current_target):
+	) and _is_valid_hostile_target(_current_target):
 		var to_enemy: Vector3 = _horizontal_delta(global_position, _current_target.global_position)
 		if to_enemy.length_squared() > 0.0001:
 			set_facing_dir(to_enemy)
 			return
+	elif _current_target != null and not _is_valid_hostile_target(_current_target):
+		_current_target = null
 
 	if desired_move_xz.length_squared() > 0.04:
 		set_facing_dir(desired_move_xz)
@@ -511,35 +532,45 @@ func _compute_separation_force() -> Vector3:
 	if separation_radius <= 0.0 or separation_weight <= 0.0:
 		return Vector3.ZERO
 
-	var allies: Array[Node3D] = SquadManager.get_faction_allies(faction_id, self)
-	if allies.is_empty():
-		return Vector3.ZERO
-
+	var members: Array[Node3D] = SquadManager.get_faction_members_raw(faction_id)
+	var leader: Node3D = SquadManager.get_faction_leader(faction_id)
 	var push: Vector3 = Vector3.ZERO
 	var radius_sq: float = separation_radius * separation_radius
 
-	for ally: Node3D in allies:
-		var offset: Vector3 = _horizontal_delta(ally.global_position, global_position)
-		var dist_sq: float = offset.length_squared()
-		if dist_sq >= radius_sq:
+	if leader != null and leader != self:
+		push += _accumulate_separation_from(leader, radius_sq)
+
+	for ally: Node3D in members:
+		if ally == self or not is_instance_valid(ally):
 			continue
+		push += _accumulate_separation_from(ally, radius_sq)
 
-		var dir: Vector3
-		var dist: float = sqrt(dist_sq)
-		if dist < 0.001:
-			var angle: float = fposmod(float(get_instance_id() % 360), 360.0) * (PI / 180.0)
-			dir = Vector3(cos(angle), 0.0, sin(angle))
-		else:
-			dir = offset / dist
-
-		var strength: float = (separation_radius - dist) / separation_radius
-		push += dir * strength
+	if push.length_squared() <= 0.00001:
+		return Vector3.ZERO
 
 	var max_sep_speed: float = stats.get_effective_move_speed() * 0.85
 	var result: Vector3 = push * separation_weight
-	if result.length() > max_sep_speed:
+	if result.length_squared() > max_sep_speed * max_sep_speed:
 		result = result.normalized() * max_sep_speed
 	return result
+
+
+func _accumulate_separation_from(ally: Node3D, radius_sq: float) -> Vector3:
+	var offset: Vector3 = _horizontal_delta(ally.global_position, global_position)
+	var dist_sq: float = offset.length_squared()
+	if dist_sq >= radius_sq:
+		return Vector3.ZERO
+
+	var dir: Vector3
+	var dist: float = sqrt(dist_sq)
+	if dist < 0.001:
+		var angle: float = fposmod(float(get_instance_id() % 360), 360.0) * (PI / 180.0)
+		dir = Vector3(cos(angle), 0.0, sin(angle))
+	else:
+		dir = offset / dist
+
+	var strength: float = (separation_radius - dist) / separation_radius
+	return dir * strength
 
 
 func _apply_faction_visuals(faction_color: Color) -> void:
@@ -579,7 +610,7 @@ func _remove_bot_brain() -> void:
 func _is_valid_hostile_target(node: Node3D) -> bool:
 	if not is_instance_valid(node) or node.is_queued_for_deletion() or node == self:
 		return false
-	var h: HealthComponent = node.get_node_or_null("HealthComponent") as HealthComponent
+	var h: HealthComponent = SquadManager.get_unit_health(node)
 	if h == null or h.is_dead:
 		return false
 	if not SquadManager.is_hostile(faction_id, h.faction_id):
