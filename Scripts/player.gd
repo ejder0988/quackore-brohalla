@@ -9,6 +9,7 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export var faction_id: int = 1
 @export var faction_color: Color = Color(0.2, 0.78, 1.0, 1.0)
 @export var starting_class_profile: UnitClassProfile = null
+@export_range(1, 5) var class_level: int = 1
 @export var body_index: int = 0
 @export var stats: UnitStats = null
 
@@ -17,6 +18,18 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export var transfer_adopt_unit_body_index: bool = true
 @export var transfer_invulnerability_time: float = 0.55
 @export var knockback_decay: float = 16.0
+
+@export_group("Outline")
+@export var player_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
+	set(value):
+		player_outline_color = value
+		if is_node_ready():
+			_apply_player_outline()
+@export_range(0.0, 10.0, 0.1) var player_outline_width: float = 1.0:
+	set(value):
+		player_outline_width = value
+		if is_node_ready():
+			_apply_player_outline()
 
 @export_group("Ordu Odak Emri (Mouse)")
 @export var enable_mouse_focus_command: bool = true
@@ -41,23 +54,34 @@ var is_game_over: bool = false
 var facing_dir: Vector3 = Vector3.RIGHT
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
+var _dodge_phase: int = 0 # 0: yok, 1: geri atılım, 2: bekleme, 3: eski konuma dönüş
+var _dodge_phase_timer: float = 0.0
+var _dodge_start_pos: Vector3 = Vector3.ZERO
+var _dodge_back_pos: Vector3 = Vector3.ZERO
+var _dodge_out_duration: float = 0.08
+var _dodge_hold_duration: float = 0.14
+var _dodge_return_duration: float = 0.08
+var _dodge_post_invuln: float = 0.42
 var _is_focus_drag_held: bool = false
 var _focus_marker: FocusTargetMarker = null
 
 
 func _ready() -> void:
 	var active_profile: UnitClassProfile = starting_class_profile
+	var active_level: int = class_level
 	if is_instance_valid(ProgressionManager):
 		var prog_profile: UnitClassProfile = ProgressionManager.get_active_player_class_profile()
 		if prog_profile != null:
 			active_profile = prog_profile
+		active_level = ProgressionManager.get_active_player_class_level()
 	if active_profile == null:
 		active_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
 
 	starting_class_profile = active_profile
-	stats = active_profile.create_unit_stats()
+	class_level = clampi(active_level, 1, active_profile.get_max_level())
+	stats = active_profile.create_unit_stats(class_level)
 	_apply_player_mutation_multipliers()
-	speed = active_profile.move_speed
+	speed = stats.move_speed
 
 	if active_profile.class_type == UnitClassProfile.UnitClassType.NORMAL:
 		if not active_profile.frame_indices.is_empty():
@@ -72,7 +96,7 @@ func _ready() -> void:
 			body_index = 0
 
 	body_visual.set_body_index(maxi(0, body_index))
-	body_visual.apply_class_animations(active_profile)
+	body_visual.apply_class_animations(active_profile, class_level)
 	facing_indicator.show_indicator = show_facing_indicator
 
 	SquadManager.register_leader(faction_id, self, faction_color)
@@ -83,7 +107,7 @@ func _ready() -> void:
 	health_component.died.connect(_on_died)
 
 	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
-	_apply_profile_to_components(active_profile)
+	_apply_profile_to_components(active_profile, class_level)
 	if is_instance_valid(bounce_animator) and is_instance_valid(step_dust):
 		if not bounce_animator.step_landed.is_connected(step_dust.trigger_dust):
 			bounce_animator.step_landed.connect(step_dust.trigger_dust)
@@ -95,25 +119,42 @@ func _ready() -> void:
 	facing_indicator.set_indicator_color(faction_color)
 	health_bar_3d.set_bar_color(faction_color)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+	_apply_player_outline()
 
 	_setup_focus_command()
 
 
-func apply_class_profile(profile: UnitClassProfile) -> void:
+func _apply_player_outline() -> void:
+	if sprite is SpriteOutlineSync:
+		var outline_sync: SpriteOutlineSync = sprite as SpriteOutlineSync
+		outline_sync.set_outline_color(player_outline_color)
+		outline_sync.set_outline_width(player_outline_width)
+		outline_sync.sync_outline()
+
+func apply_class_profile(profile: UnitClassProfile, p_class_level: int = -1) -> void:
 	if profile == null:
 		return
 	starting_class_profile = profile
-	stats = profile.create_unit_stats()
+	if p_class_level > 0:
+		class_level = clampi(p_class_level, 1, profile.get_max_level())
+	else:
+		class_level = clampi(class_level, 1, profile.get_max_level())
+	stats = profile.create_unit_stats(class_level)
 	_apply_player_mutation_multipliers()
-	speed = profile.move_speed
+	speed = stats.move_speed
 	if not profile.frame_indices.is_empty():
 		set_body_index(profile.pick_random_body_index(body_visual.body_count))
-	body_visual.apply_class_animations(profile)
+	body_visual.apply_class_animations(profile, class_level)
 	health_component.initialize(stats.get_effective_max_hp(), faction_id)
 	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
-	_apply_profile_to_components(profile)
+	_apply_profile_to_components(profile, class_level)
 	melee_combat_component.pre_attack_windup = 0.0
+	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+
+
+func get_class_level() -> int:
+	return class_level
 
 
 func _apply_player_mutation_multipliers() -> void:
@@ -130,25 +171,17 @@ func refresh_mutation_stats() -> void:
 	_apply_player_mutation_multipliers()
 	var new_max: float = stats.get_effective_max_hp()
 	health_component.max_hp = new_max
-	health_component.current_hp = clampf(new_max * ratio, 1.0, new_max)
+	health_component.current_hp = clampf(new_max * ratio, 0.1, new_max)
 	health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
 	if is_instance_valid(melee_combat_component):
 		melee_combat_component.sync_detection_radius()
 
 
-## Taktik portaldan geçildiğinde PortalManager tarafından çağrılır.
-func on_portal_teleported() -> void:
-	velocity = Vector3.ZERO
-	_knockback_velocity = Vector3.ZERO
-	if is_instance_valid(bounce_animator):
-		bounce_animator.reset_state()
-
-
-func _apply_profile_to_components(profile: UnitClassProfile) -> void:
+func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int = 1) -> void:
 	if profile == null:
 		return
 	if is_instance_valid(melee_combat_component):
-		melee_combat_component.apply_class_profile(profile)
+		melee_combat_component.apply_class_profile(profile, p_class_level)
 	if is_instance_valid(bounce_animator):
 		bounce_animator.apply_class_profile(profile)
 	if is_instance_valid(step_dust):
@@ -387,6 +420,71 @@ func apply_knockback_impulse(impulse: Vector3) -> void:
 	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
 
 
+## Ultra Instinct bumerang sıyrılma: 3 birim geriye fırla -> kısa bekle -> eski konuma dön (dönüşte hasar almaz).
+func perform_dodge_boomerang(
+	back_world_pos: Vector3,
+	out_duration: float = 0.08,
+	hold_duration: float = 0.14,
+	return_duration: float = 0.08,
+	post_return_invuln: float = 0.42
+) -> void:
+	_dodge_start_pos = global_position
+	_dodge_back_pos = Vector3(back_world_pos.x, global_position.y, back_world_pos.z)
+	_dodge_out_duration = maxf(0.03, out_duration)
+	_dodge_hold_duration = maxf(0.02, hold_duration)
+	_dodge_return_duration = maxf(0.03, return_duration)
+	_dodge_post_invuln = maxf(0.15, post_return_invuln)
+	_dodge_phase = 1
+	_dodge_phase_timer = _dodge_out_duration
+	_knockback_velocity = Vector3.ZERO
+	if is_instance_valid(health_component):
+		health_component.set_invulnerable(_dodge_out_duration + _dodge_hold_duration + _dodge_return_duration + _dodge_post_invuln)
+
+
+func _tick_dodge_boomerang(delta: float) -> bool:
+	if _dodge_phase == 0:
+		return false
+	_dodge_phase_timer -= delta
+	const MAX_DODGE_SPEED: float = 22.0
+	match _dodge_phase:
+		1:
+			var to_back: Vector3 = _dodge_back_pos - global_position
+			to_back.y = 0.0
+			var rem: float = maxf(delta, _dodge_phase_timer + delta)
+			var dash_vel: Vector3 = (to_back / rem).limit_length(MAX_DODGE_SPEED)
+			velocity.x = dash_vel.x
+			velocity.z = dash_vel.z
+			if _dodge_phase_timer <= 0.0 or to_back.length_squared() <= 0.04:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_dodge_phase = 2
+				_dodge_phase_timer = _dodge_hold_duration
+		2:
+			velocity.x = 0.0
+			velocity.z = 0.0
+			if _dodge_phase_timer <= 0.0:
+				_dodge_phase = 3
+				_dodge_phase_timer = _dodge_return_duration
+				var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+				if scene_root != null and is_instance_valid(body_visual):
+					CombatEffects.spawn_ultra_instinct_dodge(scene_root, global_position, _dodge_start_pos, body_visual.get_sprite())
+					body_visual.play_dodge_feedback()
+		3:
+			var to_origin: Vector3 = _dodge_start_pos - global_position
+			to_origin.y = 0.0
+			var rem_ret: float = maxf(delta, _dodge_phase_timer + delta)
+			var ret_vel: Vector3 = (to_origin / rem_ret).limit_length(MAX_DODGE_SPEED)
+			velocity.x = ret_vel.x
+			velocity.z = ret_vel.z
+			if _dodge_phase_timer <= 0.0 or to_origin.length_squared() <= 0.04:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_dodge_phase = 0
+				if is_instance_valid(health_component):
+					health_component.set_invulnerable(_dodge_post_invuln)
+	return true
+
+
 func trigger_camera_shake(intensity: float = 0.11, duration: float = 0.08, punch_dir: Vector3 = Vector3.ZERO) -> void:
 	if not SquadManager.is_gameplay_active():
 		return
@@ -428,11 +526,14 @@ func _physics_process(delta: float) -> void:
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector3.ZERO, knockback_decay * delta)
 
-	if melee_combat_component.is_in_hitstop():
+	if _tick_dodge_boomerang(delta):
+		pass
+	elif melee_combat_component.is_in_hitstop():
 		velocity.x = _knockback_velocity.x
 		velocity.z = _knockback_velocity.z
 	elif direction != Vector3.ZERO:
-		set_facing_dir(direction)
+		if not melee_combat_component.is_facing_locked():
+			set_facing_dir(direction)
 		velocity.x = direction.x * effective_speed + _knockback_velocity.x
 		velocity.z = direction.z * effective_speed + _knockback_velocity.z
 	else:
@@ -461,6 +562,9 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 		var adopted_profile: UnitClassProfile = null
 		if successor.has_method("get_class_profile"):
 			adopted_profile = successor.call("get_class_profile") as UnitClassProfile
+		var adopted_level: int = 1
+		if successor.has_method("get_class_level"):
+			adopted_level = int(successor.call("get_class_level"))
 
 		if successor.has_method("deactivate_for_transfer"):
 			successor.call("deactivate_for_transfer")
@@ -478,7 +582,9 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 		if adopted_profile != null and is_instance_valid(step_dust):
 			step_dust.apply_class_profile(adopted_profile)
 		if adopted_profile != null:
-			body_visual.apply_class_animations(adopted_profile)
+			class_level = clampi(adopted_level, 1, adopted_profile.get_max_level())
+			body_visual.apply_class_animations(adopted_profile, class_level)
+			melee_combat_component.apply_class_profile(adopted_profile, class_level)
 		if transfer_adopt_unit_body_index:
 			set_body_index(adopted_body_index)
 		health_component.reset_health()

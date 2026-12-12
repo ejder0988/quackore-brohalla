@@ -149,9 +149,9 @@ func spawn_match_actors() -> Array[Unit]:
 	)
 
 	var bot_class_rotation: Array[UnitClassProfile.UnitClassType] = [
-		UnitClassProfile.UnitClassType.MUSCULAR,
-		UnitClassProfile.UnitClassType.SKINNY,
-		UnitClassProfile.UnitClassType.FAT
+		UnitClassProfile.UnitClassType.MEDIUM,
+		UnitClassProfile.UnitClassType.SMALL,
+		UnitClassProfile.UnitClassType.LARGE
 	]
 
 	for i: int in range(bot_positions.size()):
@@ -513,13 +513,13 @@ func _apply_active_room_modifier() -> void:
 func _pick_profile_for_room(registry: UnitClassRegistry) -> UnitClassProfile:
 	if _active_room_modifier == ProgressionManager.RoomModifier.SWARM:
 		if randf() < 0.65:
-			return registry.get_profile(UnitClassProfile.UnitClassType.SKINNY)
+			return registry.get_profile(UnitClassProfile.UnitClassType.SMALL)
 	elif _active_room_modifier == ProgressionManager.RoomModifier.ELITE:
 		var r: float = randf()
 		if r < 0.50:
-			return registry.get_profile(UnitClassProfile.UnitClassType.MUSCULAR)
+			return registry.get_profile(UnitClassProfile.UnitClassType.MEDIUM)
 		elif r < 0.88:
-			return registry.get_profile(UnitClassProfile.UnitClassType.FAT)
+			return registry.get_profile(UnitClassProfile.UnitClassType.LARGE)
 	return registry.pick_random_profile()
 
 

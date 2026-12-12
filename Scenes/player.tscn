@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://bc70mkluvtktf" path="res://Scripts/player.gd" id="1_cvnsp"]
 [ext_resource type="Script" uid="uid://dl06wabcv6m0w" path="res://Scripts/camera.gd" id="3_6t5aa"]
+[ext_resource type="Shader" uid="uid://nuid64jxekhf" path="res://Shaders/outline.gdshader" id="3_pu2lt"]
 [ext_resource type="Texture2D" uid="uid://bteven15kqkqc" path="res://Sprites/Character/Sprite-0002.png" id="3_vgqql"]
 [ext_resource type="Script" uid="uid://g2kk88smdjic" path="res://Scripts/Components/health_component.gd" id="4_health"]
 [ext_resource type="Script" uid="uid://itg2qv5vorfy" path="res://Scripts/Components/melee_combat_component.gd" id="5_combat"]
@@ -11,8 +12,23 @@
 [ext_resource type="Script" uid="uid://dwnijrqw6q8ma" path="res://Scripts/Components/facing_indicator.gd" id="9_facing"]
 [ext_resource type="Script" uid="uid://d4nn5xj1a6lvw" path="res://Scripts/Components/bounce_animator_component.gd" id="10_bounce"]
 [ext_resource type="Script" uid="uid://bpe04k16ueq7t" path="res://Scripts/Components/step_dust_component.gd" id="11_dust"]
+[ext_resource type="Script" uid="uid://cpjsmmvgubnh5" path="res://Scripts/Components/sprite_outline_sync.gd" id="12_outline_sync"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_f60y1"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dh7wr"]
+resource_local_to_scene = true
+render_priority = 0
+shader = ExtResource("3_pu2lt")
+shader_parameter/sprite_texture = ExtResource("3_vgqql")
+shader_parameter/outline_color = Color(0, 0, 0, 1)
+shader_parameter/outline_width = 1.0
+shader_parameter/alpha_threshold = 0.1
+shader_parameter/flash_color = Color(1, 1, 1, 1)
+shader_parameter/flash_modifier = 0.0
+shader_parameter/frame_uv_min = Vector2(0, 0)
+shader_parameter/frame_uv_max = Vector2(1, 1)
+shader_parameter/billboard_mode = 2
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_player_detect"]
 radius = 7.5
@@ -29,7 +45,7 @@ script = ExtResource("3_6t5aa")
 transform = Transform3D(0.99999994, 0, 0, 0, 0.8161376, 0.5778576, 0, -0.5778576, 0.8161376, 0, 0, 0)
 
 [node name="Camera3D" type="Camera3D" parent="CameraPivotY/CameraPivotX" unique_id=1945168879]
-transform = Transform3D(1.0000001, 0, 0, 0, 0.99999994, 2.9802322e-08, 0, 2.9802322e-08, 1, 0, 0, 14.999998)
+transform = Transform3D(1.0000001, 0, 0, 0, 0.99999994, 2.9802322e-08, 0, 2.9802322e-08, 1, 0, 0.7, 15)
 projection = 1
 current = true
 size = 10.0
@@ -43,6 +59,7 @@ shape = SubResource("BoxShape3D_f60y1")
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=374124852]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5184405, 0)
 layers = 2
+material_override = SubResource("ShaderMaterial_dh7wr")
 offset = Vector2(0, 0.5)
 pixel_size = 0.07
 billboard = 2
@@ -50,6 +67,7 @@ shaded = true
 alpha_cut = 1
 texture_filter = 0
 texture = ExtResource("3_vgqql")
+script = ExtResource("12_outline_sync")
 
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=2052721328]
 script = ExtResource("8_visual")

@@ -17,6 +17,7 @@ enum AIState {
 @export var is_faction_leader: bool = false
 @export var leader_color_override: Color = Color(0.0, 0.0, 0.0, 0.0)
 @export var class_profile: UnitClassProfile = null
+@export_range(1, 5) var class_level: int = 1
 @export var body_index: int = -1
 @export var stats: UnitStats = null
 
@@ -44,6 +45,33 @@ enum AIState {
 @export var show_facing_indicator: bool = true
 @export var knockback_decay: float = 15.0
 
+@export_group("Outline")
+@export var enemy_outline_color: Color = Color(0.75, 0.12, 0.12, 1.0):
+	set(value):
+		enemy_outline_color = value
+		if is_node_ready():
+			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
+@export var ally_outline_color: Color = Color(0.12, 0.65, 0.95, 1.0):
+	set(value):
+		ally_outline_color = value
+		if is_node_ready():
+			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
+@export var neutral_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
+	set(value):
+		neutral_outline_color = value
+		if is_node_ready():
+			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
+@export var use_faction_color_for_outline: bool = false:
+	set(value):
+		use_faction_color_for_outline = value
+		if is_node_ready():
+			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
+@export_range(0.0, 10.0, 0.1) var outline_width: float = 1.0:
+	set(value):
+		outline_width = value
+		if is_node_ready():
+			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
+
 ## Oda modifikatörü (Sürü / Elit) tarafından spawn anında atanır; oyuncu safına geçince sıfırlanır.
 var difficulty_hp_multiplier: float = 1.0
 var difficulty_damage_multiplier: float = 1.0
@@ -69,6 +97,14 @@ var _current_target: Node3D = null
 var _provoked_target: Node3D = null
 var _provoked_timer: float = 0.0
 var _knockback_velocity: Vector3 = Vector3.ZERO
+var _dodge_phase: int = 0
+var _dodge_phase_timer: float = 0.0
+var _dodge_start_pos: Vector3 = Vector3.ZERO
+var _dodge_back_pos: Vector3 = Vector3.ZERO
+var _dodge_out_duration: float = 0.08
+var _dodge_hold_duration: float = 0.14
+var _dodge_return_duration: float = 0.08
+var _dodge_post_invuln: float = 0.42
 var _is_dying: bool = false
 var _orbit_sign: float = 1.0
 var _orbit_radius: float = 3.3
@@ -77,10 +113,11 @@ var _bot_brain: BotBrainComponent = null
 
 func _ready() -> void:
 	if class_profile == null:
-		class_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
+		class_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MEDIUM)
 
+	class_level = clampi(class_level, 1, class_profile.get_max_level())
 	if stats == null:
-		stats = class_profile.create_unit_stats()
+		stats = class_profile.create_unit_stats(class_level)
 	else:
 		stats = stats.duplicate_for_runtime()
 
@@ -96,7 +133,7 @@ func _ready() -> void:
 	facing_dir = Vector3(cos(random_angle), 0.0, sin(random_angle)).normalized()
 
 	body_visual.set_body_index(body_index)
-	body_visual.apply_class_animations(class_profile)
+	body_visual.apply_class_animations(class_profile, class_level)
 	facing_indicator.show_indicator = show_facing_indicator
 
 	health_component.initialize(stats.get_effective_max_hp(), faction_id)
@@ -105,7 +142,7 @@ func _ready() -> void:
 	health_component.died.connect(_on_died)
 
 	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
-	melee_combat_component.apply_class_profile(class_profile)
+	melee_combat_component.apply_class_profile(class_profile, class_level)
 	if is_instance_valid(bounce_animator):
 		bounce_animator.apply_class_profile(class_profile)
 	if is_instance_valid(step_dust):
@@ -152,11 +189,15 @@ func get_faction_id() -> int:
 func get_class_type() -> UnitClassProfile.UnitClassType:
 	if class_profile != null:
 		return class_profile.class_type
-	return UnitClassProfile.UnitClassType.MUSCULAR
+	return UnitClassProfile.UnitClassType.MEDIUM
 
 
 func get_class_profile() -> UnitClassProfile:
 	return class_profile
+
+
+func get_class_level() -> int:
+	return class_level
 
 
 func get_flee_hp_ratio() -> float:
@@ -214,15 +255,69 @@ func apply_knockback_impulse(impulse: Vector3) -> void:
 	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
 
 
-## Taktik portaldan geçildiğinde PortalManager tarafından çağrılır.
-func on_portal_teleported() -> void:
-	velocity = Vector3.ZERO
+## Ultra Instinct bumerang sıyrılma: 3 birim geriye fırla -> kısa bekle -> eski konuma dön (dönüşte hasar almaz).
+func perform_dodge_boomerang(
+	back_world_pos: Vector3,
+	out_duration: float = 0.08,
+	hold_duration: float = 0.14,
+	return_duration: float = 0.08,
+	post_return_invuln: float = 0.42
+) -> void:
+	_dodge_start_pos = global_position
+	_dodge_back_pos = Vector3(back_world_pos.x, global_position.y, back_world_pos.z)
+	_dodge_out_duration = maxf(0.03, out_duration)
+	_dodge_hold_duration = maxf(0.02, hold_duration)
+	_dodge_return_duration = maxf(0.03, return_duration)
+	_dodge_post_invuln = maxf(0.15, post_return_invuln)
+	_dodge_phase = 1
+	_dodge_phase_timer = _dodge_out_duration
 	_knockback_velocity = Vector3.ZERO
-	if current_state == AIState.FORCE_RETURN:
-		current_state = AIState.FOLLOW
-		melee_combat_component.enabled = true
-	if is_instance_valid(bounce_animator):
-		bounce_animator.reset_state()
+	if is_instance_valid(health_component):
+		health_component.set_invulnerable(_dodge_out_duration + _dodge_hold_duration + _dodge_return_duration + _dodge_post_invuln)
+
+
+func _tick_dodge_boomerang(delta: float) -> bool:
+	if _dodge_phase == 0:
+		return false
+	_dodge_phase_timer -= delta
+	const MAX_DODGE_SPEED: float = 22.0
+	match _dodge_phase:
+		1:
+			var to_back: Vector3 = _dodge_back_pos - global_position
+			to_back.y = 0.0
+			var rem: float = maxf(delta, _dodge_phase_timer + delta)
+			var dash_vel: Vector3 = (to_back / rem).limit_length(MAX_DODGE_SPEED)
+			velocity.x = dash_vel.x
+			velocity.z = dash_vel.z
+			if _dodge_phase_timer <= 0.0 or to_back.length_squared() <= 0.04:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_dodge_phase = 2
+				_dodge_phase_timer = _dodge_hold_duration
+		2:
+			velocity.x = 0.0
+			velocity.z = 0.0
+			if _dodge_phase_timer <= 0.0:
+				_dodge_phase = 3
+				_dodge_phase_timer = _dodge_return_duration
+				var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+				if scene_root != null and is_instance_valid(body_visual):
+					CombatEffects.spawn_ultra_instinct_dodge(scene_root, global_position, _dodge_start_pos, body_visual.get_sprite())
+					body_visual.play_dodge_feedback()
+		3:
+			var to_origin: Vector3 = _dodge_start_pos - global_position
+			to_origin.y = 0.0
+			var rem_ret: float = maxf(delta, _dodge_phase_timer + delta)
+			var ret_vel: Vector3 = (to_origin / rem_ret).limit_length(MAX_DODGE_SPEED)
+			velocity.x = ret_vel.x
+			velocity.z = ret_vel.z
+			if _dodge_phase_timer <= 0.0 or to_origin.length_squared() <= 0.04:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_dodge_phase = 0
+				if is_instance_valid(health_component):
+					health_component.set_invulnerable(_dodge_post_invuln)
+	return true
 
 
 ## Oyuncu ordusu mutasyonları (can/hasar) değiştiğinde mevcut askerlere yeniden uygular.
@@ -328,6 +423,10 @@ func _physics_process(delta: float) -> void:
 			_provoked_target = null
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector3.ZERO, knockback_decay * delta)
+
+	if _tick_dodge_boomerang(delta):
+		move_and_slide()
+		return
 
 	var desired_move_xz: Vector3 = Vector3.ZERO
 	var separation_xz: Vector3 = Vector3.ZERO
@@ -467,8 +566,8 @@ func _compute_follower_ai() -> Vector3:
 	if enemy != null:
 		_current_target = enemy
 
-		# SKINNY sınıfı düşük candayken kısa süreli geri çekilip mesafe açar.
-		if get_class_type() == UnitClassProfile.UnitClassType.SKINNY and health_component.get_health_ratio() <= get_flee_hp_ratio():
+		# SMALL sınıfı düşük candayken kısa süreli geri çekilip mesafe açar.
+		if get_class_type() == UnitClassProfile.UnitClassType.SMALL and health_component.get_health_ratio() <= get_flee_hp_ratio():
 			current_state = AIState.KITE_RETREAT
 			SquadManager.release_attack_slot(self)
 			var away: Vector3 = _horizontal_delta(enemy.global_position, global_position)
@@ -631,13 +730,13 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 	var base_radius: float = follow_stop_distance
 	var forward_bias: float = 0.0
 	match get_class_type():
-		UnitClassProfile.UnitClassType.FAT:
+		UnitClassProfile.UnitClassType.LARGE:
 			base_radius = follow_stop_distance * 0.88
 			forward_bias = 0.65
-		UnitClassProfile.UnitClassType.SKINNY:
+		UnitClassProfile.UnitClassType.SMALL:
 			base_radius = follow_stop_distance * 1.25
 			forward_bias = -0.45
-		UnitClassProfile.UnitClassType.MUSCULAR:
+		UnitClassProfile.UnitClassType.MEDIUM:
 			base_radius = follow_stop_distance * 1.05
 			forward_bias = 0.15
 
@@ -725,6 +824,25 @@ func _apply_faction_visuals(faction_color: Color) -> void:
 
 	body_visual.set_base_tint(base_tint)
 	health_bar_3d.set_bar_color(faction_color)
+	_apply_unit_outline(faction_color)
+
+
+func _apply_unit_outline(faction_color: Color) -> void:
+	if not (sprite is SpriteOutlineSync):
+		return
+	var outline_sync: SpriteOutlineSync = sprite as SpriteOutlineSync
+	var chosen_outline: Color
+	if use_faction_color_for_outline:
+		chosen_outline = faction_color
+	elif faction_id == SquadManager.PLAYER_FACTION_ID:
+		chosen_outline = ally_outline_color
+	elif faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		chosen_outline = neutral_outline_color
+	else:
+		chosen_outline = enemy_outline_color
+	outline_sync.set_outline_color(chosen_outline)
+	outline_sync.set_outline_width(outline_width)
+	outline_sync.sync_outline()
 
 
 func _ensure_bot_brain() -> void:
@@ -773,11 +891,12 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 		stats.damage_multiplier = maxf(0.1, stats.damage_multiplier * difficulty_damage_multiplier)
 
 	if is_instance_valid(melee_combat_component) and class_profile != null:
-		# Blok yalnızca ŞİŞMAN sınıfına özeldir; rakip lider blok bonusu da sadece onlara eklenir.
+		# Blok yalnızca LARGE sınıfına özeldir; rakip lider blok bonusu da sadece onlara eklenir.
 		if class_profile.can_block():
-			melee_combat_component.auto_block_chance = clampf(class_profile.auto_block_chance + block_bonus, 0.0, 0.85)
+			melee_combat_component.auto_block_chance = clampf(class_profile.get_effective_auto_block_chance(class_level) + block_bonus, 0.0, 0.85)
 		else:
 			melee_combat_component.auto_block_chance = 0.0
+		melee_combat_component.dodge_chance = class_profile.get_effective_dodge_chance(class_level)
 
 	if is_instance_valid(health_component):
 		var new_max: float = stats.get_effective_max_hp()
@@ -786,7 +905,7 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 		else:
 			var ratio: float = health_component.get_health_ratio()
 			health_component.max_hp = new_max
-			health_component.current_hp = clampf(new_max * ratio, 1.0, new_max)
+			health_component.current_hp = clampf(new_max * ratio, 0.1, new_max)
 			health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
 
 

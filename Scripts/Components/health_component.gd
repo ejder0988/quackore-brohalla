@@ -16,7 +16,7 @@ var _invulnerable_timer: float = 0.0
 
 
 func _ready() -> void:
-	max_hp = maxf(1.0, max_hp)
+	max_hp = maxf(0.1, max_hp)
 	current_hp = max_hp
 	is_dead = false
 
@@ -27,7 +27,7 @@ func _physics_process(delta: float) -> void:
 
 
 func initialize(p_max_hp: float, p_faction_id: int) -> void:
-	max_hp = maxf(1.0, p_max_hp)
+	max_hp = maxf(0.1, p_max_hp)
 	faction_id = p_faction_id
 	current_hp = max_hp
 	is_dead = false

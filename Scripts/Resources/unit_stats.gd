@@ -18,7 +18,7 @@ extends Resource
 
 
 func get_effective_max_hp() -> float:
-	return maxf(1.0, max_hp * max_hp_multiplier)
+	return maxf(0.1, max_hp * max_hp_multiplier)
 
 
 func get_effective_damage() -> float:

@@ -164,23 +164,26 @@ func _create_class_card(profile: UnitClassProfile, sheet: Texture2D, body_count:
 	desc_label.add_theme_color_override("font_color", Color(0.80, 0.85, 0.92, 1.0))
 	vbox.add_child(desc_label)
 
+	var lvl_stats: UnitStats = profile.create_unit_stats(1)
+	var dodge_pct: int = int(round(profile.get_effective_dodge_chance(1) * 100.0))
 	var block_text: String = (
-		"%%%d" % int(round(profile.auto_block_chance * 100.0))
+		"%%%d" % int(round(profile.get_effective_auto_block_chance(1) * 100.0))
 		if profile.can_block()
 		else "Yok"
 	)
+	var def_text: String = "Kaçınma: %%%d" % dodge_pct if dodge_pct > 0 else "Blok: %s" % block_text
 	var stats_label := Label.new()
 	stats_label.text = (
-		"Can: %d  |  Hız: %.1f\n"
-		+ "Hasar: %d  |  Bekleme: %.2fs\n"
-		+ "Blok: %s  |  Direnç: %%%d"
+		"Can: %.1f  |  Hız: %.1f\n"
+		+ "Hasar: %.2f  |  Bekleme: %.2fs\n"
+		+ "%s  |  Max Lv: %d"
 	) % [
-		int(round(profile.max_hp)),
-		profile.move_speed,
-		int(round(profile.damage)),
-		profile.attack_cooldown,
-		block_text,
-		int(round(profile.knockback_resistance * 100.0))
+		lvl_stats.max_hp,
+		lvl_stats.move_speed,
+		lvl_stats.damage,
+		lvl_stats.attack_cooldown,
+		def_text,
+		profile.get_max_level()
 	]
 	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stats_label.add_theme_font_size_override("font_size", 14)
@@ -215,6 +218,12 @@ func _on_card_selected(profile: UnitClassProfile) -> void:
 
 
 func _build_preview_texture(profile: UnitClassProfile, sheet: Texture2D, body_count: int) -> Texture2D:
+	var idle_clip: SpriteAnimationClip = profile.get_idle_clip_for_level(1)
+	if idle_clip != null and idle_clip.sheet != null and idle_clip.use_region:
+		var clip_atlas := AtlasTexture.new()
+		clip_atlas.atlas = idle_clip.sheet
+		clip_atlas.region = idle_clip.get_frame_region(0)
+		return clip_atlas
 	if sheet == null:
 		return null
 	var tex_w: int = sheet.get_width()
@@ -238,11 +247,11 @@ func _build_preview_texture(profile: UnitClassProfile, sheet: Texture2D, body_co
 
 func _get_class_accent_color(class_type: UnitClassProfile.UnitClassType) -> Color:
 	match class_type:
-		UnitClassProfile.UnitClassType.SKINNY:
+		UnitClassProfile.UnitClassType.SMALL:
 			return Color(0.32, 0.88, 0.72, 1.0)
-		UnitClassProfile.UnitClassType.MUSCULAR:
+		UnitClassProfile.UnitClassType.MEDIUM:
 			return Color(0.96, 0.56, 0.24, 1.0)
-		UnitClassProfile.UnitClassType.FAT:
+		UnitClassProfile.UnitClassType.LARGE:
 			return Color(0.56, 0.68, 0.98, 1.0)
 		_:
 			return Color(0.75, 0.82, 0.92, 1.0)
@@ -250,11 +259,11 @@ func _get_class_accent_color(class_type: UnitClassProfile.UnitClassType) -> Colo
 
 func _get_class_description(class_type: UnitClassProfile.UnitClassType) -> String:
 	match class_type:
-		UnitClassProfile.UnitClassType.SKINNY:
-			return "Yüksek hız, kaçış ve manevra avantajı, düşük can. Blok yapamaz."
-		UnitClassProfile.UnitClassType.MUSCULAR:
-			return "Yüksek yumruk hasarı, dengeli hız ve can. Blok yapamaz."
-		UnitClassProfile.UnitClassType.FAT:
-			return "Çok yüksek can, blok yapabilen TEK sınıf, geri itme direnci, yavaş hız."
+		UnitClassProfile.UnitClassType.SMALL:
+			return "Çok seri 2'li vuruş, seviye arttıkça canı azalır ama kaçınma (dodge) şansı artar."
+		UnitClassProfile.UnitClassType.MEDIUM:
+			return "Small'a göre daha yavaş ama çok daha yüksek hasarlı, dengeli ve güçlü savaşçı."
+		UnitClassProfile.UnitClassType.LARGE:
+			return "Yüksek can, blok yapabilen TEK sınıf, yüksek geri itme direnci ve ağır yapı."
 		_:
 			return "Dengeli başlangıç sınıfı."

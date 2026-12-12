@@ -1,67 +1,67 @@
 class_name UnitClassRegistry
 extends Resource
 
-@export var skinny_profile: UnitClassProfile = null
-@export var muscular_profile: UnitClassProfile = null
-@export var fat_profile: UnitClassProfile = null
+@export var small_profile: UnitClassProfile = null
+@export var medium_profile: UnitClassProfile = null
+@export var large_profile: UnitClassProfile = null
 @export var normal_profile: UnitClassProfile = null
 
 @export_group("Spawn Olasılık Ağırlıkları")
-@export var skinny_weight: float = 0.40
-@export var muscular_weight: float = 0.35
-@export var fat_weight: float = 0.25
+@export var small_weight: float = 0.40
+@export var medium_weight: float = 0.35
+@export var large_weight: float = 0.25
 
 
 func get_profile(class_type: UnitClassProfile.UnitClassType) -> UnitClassProfile:
 	match class_type:
-		UnitClassProfile.UnitClassType.SKINNY:
-			if skinny_profile != null:
-				return skinny_profile
-			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SKINNY)
-		UnitClassProfile.UnitClassType.MUSCULAR:
-			if muscular_profile != null:
-				return muscular_profile
-			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
-		UnitClassProfile.UnitClassType.FAT:
-			if fat_profile != null:
-				return fat_profile
-			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.FAT)
+		UnitClassProfile.UnitClassType.SMALL:
+			if small_profile != null:
+				return small_profile
+			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SMALL)
+		UnitClassProfile.UnitClassType.MEDIUM:
+			if medium_profile != null:
+				return medium_profile
+			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MEDIUM)
+		UnitClassProfile.UnitClassType.LARGE:
+			if large_profile != null:
+				return large_profile
+			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.LARGE)
 		UnitClassProfile.UnitClassType.NORMAL:
 			if normal_profile != null:
 				return normal_profile
 			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
-	return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
+	return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MEDIUM)
 
 
 func pick_random_profile() -> UnitClassProfile:
-	var w_skinny: float = maxf(0.0, skinny_weight)
-	var w_muscular: float = maxf(0.0, muscular_weight)
-	var w_fat: float = maxf(0.0, fat_weight)
-	var total: float = w_skinny + w_muscular + w_fat
+	var w_small: float = maxf(0.0, small_weight)
+	var w_medium: float = maxf(0.0, medium_weight)
+	var w_large: float = maxf(0.0, large_weight)
+	var total: float = w_small + w_medium + w_large
 
 	if total <= 0.0001:
-		return get_profile(UnitClassProfile.UnitClassType.MUSCULAR)
+		return get_profile(UnitClassProfile.UnitClassType.MEDIUM)
 
 	var roll: float = randf() * total
-	if roll < w_skinny:
-		return get_profile(UnitClassProfile.UnitClassType.SKINNY)
-	if roll < w_skinny + w_muscular:
-		return get_profile(UnitClassProfile.UnitClassType.MUSCULAR)
-	return get_profile(UnitClassProfile.UnitClassType.FAT)
+	if roll < w_small:
+		return get_profile(UnitClassProfile.UnitClassType.SMALL)
+	if roll < w_small + w_medium:
+		return get_profile(UnitClassProfile.UnitClassType.MEDIUM)
+	return get_profile(UnitClassProfile.UnitClassType.LARGE)
 
 
 func get_all_profiles() -> Array[UnitClassProfile]:
 	return [
-		get_profile(UnitClassProfile.UnitClassType.SKINNY),
-		get_profile(UnitClassProfile.UnitClassType.MUSCULAR),
-		get_profile(UnitClassProfile.UnitClassType.FAT)
+		get_profile(UnitClassProfile.UnitClassType.SMALL),
+		get_profile(UnitClassProfile.UnitClassType.MEDIUM),
+		get_profile(UnitClassProfile.UnitClassType.LARGE)
 	]
 
 
 static func create_default() -> UnitClassRegistry:
 	var registry := UnitClassRegistry.new()
-	registry.skinny_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SKINNY)
-	registry.muscular_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
-	registry.fat_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.FAT)
+	registry.small_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SMALL)
+	registry.medium_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MEDIUM)
+	registry.large_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.LARGE)
 	registry.normal_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
 	return registry

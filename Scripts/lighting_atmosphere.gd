@@ -1573,9 +1573,9 @@ func _apply_cloud_shadows() -> void:
 	var lo: float = clampf(cloud_coverage - cloud_softness, 0.0, 0.99)
 	var hi: float = clampf(cloud_coverage + cloud_softness, lo + 0.01, 1.0)
 	var ground_opacity: float = cloud_shadow_opacity if (cloud_shadows_enabled and cloud_shadows_use_ground_shader) else 0.0
-	RenderingServer.global_shader_parameter_set(&"global_cloud_shadow_opacity", ground_opacity)
-	RenderingServer.global_shader_parameter_set(&"global_cloud_shadow_tint", cloud_shadow_tint)
-	RenderingServer.global_shader_parameter_set(&"global_cloud_params", Vector4(cloud_scale, lo, hi, cloud_wall_shadow_factor))
+	_set_global_shader_param(&"global_cloud_shadow_opacity", ground_opacity, RenderingServer.GLOBAL_VAR_TYPE_FLOAT)
+	_set_global_shader_param(&"global_cloud_shadow_tint", cloud_shadow_tint, RenderingServer.GLOBAL_VAR_TYPE_COLOR)
+	_set_global_shader_param(&"global_cloud_params", Vector4(cloud_scale, lo, hi, cloud_wall_shadow_factor), RenderingServer.GLOBAL_VAR_TYPE_VEC4)
 	_sync_global_cloud_wind_sun(sun_dir)
 
 	if cloud_shadows == null:
@@ -1607,9 +1607,10 @@ func _sync_global_cloud_wind_sun(sun_dir: Vector3) -> void:
 	var raw_dir: Vector2 = _get_normalized_wind_dir() if sync_cloud_wind_with_global else cloud_wind_direction
 	var dir_norm: Vector2 = raw_dir.normalized() if raw_dir.length_squared() > 0.0001 else Vector2(1.0, 0.0)
 	var sun_y: float = minf(sun_dir.y, -0.25)
-	RenderingServer.global_shader_parameter_set(
+	_set_global_shader_param(
 		&"global_cloud_wind_sun",
-		Vector4(dir_norm.x * cloud_wind_speed, dir_norm.y * cloud_wind_speed, sun_dir.x / sun_y, sun_dir.z / sun_y)
+		Vector4(dir_norm.x * cloud_wind_speed, dir_norm.y * cloud_wind_speed, sun_dir.x / sun_y, sun_dir.z / sun_y),
+		RenderingServer.GLOBAL_VAR_TYPE_VEC4
 	)
 
 
@@ -1623,12 +1624,26 @@ func _apply_global_wind() -> void:
 	if _suppress_updates:
 		return
 	var dir_norm: Vector2 = _get_normalized_wind_dir()
-	RenderingServer.global_shader_parameter_set(&"global_wind_direction", dir_norm)
-	RenderingServer.global_shader_parameter_set(&"global_wind_speed", wind_speed)
-	RenderingServer.global_shader_parameter_set(&"global_wind_strength", wind_strength)
+	_set_global_shader_param(&"global_wind_direction", dir_norm, RenderingServer.GLOBAL_VAR_TYPE_VEC2)
+	_set_global_shader_param(&"global_wind_speed", wind_speed, RenderingServer.GLOBAL_VAR_TYPE_FLOAT)
+	_set_global_shader_param(&"global_wind_strength", wind_strength, RenderingServer.GLOBAL_VAR_TYPE_FLOAT)
 	if sync_cloud_wind_with_global:
 		_apply_cloud_shadows()
 	_apply_ambient_particles()
+
+
+static var _ensured_global_params: Dictionary = {}
+
+func _set_global_shader_param(
+	param_name: StringName,
+	value: Variant,
+	param_type: RenderingServer.GlobalShaderParameterType
+) -> void:
+	if Engine.is_editor_hint() and not _ensured_global_params.has(param_name):
+		if not RenderingServer.global_shader_parameter_get_list().has(String(param_name)):
+			RenderingServer.global_shader_parameter_add(param_name, param_type, value)
+		_ensured_global_params[param_name] = true
+	RenderingServer.global_shader_parameter_set(param_name, value)
 
 
 func _apply_ambient_particles() -> void:

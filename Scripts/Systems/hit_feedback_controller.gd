@@ -46,6 +46,12 @@ static var instance: HitFeedbackController = null
 @export_range(0.0, 1.0, 0.01) var player_damaged_shake_intensity: float = 0.10
 @export_range(0.01, 0.5, 0.01, "suffix:sn") var player_damaged_shake_duration: float = 0.10
 
+@export_subgroup("Ultra Instinct Dodge")
+@export_range(0.05, 0.8, 0.01) var dodge_time_scale: float = 0.28
+@export_range(0.0, 0.12, 0.005, "suffix:sn") var dodge_hit_stop_duration: float = 0.024
+@export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.08
+@export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.08
+
 var _hit_stop_active: bool = false
 var _hit_stop_start_msec: int = 0
 var _hit_stop_end_msec: int = 0
@@ -107,6 +113,11 @@ static func trigger_player_damaged(damage_amount: float, max_hp: float, hit_dir:
 		instance.play_player_damaged(damage_amount, max_hp, hit_dir)
 
 
+static func trigger_player_dodge(dash_dir: Vector3 = Vector3.ZERO) -> void:
+	if is_instance_valid(instance):
+		instance.play_player_dodge(dash_dir)
+
+
 static func reset_all() -> void:
 	if is_instance_valid(instance):
 		instance.force_reset()
@@ -148,6 +159,14 @@ func play_player_damaged(damage_amount: float, max_hp: float, hit_dir: Vector3 =
 	var ratio: float = damage_amount / maxf(1.0, max_hp)
 	if enable_heavy_damage_hit_stop and ratio >= heavy_damage_hp_ratio and player_damaged_hit_stop_duration > 0.001:
 		trigger_hit_stop(player_damaged_time_scale, player_damaged_hit_stop_duration)
+
+
+func play_player_dodge(dash_dir: Vector3 = Vector3.ZERO) -> void:
+	if not enabled or not _is_gameplay_running():
+		return
+	if dodge_hit_stop_duration > 0.001:
+		trigger_hit_stop(dodge_time_scale, dodge_hit_stop_duration)
+	trigger_screen_shake(dodge_shake_intensity, dodge_shake_duration, dash_dir)
 
 
 func trigger_hit_stop(target_time_scale: float, duration_sec: float) -> void:

@@ -5,6 +5,15 @@ signal attacked(target: Node3D, damage: float)
 signal hit_landed(target: Node3D, damage: float)
 signal hit_blocked(attacker: Node3D, defender: Node3D)
 signal blocked_incoming(attacker: Node3D)
+signal hit_dodged(attacker: Node3D, defender: Node3D)
+signal dodged_incoming(attacker: Node3D)
+
+enum HitOutcome {
+	IGNORED,
+	HIT,
+	BLOCKED,
+	DODGED
+}
 
 
 class MeleeHitData:
@@ -37,10 +46,20 @@ class MeleeHitData:
 @export_group("Yakın Dövüş Ayarları")
 @export var attack_arc_degrees: float = 110.0
 @export var hit_all_in_arc: bool = false
+@export var auto_turn_to_rear_enemy: bool = true
 @export var punch_pose_duration: float = 0.18
 @export var pre_attack_windup: float = 0.12
 @export var lunge_distance: float = 0.38
 @export var max_vertical_attack_delta: float = 2.0
+
+@export_group("Kaçınma (Dodge) Ayarları")
+@export_range(0.0, 0.95) var dodge_chance: float = 0.0
+@export var dodge_pose_duration: float = 0.34
+@export var dodge_dash_distance: float = 1.8
+@export var dodge_dash_duration: float = 0.08
+@export var dodge_hold_duration: float = 0.14
+@export var dodge_return_duration: float = 0.08
+@export var dodge_post_return_invuln: float = 0.45
 
 @export_group("Blok Ayarları")
 @export_range(0.0, 1.0) var auto_block_chance: float = 0.28
@@ -58,6 +77,19 @@ class MeleeHitData:
 @export_range(0.0, 1.0) var knockback_resistance: float = 0.0
 @export var knockback_dealt_multiplier: float = 1.0
 
+@export_group("Ses Efektleri (SFX)")
+## Saldırı / yumruk sallama sesleri (istediğin kadar ekle, rastgele çalar)
+@export var attack_sounds: Array[AudioStream] = []
+## Yumruk isabet / hasar sesleri (istediğin kadar ekle, rastgele çalar)
+@export var hit_sounds: Array[AudioStream] = []
+## Kaçınma (dodge) sesleri (istediğin kadar ekle, rastgele çalar)
+@export var dodge_sounds: Array[AudioStream] = []
+## Blok sesleri (opsiyonel, istediğin kadar ekle, rastgele çalar)
+@export var block_sounds: Array[AudioStream] = []
+@export_range(-24.0, 12.0, 0.5) var sfx_volume_db: float = 0.0
+@export_range(0.0, 0.3, 0.01) var sfx_pitch_variation: float = 0.08
+@export var sfx_max_distance: float = 28.0
+
 var facing_dir: Vector3 = Vector3.RIGHT
 var current_target: Node3D = null
 var is_manual_blocking: bool = false
@@ -73,11 +105,14 @@ var _block_cooldown_timer: float = 0.0
 var _pose_timer: float = 0.0
 var _hitstop_timer: float = 0.0
 var _windup_timer: float = 0.0
+var _facing_lock_timer: float = 0.0
 var _is_winding_up: bool = false
 var _active_pose: BodyVisualComponent.Pose = BodyVisualComponent.Pose.IDLE
+var _dodge_side_sign: float = 1.0
 
 var _detection_area: Area3D = null
 var _detection_shape: CollisionShape3D = null
+var _last_sfx_indices: Dictionary = {}
 
 
 func _ready() -> void:
@@ -100,11 +135,12 @@ func setup(
 	sync_detection_radius()
 
 
-func apply_class_profile(profile: UnitClassProfile) -> void:
+func apply_class_profile(profile: UnitClassProfile, class_level: int = 1) -> void:
 	if profile == null:
 		return
-	auto_block_chance = profile.get_effective_auto_block_chance()
-	# Blok (otomatik + manuel) yalnızca ŞİŞMAN sınıfına özeldir.
+	dodge_chance = profile.get_effective_dodge_chance(class_level)
+	auto_block_chance = profile.get_effective_auto_block_chance(class_level)
+	# Blok (otomatik + manuel) yalnızca LARGE sınıfına özeldir.
 	allow_manual_block = profile.can_block()
 	if not allow_manual_block and is_manual_blocking:
 		set_manual_blocking(false)
@@ -145,6 +181,10 @@ func is_in_hitstop() -> bool:
 	return _hitstop_timer > 0.0
 
 
+func is_facing_locked() -> bool:
+	return _facing_lock_timer > 0.0
+
+
 func sync_detection_radius() -> void:
 	if _stats == null or not is_instance_valid(_detection_shape):
 		return
@@ -174,6 +214,8 @@ func _physics_process(delta: float) -> void:
 		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
 	if _block_cooldown_timer > 0.0:
 		_block_cooldown_timer = maxf(0.0, _block_cooldown_timer - delta)
+	if _facing_lock_timer > 0.0:
+		_facing_lock_timer = maxf(0.0, _facing_lock_timer - delta)
 
 	if _pose_timer > 0.0:
 		_pose_timer = maxf(0.0, _pose_timer - delta)
@@ -205,6 +247,23 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var targets: Array[Node3D] = find_enemies_in_attack_arc(attack_range)
+	if targets.is_empty() and auto_turn_to_rear_enemy and _attack_cooldown_timer <= 0.0:
+		var rear_enemy: Node3D = find_nearest_enemy(attack_range, false)
+		if rear_enemy != null:
+			var to_enemy: Vector3 = rear_enemy.global_position - _owner_node.global_position
+			to_enemy.y = 0.0
+			if to_enemy.length_squared() > 0.0001:
+				var turn_dir: Vector3 = to_enemy.normalized()
+				facing_dir = turn_dir
+				if _owner_node.has_method("set_facing_dir"):
+					_owner_node.call("set_facing_dir", turn_dir)
+				elif is_instance_valid(_body_visual):
+					_body_visual.set_facing_dir(turn_dir)
+				_facing_lock_timer = maxf(_facing_lock_timer, minf(punch_pose_duration, 0.16))
+			targets = find_enemies_in_attack_arc(attack_range)
+			if targets.is_empty():
+				targets.append(rear_enemy)
+
 	current_target = targets[0] if not targets.is_empty() else null
 
 	if not targets.is_empty() and _attack_cooldown_timer <= 0.0:
@@ -330,15 +389,21 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 	return result
 
 
-func receive_melee_hit(hit_data: MeleeHitData) -> bool:
+func receive_melee_hit(hit_data: MeleeHitData) -> HitOutcome:
 	if not SquadManager.is_gameplay_active():
-		return false
+		return HitOutcome.IGNORED
 	if not is_instance_valid(_owner_node) or _owner_health == null or _owner_health.is_dead:
-		return false
+		return HitOutcome.IGNORED
 	if _owner_health.is_invulnerable():
-		return false
+		return HitOutcome.IGNORED
 	if not SquadManager.is_hostile(hit_data.attacker_faction_id, faction_id):
-		return false
+		return HitOutcome.IGNORED
+
+	# Kaçınma (Dodge) kontrolü — özellikle Small sınıfı için seviye arttıkça yükselir.
+	if dodge_chance > 0.0 and randf() <= dodge_chance:
+		last_melee_feedback_frame = Engine.get_physics_frames()
+		_handle_dodged_hit(hit_data)
+		return HitOutcome.DODGED
 
 	var to_attacker: Vector3 = Vector3.ZERO
 	if is_instance_valid(hit_data.attacker):
@@ -361,10 +426,10 @@ func receive_melee_hit(hit_data: MeleeHitData) -> bool:
 
 	if did_block:
 		_handle_blocked_hit(hit_data, to_attacker)
-		return true
+		return HitOutcome.BLOCKED
 
 	_handle_unblocked_hit(hit_data)
-	return false
+	return HitOutcome.HIT
 
 
 func apply_blocked_recoil(recoil_dir: Vector3, hitstop_duration: float) -> void:
@@ -387,8 +452,13 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	_attack_cooldown_timer = _stats.get_effective_attack_cooldown()
 	var damage_amount: float = _stats.get_effective_damage()
 
+	if is_instance_valid(_body_visual):
+		# Birden fazla vuruş klibi varsa (örn. Small'da 2 attack) her vuruşta sıradaki animasyona geç.
+		_body_visual.advance_punch_animation()
+
 	_set_pose(BodyVisualComponent.Pose.PUNCH)
 	_pose_timer = punch_pose_duration
+	_play_random_sfx(attack_sounds, &"attack")
 
 	if is_instance_valid(_body_visual):
 		# Kare kare yumruk animasyonu varsa pozu animasyon bitene kadar koru.
@@ -396,8 +466,12 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		var anim_len: float = _body_visual.get_pose_animation_length(BodyVisualComponent.Pose.PUNCH)
 		if anim_len > 0.0:
 			_pose_timer = maxf(_pose_timer, anim_len)
+		if _attack_cooldown_timer > 0.05:
+			_pose_timer = minf(_pose_timer, _attack_cooldown_timer * 0.92)
 		var local_dir: Vector3 = (_owner_node.global_transform.basis.inverse() * facing_dir).normalized()
-		_body_visual.play_punch_lunge(local_dir, lunge_distance, 0.06, maxf(0.08, punch_pose_duration - 0.06))
+		var lunge_out: float = minf(0.06, _pose_timer * 0.35)
+		var lunge_ret: float = maxf(0.05, _pose_timer - lunge_out)
+		_body_visual.play_punch_lunge(local_dir, lunge_distance, lunge_out, lunge_ret)
 
 	for target: Node3D in targets:
 		if not _is_valid_target(target):
@@ -419,10 +493,12 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 				hit_dir,
 				knockback_dealt_multiplier
 			)
-			var was_blocked: bool = target_combat.receive_melee_hit(hit_data)
-			if was_blocked:
+			var outcome: HitOutcome = target_combat.receive_melee_hit(hit_data)
+			if outcome == HitOutcome.BLOCKED:
 				hit_blocked.emit(_owner_node, target)
-			else:
+			elif outcome == HitOutcome.DODGED:
+				hit_dodged.emit(_owner_node, target)
+			elif outcome == HitOutcome.HIT:
 				hit_landed.emit(target, damage_amount)
 		else:
 			var target_health: HealthComponent = _get_health_component(target)
@@ -441,6 +517,123 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		current_target = null
 
 
+func trigger_ultra_instinct_dodge(incoming_hit_dir: Vector3, attacker: Node3D = null) -> void:
+	if not is_instance_valid(_owner_node):
+		return
+
+	var start_pos: Vector3 = _owner_node.global_position
+	var dodge_target: Vector3 = _compute_safe_back_dodge_target(incoming_hit_dir)
+	var dodge_vec: Vector3 = dodge_target - start_pos
+	dodge_vec.y = 0.0
+	var dodge_dir: Vector3 = dodge_vec.normalized() if dodge_vec.length_squared() > 0.0001 else Vector3.BACK
+
+	_is_winding_up = false
+	_windup_timer = 0.0
+
+	var total_dodge_time: float = dodge_dash_duration + dodge_hold_duration + dodge_return_duration
+	if _owner_health != null:
+		_owner_health.set_invulnerable(total_dodge_time + dodge_post_return_invuln)
+
+	_set_pose(BodyVisualComponent.Pose.DODGE)
+	_pose_timer = maxf(_pose_timer, maxf(dodge_pose_duration, total_dodge_time))
+	_play_random_sfx(dodge_sounds, &"dodge")
+
+	if is_instance_valid(_body_visual):
+		_body_visual.restart_pose_animation()
+		var dodge_len: float = _body_visual.get_pose_animation_length(BodyVisualComponent.Pose.DODGE)
+		if dodge_len > 0.0:
+			_pose_timer = maxf(_pose_timer, dodge_len)
+
+	var scene_root: Node = _get_vfx_parent()
+	if scene_root != null:
+		var src_sprite: Sprite3D = _body_visual.get_sprite() if is_instance_valid(_body_visual) else null
+		CombatEffects.spawn_ultra_instinct_dodge(scene_root, start_pos, dodge_target, src_sprite)
+
+	if _owner_node.has_method("perform_dodge_boomerang"):
+		_owner_node.call(
+			"perform_dodge_boomerang",
+			dodge_target,
+			dodge_dash_duration,
+			dodge_hold_duration,
+			dodge_return_duration,
+			dodge_post_return_invuln
+		)
+
+	if is_instance_valid(_body_visual):
+		var local_dir: Vector3 = (_owner_node.global_transform.basis.inverse() * dodge_dir).normalized()
+		_body_visual.play_dodge_feedback(local_dir)
+
+	if _owner_node is Player:
+		HitFeedbackController.trigger_player_dodge(dodge_dir)
+
+	if is_instance_valid(attacker):
+		dodged_incoming.emit(attacker)
+
+
+func _handle_dodged_hit(hit_data: MeleeHitData) -> void:
+	trigger_ultra_instinct_dodge(hit_data.hit_direction, hit_data.attacker)
+
+
+func _compute_safe_back_dodge_target(incoming_hit_dir: Vector3) -> Vector3:
+	var origin: Vector3 = _owner_node.global_position
+	var back_dir := Vector3(incoming_hit_dir.x, 0.0, incoming_hit_dir.z)
+	if back_dir.length_squared() < 0.0001:
+		back_dir = -facing_dir
+	else:
+		back_dir = back_dir.normalized()
+
+	var perp: Vector3 = back_dir.cross(Vector3.UP).normalized()
+	var s: float = _dodge_side_sign
+	_dodge_side_sign = -_dodge_side_sign
+
+	# Öncelik: tam 3 birim geri! Duvar veya ada kenarı varsa güvenli mesafeye kısalt,
+	# o da mümkün değilse çapraz/yan güvenli konuma geç.
+	var dir_candidates: Array[Vector3] = [
+		back_dir,
+		(back_dir * 0.8 + perp * (s * 0.6)).normalized(),
+		(back_dir * 0.8 - perp * (s * 0.6)).normalized(),
+		perp * s,
+		-perp * s
+	]
+
+	var world: World3D = _owner_node.get_world_3d()
+	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+	if space_state == null:
+		return origin + back_dir * dodge_dash_distance
+
+	for dir: Vector3 in dir_candidates:
+		var max_dist: float = dodge_dash_distance
+		var wall_q := PhysicsRayQueryParameters3D.create(
+			origin + Vector3(0.0, 0.35, 0.0),
+			origin + dir * (dodge_dash_distance + 0.35) + Vector3(0.0, 0.35, 0.0),
+			1
+		)
+		var wall_hit: Dictionary = space_state.intersect_ray(wall_q)
+		if not wall_hit.is_empty():
+			var hit_pos: Vector3 = wall_hit.get("position") as Vector3
+			var hit_flat: Vector3 = hit_pos - origin
+			hit_flat.y = 0.0
+			max_dist = maxf(0.0, hit_flat.length() - 0.45)
+
+		if max_dist < 0.55:
+			continue
+
+		# İneceği noktada sağlam zemin bulana kadar max_dist'ten geriye doğru tara
+		var test_dist: float = max_dist
+		while test_dist >= 0.55:
+			var land_pt: Vector3 = origin + dir * test_dist
+			var ground_q := PhysicsRayQueryParameters3D.create(
+				land_pt + Vector3(0.0, 0.65, 0.0),
+				land_pt + Vector3(0.0, -1.65, 0.0),
+				1
+			)
+			if not space_state.intersect_ray(ground_q).is_empty():
+				return land_pt
+			test_dist -= 0.45
+
+	return origin + back_dir * minf(1.0, dodge_dash_distance)
+
+
 func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 	if auto_face_attacker_on_block and to_attacker.length_squared() > 0.0001:
 		facing_dir = to_attacker
@@ -451,6 +644,7 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 
 	_set_pose(BodyVisualComponent.Pose.BLOCK)
 	_pose_timer = maxf(_pose_timer, block_pose_duration)
+	_play_random_sfx(block_sounds, &"block")
 
 	if is_instance_valid(_body_visual):
 		_body_visual.play_guard_flash()
@@ -487,14 +681,14 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 	if is_instance_valid(_body_visual):
 		_body_visual.play_hit_flash()
 
+	if not hit_sounds.is_empty():
+		_play_random_sfx(hit_sounds, &"hit")
+	elif is_instance_valid(hit_data.attacker_combat) and not hit_data.attacker_combat.hit_sounds.is_empty():
+		_play_random_sfx(hit_data.attacker_combat.hit_sounds, &"hit")
+
 	var kb_scale: float = clampf(1.0 - knockback_resistance, 0.1, 1.0) * hit_data.knockback_multiplier
 	if _owner_node.has_method("apply_knockback_impulse"):
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
-
-	var scene_root: Node = _get_vfx_parent()
-	if scene_root != null:
-		var attacker_color: Color = SquadManager.get_faction_color(hit_data.attacker_faction_id)
-		CombatEffects.spawn_hit_sparks(scene_root, _owner_node.global_position, hit_data.hit_direction, attacker_color)
 
 	# Öldürme/safına katma tespiti take_damage öncesinde yapılmalıdır (convert_unit canı sıfırlayıp yeniler).
 	var was_lethal: bool = (
@@ -503,6 +697,13 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		and not _owner_health.is_invulnerable()
 		and hit_data.damage >= _owner_health.current_hp
 	)
+
+	var scene_root: Node = _get_vfx_parent()
+	if scene_root != null:
+		var attacker_color: Color = SquadManager.get_faction_color(hit_data.attacker_faction_id)
+		CombatEffects.spawn_hit_sparks(scene_root, _owner_node.global_position, hit_data.hit_direction, attacker_color)
+		CombatEffects.spawn_blood_splash(scene_root, _owner_node.global_position, hit_data.hit_direction, was_lethal)
+
 	var owner_max_hp: float = _owner_health.max_hp if _owner_health != null else 100.0
 
 	_owner_health.take_damage(hit_data.damage, hit_data.attacker, hit_data.attacker_faction_id)
@@ -566,3 +767,40 @@ func _get_health_component(node: Node3D) -> HealthComponent:
 
 func _get_combat_component(node: Node3D) -> MeleeCombatComponent:
 	return SquadManager.get_unit_combat(node)
+
+
+func _play_random_sfx(pool: Array[AudioStream], category: StringName) -> void:
+	if pool.is_empty():
+		return
+	var valid_indices: Array[int] = []
+	for i: int in range(pool.size()):
+		if pool[i] != null:
+			valid_indices.append(i)
+	if valid_indices.is_empty():
+		return
+
+	var chosen_idx: int = valid_indices[randi() % valid_indices.size()]
+	if valid_indices.size() > 1:
+		var prev_idx: int = int(_last_sfx_indices.get(category, -1))
+		if chosen_idx == prev_idx:
+			var pos: int = valid_indices.find(chosen_idx)
+			chosen_idx = valid_indices[(pos + 1 + (randi() % (valid_indices.size() - 1))) % valid_indices.size()]
+	_last_sfx_indices[category] = chosen_idx
+
+	var stream: AudioStream = pool[chosen_idx]
+	var parent_node: Node = _get_vfx_parent()
+	if parent_node == null:
+		return
+
+	var player_3d := AudioStreamPlayer3D.new()
+	player_3d.stream = stream
+	player_3d.volume_db = sfx_volume_db
+	player_3d.max_distance = sfx_max_distance
+	player_3d.unit_size = 6.0
+	if sfx_pitch_variation > 0.001:
+		player_3d.pitch_scale = clampf(1.0 + randf_range(-sfx_pitch_variation, sfx_pitch_variation), 0.5, 2.0)
+	parent_node.add_child(player_3d)
+	if is_instance_valid(_owner_node):
+		player_3d.global_position = _owner_node.global_position
+	player_3d.finished.connect(player_3d.queue_free)
+	player_3d.play()

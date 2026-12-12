@@ -18,7 +18,8 @@ enum IntroPhase {
 @export_group("Kamera Turu Ayarları")
 @export var play_intro_on_ready: bool = true
 @export var allow_skip_intro: bool = true
-@export var intro_orbit_duration: float = 4.5
+@export var intro_pullout_duration: float = 2.6
+@export var intro_orbit_duration: float = 5.0
 @export var intro_transition_duration: float = 1.2
 @export var skip_transition_duration: float = 0.65
 @export var intro_zoom_padding: float = 1.25
@@ -40,6 +41,13 @@ var _intro_pivot_x: Node3D = null
 var _intro_camera: Camera3D = null
 
 var _active_tween: Tween = null
+var _pullout_start_pivot_pos: Vector3 = Vector3.ZERO
+var _pullout_start_pitch: float = -35.264
+var _pullout_start_dist: float = 15.0
+var _pullout_start_size: float = 10.0
+var _orbit_map_center: Vector3 = Vector3.ZERO
+var _orbit_wide_size: float = 20.0
+var _orbit_start_yaw: float = 45.0
 var _transition_start_transform: Transform3D = Transform3D.IDENTITY
 var _transition_start_size: float = 20.0
 
@@ -81,6 +89,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _setup_initial_intro_camera() -> void:
+	# İlk karede doğrudan karakterin kendi kamera açısından başla (sıçrama olmasın).
+	if is_instance_valid(_player_camera):
+		_player_camera.current = true
+		return
 	var bounds_info: Dictionary = _compute_valid_map_bounds()
 	var map_center: Vector3 = bounds_info["center"] as Vector3
 	var wide_size: float = float(bounds_info["wide_size"])
@@ -103,17 +115,27 @@ func _begin_intro_sequence() -> void:
 		return
 
 	var bounds_info: Dictionary = _compute_valid_map_bounds()
-	var map_center: Vector3 = bounds_info["center"] as Vector3
-	var wide_size: float = float(bounds_info["wide_size"])
-	var start_yaw: float = _resolve_player_base_yaw()
+	_orbit_map_center = bounds_info["center"] as Vector3
+	_orbit_wide_size = float(bounds_info["wide_size"])
+	_orbit_start_yaw = _resolve_player_base_yaw()
+
+	# Karakterin mevcut kamera başlangıç parametrelerini al
+	_pullout_start_pivot_pos = _player_camera_pivot_y.global_position if is_instance_valid(_player_camera_pivot_y) else _player.global_position
+	var player_pivot_x: Node3D = _player_camera.get_parent() as Node3D
+	_pullout_start_pitch = player_pivot_x.rotation_degrees.x if is_instance_valid(player_pivot_x) else intro_pitch_degrees
+	_pullout_start_dist = _player_camera.position.z
+	_pullout_start_size = _player_camera.size
 
 	if not is_instance_valid(_intro_pivot_y) or not is_instance_valid(_intro_camera):
-		_create_intro_camera_rig(map_center, start_yaw, wide_size)
-	else:
-		_intro_pivot_y.global_position = map_center
-		_intro_pivot_y.rotation_degrees = Vector3(0.0, start_yaw, 0.0)
-		_intro_camera.size = wide_size
-		_intro_camera.current = true
+		_create_intro_camera_rig(_pullout_start_pivot_pos, _orbit_start_yaw, _pullout_start_size)
+
+	_intro_pivot_y.global_position = _pullout_start_pivot_pos
+	_intro_pivot_y.rotation_degrees = Vector3(0.0, _orbit_start_yaw, 0.0)
+	_intro_pivot_x.rotation_degrees = Vector3(_pullout_start_pitch, 0.0, 0.0)
+	_intro_camera.position = Vector3(0.0, 0.0, _pullout_start_dist)
+	_intro_camera.rotation = Vector3.ZERO
+	_intro_camera.size = _pullout_start_size
+	_intro_camera.current = true
 
 	_phase = IntroPhase.ORBIT
 	intro_started.emit()
@@ -121,14 +143,30 @@ func _begin_intro_sequence() -> void:
 	if _active_tween != null and _active_tween.is_valid():
 		_active_tween.kill()
 
+	var total_dur: float = maxf(0.1, intro_orbit_duration)
 	_active_tween = create_tween()
-	_active_tween.tween_property(
-		_intro_pivot_y,
-		"rotation_degrees:y",
-		start_yaw + 360.0,
-		maxf(0.1, intro_orbit_duration)
-	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_active_tween.tween_method(_apply_spiral_orbit_progress, 0.0, 1.0, total_dur)
 	_active_tween.tween_callback(_start_transition_to_player.bind(false))
+
+
+func _apply_spiral_orbit_progress(t: float) -> void:
+	if not is_instance_valid(_intro_pivot_y) or not is_instance_valid(_intro_pivot_x) or not is_instance_valid(_intro_camera):
+		return
+
+	# 1. Kesintisiz 360 derece dönüş (SINE EASE_IN_OUT eğrisi)
+	var yaw_weight: float = 0.5 - 0.5 * cos(t * PI)
+	_intro_pivot_y.rotation_degrees = Vector3(0.0, _orbit_start_yaw + 360.0 * yaw_weight, 0.0)
+
+	# 2. Dönerken aynı anda yavaşça karakterden geniş harita açısına geri çekilme (duraksamasız)
+	var total_dur: float = maxf(0.1, intro_orbit_duration)
+	var pull_dur: float = clampf(intro_pullout_duration, 0.1, total_dur)
+	var pull_raw: float = clampf((t * total_dur) / pull_dur, 0.0, 1.0)
+	var pull_w: float = pull_raw * pull_raw * (3.0 - 2.0 * pull_raw)
+
+	_intro_pivot_y.global_position = _pullout_start_pivot_pos.lerp(_orbit_map_center, pull_w)
+	_intro_pivot_x.rotation_degrees = Vector3(lerpf(_pullout_start_pitch, intro_pitch_degrees, pull_w), 0.0, 0.0)
+	_intro_camera.position = Vector3(0.0, 0.0, lerpf(_pullout_start_dist, intro_camera_distance, pull_w))
+	_intro_camera.size = lerpf(_pullout_start_size, _orbit_wide_size, pull_w)
 
 
 func _start_transition_to_player(was_skipped: bool) -> void:

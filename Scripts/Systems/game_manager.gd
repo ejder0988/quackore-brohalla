@@ -3,7 +3,6 @@ extends Node
 ## Merkezi Oyun ve Biyom Yöneticisi (Autoload).
 ## - Her biyom sahnesi açıldığında oyuncuyu (player.tscn) PlayerSpawn konumunda dinamik olarak üretir.
 ## - Biyomlar arası (Yeşil Çayır -> Yağmur Ormanı -> Çöl -> Karlı Zirveler) yumuşak geçişleri yönetir.
-## - Her biyom sahnesinde PortalManager düğümünün hazır olmasını garanti eder.
 
 enum BiomeType {
 	GRASSLAND,
@@ -16,7 +15,6 @@ signal biome_changed(new_biome: BiomeType, display_name: String)
 signal player_spawned(player: Player, biome: BiomeType)
 
 const PLAYER_SCENE: PackedScene = preload("res://Scenes/player.tscn")
-const PORTAL_MANAGER_SCRIPT: Script = preload("res://Scripts/Systems/portal_manager.gd")
 
 const BIOME_DEFS: Array[Dictionary] = [
 	{
@@ -167,7 +165,6 @@ func _initialize_biome_scene(scene_root: Node) -> void:
 	current_biome = _detect_biome_from_path(scene_root.scene_file_path)
 
 	ensure_player_spawned(scene_root)
-	_ensure_portal_manager(scene_root)
 
 	var biome_name: String = get_biome_display_name(current_biome)
 	biome_changed.emit(current_biome, biome_name)
@@ -220,17 +217,6 @@ func ensure_player_spawned(scene_root: Node) -> Player:
 	current_player = spawned
 	player_spawned.emit(spawned, current_biome)
 	return spawned
-
-
-func _ensure_portal_manager(scene_root: Node) -> void:
-	for child: Node in scene_root.get_children():
-		if child is PortalManager:
-			return
-	var pm: Node3D = PortalManager.new() if PORTAL_MANAGER_SCRIPT != null else null
-	if pm == null:
-		return
-	pm.name = "PortalManager"
-	scene_root.add_child(pm)
 
 
 func _register_player_exclusion(player_node: Node3D) -> void:

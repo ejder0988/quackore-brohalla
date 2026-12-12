@@ -8,12 +8,12 @@ enum BotState {
 	ROAM
 }
 
-@export var decision_interval: float = 0.35
-@export var bot_awareness_range: float = 16.0
-@export var neutral_search_range: float = 18.0
-@export var evade_power_ratio: float = 1.35
-@export var engage_power_ratio: float = 0.85
-@export var early_farm_duration: float = 7.0
+@export var decision_interval: float = 0.22
+@export var bot_awareness_range: float = 24.0
+@export var neutral_search_range: float = 28.0
+@export var evade_power_ratio: float = 1.85
+@export var engage_power_ratio: float = 0.55
+@export var early_farm_duration: float = 8.0
 @export var wall_probe_distance: float = 2.4
 
 @export_group("Rakip Lider Avantajları")
@@ -25,11 +25,6 @@ enum BotState {
 @export var isolated_prey_check_radius: float = 4.8
 @export var local_threat_radius: float = 6.5
 @export var squad_rally_radius: float = 5.5
-
-@export_group("Taktik Portal Kullanımı")
-@export var use_tactical_portals: bool = true
-@export var portal_evade_seek_radius: float = 9.0
-@export var portal_ambush_shortcut_min_gain: float = 4.5
 
 var current_bot_state: BotState = BotState.ROAM
 var active_target: Node3D = null
@@ -46,7 +41,6 @@ var _wall_probe_timer: float = 0.0
 var _cached_wall_ahead: bool = false
 var _has_evade_centroid: bool = false
 var _evade_centroid: Vector3 = Vector3.ZERO
-var _portal_manager: PortalManager = null
 
 
 func setup(owner_unit: Unit, health_component: HealthComponent) -> void:
@@ -124,7 +118,7 @@ func _evaluate_tactics() -> void:
 	var my_size: int = SquadManager.get_faction_size(my_faction)
 	var follower_count: int = SquadManager.get_faction_follower_count(my_faction)
 	var my_hp_ratio: float = _health.get_health_ratio()
-	var is_skinny: bool = _owner_unit.get_class_type() == UnitClassProfile.UnitClassType.SKINNY
+	var is_skinny: bool = _owner_unit.get_class_type() == UnitClassProfile.UnitClassType.SMALL
 	var flee_threshold: float = _owner_unit.get_flee_hp_ratio()
 	var is_early_match: bool = SquadManager.match_elapsed_time < early_farm_duration
 
@@ -165,10 +159,10 @@ func _evaluate_tactics() -> void:
 		var rival_size: int = SquadManager.get_faction_size(rival_fid)
 		var rival_hp_ratio: float = _get_target_hp_ratio(rival_leader)
 
-		# Kaçış tehdidi değerlendirmesi
+		# Kaçış tehdidi değerlendirmesi (daha agresif: yalnızca bariz ezici güçte kaç)
 		var overpowered: bool = rival_power > my_power * evade_power_ratio
-		var skinny_low_hp: bool = is_skinny and my_hp_ratio <= flee_threshold and dist_sq < 100.0
-		var solo_outnumbered: bool = follower_count == 0 and rival_size >= 2 and dist_sq < 110.0
+		var skinny_low_hp: bool = is_skinny and my_hp_ratio <= flee_threshold and dist_sq < 64.0
+		var solo_outnumbered: bool = follower_count == 0 and rival_size >= 3 and rival_power > my_power * 1.65 and dist_sq < 81.0
 		if overpowered or skinny_low_hp or solo_outnumbered:
 			if dist_sq < strongest_threat_dist_sq:
 				strongest_threat_dist_sq = dist_sq
@@ -178,18 +172,22 @@ func _evaluate_tactics() -> void:
 		# Avlanılabilir rakip değerlendirmesi
 		var can_engage: bool = (
 			my_power >= rival_power * engage_power_ratio
+			or rival_fid != SquadManager.PLAYER_FACTION_ID
 			or (rival_size <= 1 and follower_count >= 1)
-			or rival_hp_ratio <= 0.42
+			or rival_hp_ratio <= 0.55
 		)
 		if not can_engage:
 			continue
 
 		var dist: float = sqrt(dist_sq)
-		var score: float = 25.0 - dist
+		var score: float = 28.0 - dist
 		if my_power > rival_power:
-			score += 6.0
-		if rival_hp_ratio <= 0.45:
 			score += 7.0
+		if rival_hp_ratio <= 0.50:
+			score += 8.0
+		# Rakip botlar birbirleriyle daha agresif kapışıp büyük ordular kursun.
+		if rival_fid != SquadManager.PLAYER_FACTION_ID:
+			score += 9.0
 		# İlk birkaç saniyede botlar oyuncuya yüklenmek yerine kendi aralarında kapışsın.
 		if is_early_match and rival_fid == SquadManager.PLAYER_FACTION_ID:
 			score -= 14.0
@@ -217,9 +215,9 @@ func _evaluate_tactics() -> void:
 	var prefer_farming: bool = (
 		best_neutral != null
 		and (
-			(follower_count == 0 and neutral_dist <= 14.0)
-			or (my_size < 4 and neutral_dist <= 11.0)
-			or (is_early_match and neutral_dist <= 13.0)
+			(follower_count < 2 and neutral_dist <= 18.0)
+			or (my_size < 6 and neutral_dist <= 14.0)
+			or (is_early_match and neutral_dist <= 16.0)
 			or best_rival == null
 		)
 	)
@@ -249,14 +247,6 @@ func _compute_evade_velocity(move_speed: float) -> Vector3:
 	var my_pos: Vector3 = _owner_unit.global_position
 	var threat_pos: Vector3 = _evade_centroid if _has_evade_centroid else evade_threat.global_position
 
-	# Kaçış sırasında yakında güvenli çıkışlı taktik portal varsa ona yönel
-	if use_tactical_portals:
-		var escape_portal: Portal3D = _find_escape_portal(my_pos, threat_pos)
-		if escape_portal != null:
-			var to_portal: Vector3 = _horizontal_delta(my_pos, escape_portal.global_position)
-			if to_portal.length_squared() > 0.04:
-				return to_portal.normalized() * move_speed
-
 	var away: Vector3 = _horizontal_delta(threat_pos, my_pos)
 	if away.length_squared() < 0.0001:
 		away = Vector3.RIGHT
@@ -284,7 +274,7 @@ func _compute_evade_velocity(move_speed: float) -> Vector3:
 			chosen_tan = -chosen_tan
 
 		steer_dir = (away * 0.35 + to_center * 0.95 + chosen_tan * 0.75).normalized()
-	elif _owner_unit.get_class_type() == UnitClassProfile.UnitClassType.SKINNY:
+	elif _owner_unit.get_class_type() == UnitClassProfile.UnitClassType.SMALL:
 		var kite_tan: Vector3 = away.cross(Vector3.UP).normalized() * _strafe_sign
 		steer_dir = (away * 0.82 + kite_tan * 0.35).normalized()
 
@@ -305,14 +295,6 @@ func _compute_engage_velocity(target: Node3D, move_speed: float, attack_range: f
 		if regroup_vel != Vector3.ZERO:
 			SquadManager.release_attack_slot(_owner_unit)
 			return regroup_vel
-
-	# Pusu / hızlı kuşatma: Hedef uzaktaysa ve taktik portal yolu belirgin şekilde kısaltıyorsa portaldan geç
-	if current_bot_state == BotState.HUNT_RIVAL and use_tactical_portals and dist > 9.0:
-		var ambush_portal: Portal3D = _find_ambush_portal(my_pos, target.global_position, dist)
-		if ambush_portal != null:
-			var to_portal: Vector3 = _horizontal_delta(my_pos, ambush_portal.global_position)
-			if to_portal.length_squared() > 0.04:
-				return to_portal.normalized() * move_speed
 
 	# Tüm liderler (Oyuncu + Rakip Bot liderleri) için evrensel anti-dogpile slot kuralı.
 	if SquadManager.is_faction_leader_node(target):
@@ -556,10 +538,11 @@ func _is_wall_in_direction(origin: Vector3, dir_xz: Vector3, distance: float) ->
 	return not result.is_empty()
 
 
-func _is_target_valid_hostile(node: Node3D) -> bool:
+func _is_target_valid_hostile(node: Variant) -> bool:
 	if not _is_target_alive(node):
 		return false
-	var health_node: HealthComponent = SquadManager.get_unit_health(node)
+	var target_node: Node3D = node as Node3D
+	var health_node: HealthComponent = SquadManager.get_unit_health(target_node)
 	if health_node != null:
 		var target_fid: int = health_node.faction_id
 		if not SquadManager.is_hostile(_owner_unit.get_faction_id(), target_fid):
@@ -569,10 +552,13 @@ func _is_target_valid_hostile(node: Node3D) -> bool:
 	return true
 
 
-func _is_target_alive(node: Node3D) -> bool:
-	if not is_instance_valid(node) or node.is_queued_for_deletion():
+func _is_target_alive(node: Variant) -> bool:
+	if not is_instance_valid(node) or not (node is Node3D):
 		return false
-	var health_node: HealthComponent = SquadManager.get_unit_health(node)
+	var target_node: Node3D = node as Node3D
+	if target_node.is_queued_for_deletion():
+		return false
+	var health_node: HealthComponent = SquadManager.get_unit_health(target_node)
 	if health_node != null:
 		return not health_node.is_dead
 	return true
@@ -589,66 +575,3 @@ func _horizontal_delta(from_pos: Vector3, to_pos: Vector3) -> Vector3:
 	var diff: Vector3 = to_pos - from_pos
 	diff.y = 0.0
 	return diff
-
-
-func _resolve_portal_manager() -> PortalManager:
-	if is_instance_valid(_portal_manager):
-		return _portal_manager
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return null
-	var node: Node = tree.get_first_node_in_group("portal_manager")
-	if node is PortalManager:
-		_portal_manager = node as PortalManager
-	return _portal_manager
-
-
-func _find_escape_portal(my_pos: Vector3, threat_pos: Vector3) -> Portal3D:
-	var pm: PortalManager = _resolve_portal_manager()
-	if pm == null or pm.is_actor_on_cooldown(_owner_unit):
-		return null
-	var current_threat_dist: float = _horizontal_delta(my_pos, threat_pos).length()
-	var best: Portal3D = null
-	var best_score: float = -INF
-
-	for portal: Portal3D in pm.get_tactical_portals():
-		if not is_instance_valid(portal.linked_portal):
-			continue
-		var dist_to_portal: float = _horizontal_delta(my_pos, portal.global_position).length()
-		if dist_to_portal > portal_evade_seek_radius:
-			continue
-		var exit_threat_dist: float = _horizontal_delta(portal.linked_portal.global_position, threat_pos).length()
-		if exit_threat_dist < current_threat_dist + 3.5:
-			continue
-		# Portal tehdidin tam üstünde olmasın
-		var portal_threat_dist: float = _horizontal_delta(portal.global_position, threat_pos).length()
-		if portal_threat_dist < dist_to_portal * 0.75:
-			continue
-		var score: float = (exit_threat_dist - current_threat_dist) - dist_to_portal * 1.15
-		if score > best_score:
-			best_score = score
-			best = portal
-
-	return best
-
-
-func _find_ambush_portal(my_pos: Vector3, target_pos: Vector3, direct_dist: float) -> Portal3D:
-	var pm: PortalManager = _resolve_portal_manager()
-	if pm == null or pm.is_actor_on_cooldown(_owner_unit):
-		return null
-	var best: Portal3D = null
-	var best_total_dist: float = direct_dist - portal_ambush_shortcut_min_gain
-
-	for portal: Portal3D in pm.get_tactical_portals():
-		if not is_instance_valid(portal.linked_portal):
-			continue
-		var dist_to_portal: float = _horizontal_delta(my_pos, portal.global_position).length()
-		if dist_to_portal > 9.5:
-			continue
-		var exit_to_target: float = _horizontal_delta(portal.linked_portal.global_position, target_pos).length()
-		var via_portal_dist: float = dist_to_portal + exit_to_target
-		if via_portal_dist < best_total_dist:
-			best_total_dist = via_portal_dist
-			best = portal
-
-	return best

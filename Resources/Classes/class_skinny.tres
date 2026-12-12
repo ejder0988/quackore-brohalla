@@ -2,22 +2,249 @@
 
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
 [ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
+[ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="3_level_data"]
+[ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="4_anim_clip"]
+[ext_resource type="Texture2D" uid="uid://4hpek1ka2qtb" path="res://Sprites/Character/Smalls.png" id="5_smalls"]
+
+[sub_resource type="Resource" id="Clip_lv1_atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(160, 160)
+
+[sub_resource type="Resource" id="Clip_lv1_atk2"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(304, 160)
+
+[sub_resource type="Resource" id="Clip_lv1_dodge"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+use_region = true
+region_origin = Vector2i(448, 160)
+
+[sub_resource type="Resource" id="Clip_lv1_idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(64, 160)
+
+[sub_resource type="Resource" id="Level_1"]
+script = ExtResource("3_level_data")
+idle_animation = SubResource("Clip_lv1_idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Clip_lv1_atk1"), SubResource("Clip_lv1_atk2")])
+dodge_animation = SubResource("Clip_lv1_dodge")
+damage = 0.45
+attack_cooldown = 0.42
+move_speed = 5.2
+dodge_chance = 0.15
+
+[sub_resource type="Resource" id="Clip_lv2_atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(160, 208)
+
+[sub_resource type="Resource" id="Clip_lv2_atk2"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(304, 208)
+
+[sub_resource type="Resource" id="Clip_lv2_dodge"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+use_region = true
+region_origin = Vector2i(448, 208)
+
+[sub_resource type="Resource" id="Clip_lv2_idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(64, 208)
+
+[sub_resource type="Resource" id="Level_2"]
+script = ExtResource("3_level_data")
+level = 2
+idle_animation = SubResource("Clip_lv2_idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Clip_lv2_atk1"), SubResource("Clip_lv2_atk2")])
+dodge_animation = SubResource("Clip_lv2_dodge")
+max_hp = 2.5
+damage = 0.5
+attack_cooldown = 0.37
+move_speed = 5.45
+dodge_chance = 0.28
+
+[sub_resource type="Resource" id="Clip_lv3_atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(160, 256)
+
+[sub_resource type="Resource" id="Clip_lv3_atk2"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(304, 256)
+
+[sub_resource type="Resource" id="Clip_lv3_dodge"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+use_region = true
+region_origin = Vector2i(448, 256)
+
+[sub_resource type="Resource" id="Clip_lv3_idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(64, 256)
+
+[sub_resource type="Resource" id="Level_3"]
+script = ExtResource("3_level_data")
+level = 3
+idle_animation = SubResource("Clip_lv3_idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Clip_lv3_atk1"), SubResource("Clip_lv3_atk2")])
+dodge_animation = SubResource("Clip_lv3_dodge")
+max_hp = 2.0
+damage = 0.55
+attack_cooldown = 0.32
+move_speed = 5.7
+dodge_chance = 0.42
+
+[sub_resource type="Resource" id="Clip_lv4_atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(160, 304)
+
+[sub_resource type="Resource" id="Clip_lv4_atk2"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(304, 304)
+
+[sub_resource type="Resource" id="Clip_lv4_dodge"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+use_region = true
+region_origin = Vector2i(448, 304)
+
+[sub_resource type="Resource" id="Clip_lv4_idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(64, 304)
+
+[sub_resource type="Resource" id="Level_4"]
+script = ExtResource("3_level_data")
+level = 4
+idle_animation = SubResource("Clip_lv4_idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Clip_lv4_atk1"), SubResource("Clip_lv4_atk2")])
+dodge_animation = SubResource("Clip_lv4_dodge")
+max_hp = 1.5
+damage = 0.62
+attack_cooldown = 0.27
+move_speed = 5.95
+dodge_chance = 0.56
+
+[sub_resource type="Resource" id="Clip_lv5_atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(160, 352)
+
+[sub_resource type="Resource" id="Clip_lv5_atk2"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 2
+fps = 14.0
+use_region = true
+region_origin = Vector2i(304, 352)
+
+[sub_resource type="Resource" id="Clip_lv5_dodge"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+use_region = true
+region_origin = Vector2i(448, 352)
+
+[sub_resource type="Resource" id="Clip_lv5_idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_smalls")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(64, 352)
+
+[sub_resource type="Resource" id="Level_5"]
+script = ExtResource("3_level_data")
+level = 5
+idle_animation = SubResource("Clip_lv5_idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Clip_lv5_atk1"), SubResource("Clip_lv5_atk2")])
+dodge_animation = SubResource("Clip_lv5_dodge")
+max_hp = 1.0
+damage = 0.7
+attack_cooldown = 0.22
+move_speed = 6.2
+dodge_chance = 0.7
 
 [resource]
 script = ExtResource("1_profile")
 class_type = 0
-display_name = "Zayıf"
+display_name = "Small"
 punch_animation = ExtResource("2_punch_clip")
-max_hp = 65.0
-move_speed = 5.0
-damage = 10.0
-attack_cooldown = 1.05
+levels = Array[ExtResource("3_level_data")]([SubResource("Level_1"), SubResource("Level_2"), SubResource("Level_3"), SubResource("Level_4"), SubResource("Level_5")])
+move_speed = 5.2
+damage = 0.45
+attack_cooldown = 0.42
 attack_range = 1.75
 detection_range = 8.0
+dodge_chance = 0.15
 knockback_resistance = 0.0
-knockback_dealt_multiplier = 0.85
-flee_hp_ratio = 0.45
-power_weight = 0.85
+knockback_dealt_multiplier = 0.75
+flee_hp_ratio = 0.4
+power_weight = 0.9
 walk_bounce_frequency = 3.2
 walk_hop_height = 0.22
 dust_amount = 4

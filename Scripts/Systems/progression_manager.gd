@@ -8,7 +8,6 @@ enum RoomModifier {
 }
 
 signal progression_changed(level: int, recruits: int, required: int)
-signal exit_portals_opened(level: int)
 signal level_up_triggered(next_level: int)
 signal class_selected(profile: UnitClassProfile)
 signal mutation_selected(mutation: Dictionary)
@@ -28,6 +27,7 @@ var current_level: int = 1
 var recruits_this_level: int = 0
 var selected_class_type: UnitClassProfile.UnitClassType = UnitClassProfile.UnitClassType.NORMAL
 var selected_class_profile: UnitClassProfile = null
+var selected_class_level: int = 1
 
 var active_room_modifier: RoomModifier = RoomModifier.NONE
 var pending_room_modifier: RoomModifier = RoomModifier.NONE
@@ -45,7 +45,6 @@ var acquired_mutations: Array[String] = []
 var _hud: ProgressionHUD = null
 var _class_ui: ClassSelectionUI = null
 var _mutation_ui: MutationSelectionUI = null
-var _exit_portals_opened: bool = false
 var _is_level_transition_pending: bool = false
 var _remaining_mutation_picks: int = 0
 var _total_mutation_picks_this_transition: int = 0
@@ -90,6 +89,27 @@ func get_active_player_class_profile() -> UnitClassProfile:
 	return selected_class_profile
 
 
+func get_active_player_class_level() -> int:
+	if selected_class_type == UnitClassProfile.UnitClassType.NORMAL:
+		return 1
+	return clampi(selected_class_level, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+
+
+## Debug veya sınıf yükseltme akışı için oyuncunun sınıfını ve seviyesini (1..5) anında uygular.
+func set_player_class_and_level(class_type: UnitClassProfile.UnitClassType, class_level: int = 1) -> void:
+	_ensure_registry()
+	var profile: UnitClassProfile = class_registry.get_profile(class_type)
+	selected_class_type = class_type
+	selected_class_profile = profile
+	selected_class_level = 1 if class_type == UnitClassProfile.UnitClassType.NORMAL else clampi(class_level, 1, profile.get_max_level())
+	if is_instance_valid(SquadManager):
+		var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+		if is_instance_valid(player_node) and player_node.has_method("apply_class_profile"):
+			player_node.call("apply_class_profile", profile, selected_class_level)
+	class_selected.emit(profile)
+	_refresh_hud()
+
+
 func get_active_room_modifier() -> RoomModifier:
 	return active_room_modifier
 
@@ -130,6 +150,7 @@ func reset_progression() -> void:
 	recruits_this_level = 0
 	selected_class_type = UnitClassProfile.UnitClassType.NORMAL
 	selected_class_profile = class_registry.get_profile(UnitClassProfile.UnitClassType.NORMAL)
+	selected_class_level = 1
 	active_room_modifier = RoomModifier.NONE
 	pending_room_modifier = RoomModifier.NONE
 	player_hp_mult = 1.0
@@ -140,7 +161,6 @@ func reset_progression() -> void:
 	army_hp_mult = 1.0
 	army_damage_mult = 1.0
 	acquired_mutations.clear()
-	_exit_portals_opened = false
 	_is_level_transition_pending = false
 	_remaining_mutation_picks = 0
 	_total_mutation_picks_this_transition = 0
@@ -165,12 +185,12 @@ func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 		_hud.set_hud_visible(new_state != SquadManager.MatchState.GAME_OVER)
 	if new_state == SquadManager.MatchState.PLAYING and active_room_modifier != RoomModifier.NONE:
 		var room_label: String = get_room_modifier_display_name(active_room_modifier)
-		if not room_label.is_empty() and is_instance_valid(_hud) and not _exit_portals_opened:
+		if not room_label.is_empty() and is_instance_valid(_hud):
 			_hud.show_banner("Aktif Oda: %s" % room_label, _get_room_accent(active_room_modifier), 2.4)
 
 
 func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int) -> void:
-	if _is_level_transition_pending or _exit_portals_opened:
+	if _is_level_transition_pending:
 		return
 	if not is_instance_valid(SquadManager) or not SquadManager.is_gameplay_active():
 		return
@@ -185,29 +205,10 @@ func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int)
 	progression_changed.emit(current_level, recruits_this_level, required)
 
 	if recruits_this_level >= required:
-		_open_exit_portals()
+		_trigger_level_up(int(RoomModifier.NONE))
 
 
-func _open_exit_portals() -> void:
-	if _exit_portals_opened or _is_level_transition_pending:
-		return
-	_exit_portals_opened = true
-
-	var portal_mgr: PortalManager = _find_portal_manager()
-	if portal_mgr != null:
-		var spawned: Array[Portal3D] = portal_mgr.spawn_exit_portals()
-		if not spawned.is_empty():
-			exit_portals_opened.emit(current_level)
-			_refresh_hud()
-			if is_instance_valid(_hud):
-				_hud.show_banner("Çıkış Portalları Açıldı! Bir portala gir.", Color(0.35, 0.90, 1.0, 1.0), 3.6)
-			return
-
-	# Sahne içinde PortalManager yoksa eski akışa güvenli fallback
-	on_exit_portal_entered(int(RoomModifier.NONE))
-
-
-func on_exit_portal_entered(room_modifier_int: int) -> void:
+func _trigger_level_up(room_modifier_int: int = 0) -> void:
 	if _is_level_transition_pending:
 		return
 	_is_level_transition_pending = true
@@ -271,10 +272,17 @@ func _show_class_selection() -> void:
 func _on_class_chosen(profile: UnitClassProfile) -> void:
 	if profile == null:
 		_ensure_registry()
-		profile = class_registry.get_profile(UnitClassProfile.UnitClassType.MUSCULAR)
+		profile = class_registry.get_profile(UnitClassProfile.UnitClassType.MEDIUM)
 
+	var was_same_class: bool = (selected_class_type == profile.class_type and profile.class_type != UnitClassProfile.UnitClassType.NORMAL)
 	selected_class_profile = profile
 	selected_class_type = profile.class_type
+	if profile.class_type == UnitClassProfile.UnitClassType.NORMAL:
+		selected_class_level = 1
+	elif was_same_class:
+		selected_class_level = mini(profile.get_max_level(), selected_class_level + 1)
+	else:
+		selected_class_level = 1
 	class_selected.emit(profile)
 	_refresh_hud()
 
@@ -311,9 +319,12 @@ func _on_mutation_chosen(mutation: Dictionary) -> void:
 func _finalize_level_advance() -> void:
 	current_level += 1
 	recruits_this_level = 0
+	if selected_class_type != UnitClassProfile.UnitClassType.NORMAL and not allow_class_reselection_every_level:
+		# İlk kez sınıf seçildikten sonraki seviye atlamalarında sınıf seviyesi 5'e kadar yükselir.
+		if current_level > 2:
+			selected_class_level = mini(UnitClassProfile.MAX_CLASS_LEVEL, selected_class_level + 1)
 	active_room_modifier = pending_room_modifier
 	pending_room_modifier = RoomModifier.NONE
-	_exit_portals_opened = false
 
 	_refresh_hud()
 	progression_changed.emit(current_level, recruits_this_level, get_recruits_required_for_level(current_level))
@@ -353,7 +364,6 @@ func _transition_to_next_map() -> void:
 
 
 func on_biome_scene_entered(biome_name: String, accent: Color) -> void:
-	_exit_portals_opened = false
 	_is_level_transition_pending = false
 	_refresh_hud()
 	if is_instance_valid(_hud) and not biome_name.is_empty():
@@ -444,24 +454,13 @@ func _get_mutation_pool() -> Array[Dictionary]:
 func _get_room_accent(mod: RoomModifier) -> Color:
 	match mod:
 		RoomModifier.SWARM:
-			return PortalManager.COLOR_SWARM
+			return Color(0.22, 0.62, 1.0, 1.0)
 		RoomModifier.ELITE:
-			return PortalManager.COLOR_ELITE
+			return Color(1.0, 0.24, 0.22, 1.0)
 		RoomModifier.MUTATION:
-			return PortalManager.COLOR_MUTATION
+			return Color(1.0, 0.84, 0.18, 1.0)
 		_:
 			return Color(0.32, 0.88, 1.0, 1.0)
-
-
-func _find_portal_manager() -> PortalManager:
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return null
-	var nodes: Array[Node] = tree.get_nodes_in_group("portal_manager")
-	for n: Node in nodes:
-		if n is PortalManager and is_instance_valid(n):
-			return n as PortalManager
-	return null
 
 
 func _ensure_registry() -> void:
@@ -496,6 +495,8 @@ func _refresh_hud() -> void:
 	var required: int = get_recruits_required_for_level(current_level)
 	var profile: UnitClassProfile = get_active_player_class_profile()
 	var label_name: String = profile.display_name if profile != null else "Normal"
+	if profile != null and profile.class_type != UnitClassProfile.UnitClassType.NORMAL:
+		label_name = "%s Lv.%d" % [label_name, get_active_player_class_level()]
 	var room_name: String = get_room_modifier_display_name(active_room_modifier)
 	var biome_name: String = GameManager.get_biome_display_name() if is_instance_valid(GameManager) else ""
 	_hud.update_display(
@@ -505,6 +506,5 @@ func _refresh_hud() -> void:
 		label_name,
 		room_name,
 		acquired_mutations.size(),
-		_exit_portals_opened,
 		biome_name
 	)

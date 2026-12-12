@@ -1,20 +1,65 @@
 [gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://c4q8nbimn1cb8"]
 
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
+[ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="2_704aa"]
 [ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
+[ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="3_level_data"]
+
+[sub_resource type="Resource" id="Large_Level_1"]
+script = ExtResource("3_level_data")
+damage = 0.9
+attack_cooldown = 1.35
+move_speed = 3.2
+auto_block_chance = 0.3
+
+[sub_resource type="Resource" id="Large_Level_2"]
+script = ExtResource("3_level_data")
+level = 2
+max_hp = 4.2
+damage = 1.05
+attack_cooldown = 1.35
+move_speed = 3.15
+auto_block_chance = 0.38
+
+[sub_resource type="Resource" id="Large_Level_3"]
+script = ExtResource("3_level_data")
+level = 3
+max_hp = 5.5
+damage = 1.2
+attack_cooldown = 1.35
+move_speed = 3.1
+auto_block_chance = 0.46
+
+[sub_resource type="Resource" id="Large_Level_4"]
+script = ExtResource("3_level_data")
+level = 4
+max_hp = 7.0
+damage = 1.35
+attack_cooldown = 1.35
+move_speed = 3.05
+auto_block_chance = 0.54
+
+[sub_resource type="Resource" id="Large_Level_5"]
+script = ExtResource("3_level_data")
+level = 5
+max_hp = 8.5
+damage = 1.55
+attack_cooldown = 1.35
+move_speed = 3.0
+auto_block_chance = 0.62
 
 [resource]
 script = ExtResource("1_profile")
 class_type = 2
-display_name = "Şişman"
+display_name = "Large"
 punch_animation = ExtResource("2_punch_clip")
-max_hp = 175.0
-move_speed = 2.9
-damage = 13.0
-attack_cooldown = 1.45
+levels = Array[ExtResource("3_level_data")]([SubResource("Large_Level_1"), SubResource("Large_Level_2"), SubResource("Large_Level_3"), SubResource("Large_Level_4"), SubResource("Large_Level_5")])
+move_speed = 3.2
+damage = 0.9
+attack_cooldown = 1.35
 attack_range = 1.95
 detection_range = 7.0
-auto_block_chance = 0.4
+auto_block_chance = 0.3
 knockback_resistance = 0.65
 knockback_dealt_multiplier = 1.1
 flee_hp_ratio = 0.0

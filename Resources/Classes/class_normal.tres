@@ -1,5 +1,6 @@
 [gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://cu6bprofw8jg1"]
 
+[ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="1_gkxxr"]
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
 [ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 
@@ -8,10 +9,8 @@ script = ExtResource("1_profile")
 class_type = 3
 display_name = "Normal"
 punch_animation = ExtResource("2_punch_clip")
-max_hp = 120.0
 move_speed = 4.6
-damage = 16.0
+damage = 1.0
 attack_cooldown = 0.85
 attack_range = 1.95
 knockback_resistance = 0.15
-power_weight = 1.1

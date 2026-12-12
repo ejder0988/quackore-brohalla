@@ -1,33 +1,44 @@
 class_name UnitClassProfile
 extends Resource
 
+const MAX_CLASS_LEVEL: int = 5
+const SMALLS_SHEET_PATH: String = "res://Sprites/Character/Smalls.png"
+const NORMAL_HIT_CLIP_PATH: String = "res://Resources/Animations/normal_man_hit_clip.tres"
+
 enum UnitClassType {
-	SKINNY,
-	MUSCULAR,
-	FAT,
+	SMALL,
+	MEDIUM,
+	LARGE,
 	NORMAL
 }
 
-@export var class_type: UnitClassType = UnitClassType.MUSCULAR
-@export var display_name: String = "Kaslı"
+@export var class_type: UnitClassType = UnitClassType.MEDIUM
+@export var display_name: String = "Medium"
 
 @export_group("Vücut Kare İndeksleri (Sırasız)")
 @export var frame_indices: Array[int] = []
 
-@export_group("Poz Animasyonları (Opsiyonel)")
+@export_group("Poz Animasyonları (Varsayılan / Normal)")
 ## Atanan pozlar tek kare yerine kare kare animasyon olarak oynatılır.
+## Normal sınıfı bu alanları kullanır; Small/Medium/Large için seviye verileri önceliklidir.
 @export var idle_animation: SpriteAnimationClip = null
 @export var punch_animation: SpriteAnimationClip = null
 @export var block_animation: SpriteAnimationClip = null
+@export var dodge_animation: SpriteAnimationClip = null
 
-@export_group("Savaş ve Hareket İstatistikleri")
-@export var max_hp: float = 105.0
-@export var move_speed: float = 3.9
-@export var damage: float = 18.0
-@export var attack_cooldown: float = 1.25
+@export_group("Seviye Verileri (Max 5 Seviye)")
+## Small, Medium ve Large için 1..5 arası seviye animasyonları ve istatistikleri.
+@export var levels: Array[ClassLevelData] = []
+
+@export_group("Taban Savaş ve Hareket İstatistikleri")
+@export var max_hp: float = 3.0
+@export var move_speed: float = 4.1
+@export var damage: float = 1.25
+@export var attack_cooldown: float = 1.15
 @export var attack_range: float = 1.9
 @export var detection_range: float = 7.5
-## Yalnızca ŞİŞMAN (FAT) sınıfı blok yapabilir; diğer sınıflarda bu değer yok sayılır.
+@export_range(0.0, 0.95, 0.01) var dodge_chance: float = 0.0
+## Yalnızca LARGE sınıfı blok yapabilir; diğer sınıflarda bu değer yok sayılır.
 @export_range(0.0, 1.0) var auto_block_chance: float = 0.0
 @export_range(0.0, 1.0) var knockback_resistance: float = 0.20
 @export var knockback_dealt_multiplier: float = 1.0
@@ -46,12 +57,84 @@ enum UnitClassType {
 
 
 func can_block() -> bool:
-	return class_type == UnitClassType.FAT
+	return class_type == UnitClassType.LARGE
 
 
-## Sınıf kuralı uygulanmış (şişman değilse 0) otomatik blok şansı.
-func get_effective_auto_block_chance() -> float:
-	return auto_block_chance if can_block() else 0.0
+func get_max_level() -> int:
+	if class_type == UnitClassType.NORMAL:
+		return 1
+	return MAX_CLASS_LEVEL
+
+
+func get_level_data(class_level: int) -> ClassLevelData:
+	if class_type == UnitClassType.NORMAL or levels.is_empty():
+		return null
+	var clamped: int = clampi(class_level, 1, MAX_CLASS_LEVEL)
+	for entry: ClassLevelData in levels:
+		if entry != null and entry.level == clamped:
+			return entry
+	var idx: int = clampi(clamped - 1, 0, levels.size() - 1)
+	return levels[idx]
+
+
+## Sınıf kuralı uygulanmış (Large değilse 0) otomatik blok şansı.
+func get_effective_auto_block_chance(class_level: int = 1) -> float:
+	if not can_block():
+		return 0.0
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null:
+		return clampf(lvl.auto_block_chance, 0.0, 1.0)
+	return clampf(auto_block_chance, 0.0, 1.0)
+
+
+func get_effective_dodge_chance(class_level: int = 1) -> float:
+	if class_type == UnitClassType.NORMAL:
+		return 0.0
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null:
+		return clampf(lvl.dodge_chance, 0.0, 0.95)
+	return clampf(dodge_chance, 0.0, 0.95)
+
+
+func get_idle_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null and lvl.idle_animation != null and lvl.idle_animation.is_valid_clip():
+		return lvl.idle_animation
+	if idle_animation != null and idle_animation.is_valid_clip():
+		return idle_animation
+	return null
+
+
+func get_attack_clips_for_level(class_level: int = 1) -> Array[SpriteAnimationClip]:
+	var result: Array[SpriteAnimationClip] = []
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null:
+		for clip: SpriteAnimationClip in lvl.attack_animations:
+			if clip != null and clip.is_valid_clip():
+				result.append(clip)
+	if not result.is_empty():
+		return result
+	if punch_animation != null and punch_animation.is_valid_clip():
+		result.append(punch_animation)
+	return result
+
+
+func get_dodge_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null and lvl.dodge_animation != null and lvl.dodge_animation.is_valid_clip():
+		return lvl.dodge_animation
+	if dodge_animation != null and dodge_animation.is_valid_clip():
+		return dodge_animation
+	return null
+
+
+func get_block_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null and lvl.block_animation != null and lvl.block_animation.is_valid_clip():
+		return lvl.block_animation
+	if block_animation != null and block_animation.is_valid_clip():
+		return block_animation
+	return null
 
 
 func pick_random_body_index(body_count: int) -> int:
@@ -69,38 +152,124 @@ func pick_random_body_index(body_count: int) -> int:
 	return randi_range(0, max_idx)
 
 
-func create_unit_stats() -> UnitStats:
+func create_unit_stats(class_level: int = 1) -> UnitStats:
 	var runtime_stats := UnitStats.new()
-	runtime_stats.max_hp = max_hp
-	runtime_stats.damage = damage
-	runtime_stats.attack_cooldown = attack_cooldown
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null:
+		runtime_stats.max_hp = lvl.max_hp
+		runtime_stats.damage = lvl.damage
+		runtime_stats.attack_cooldown = lvl.attack_cooldown
+		runtime_stats.move_speed = lvl.move_speed
+	else:
+		runtime_stats.max_hp = max_hp
+		runtime_stats.damage = damage
+		runtime_stats.attack_cooldown = attack_cooldown
+		runtime_stats.move_speed = move_speed
 	runtime_stats.attack_range = attack_range
 	runtime_stats.detection_range = detection_range
-	runtime_stats.move_speed = move_speed
 	return runtime_stats
+
+
+static func build_default_small_levels() -> Array[ClassLevelData]:
+	var result: Array[ClassLevelData] = []
+	var smalls_sheet: Texture2D = load(SMALLS_SHEET_PATH) as Texture2D
+	# Small: 3 canla başlar; her seviyede canı azalır, kaçınma (dodge) şansı artar,
+	# çok seri ama düşük hasarlı 2 ayrı vuruş animasyonu oynatır.
+	var hp_curve: Array[float] = [3.0, 2.5, 2.0, 1.5, 1.0]
+	var dmg_curve: Array[float] = [0.45, 0.50, 0.55, 0.62, 0.70]
+	var cd_curve: Array[float] = [0.42, 0.37, 0.32, 0.27, 0.22]
+	var spd_curve: Array[float] = [5.2, 5.45, 5.7, 5.95, 6.2]
+	var dodge_curve: Array[float] = [0.15, 0.28, 0.42, 0.56, 0.70]
+	var row_y: Array[int] = [160, 208, 256, 304, 352]
+	var cell := Vector2i(48, 48)
+
+	for i: int in range(MAX_CLASS_LEVEL):
+		var data := ClassLevelData.new()
+		data.level = i + 1
+		data.max_hp = hp_curve[i]
+		data.damage = dmg_curve[i]
+		data.attack_cooldown = cd_curve[i]
+		data.move_speed = spd_curve[i]
+		data.dodge_chance = dodge_curve[i]
+		data.auto_block_chance = 0.0
+		if smalls_sheet != null:
+			var y: int = row_y[i]
+			data.idle_animation = SpriteAnimationClip.create_region_clip(smalls_sheet, Vector2i(64, y), cell, 1, 12.0, true, true)
+			var atk1: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(smalls_sheet, Vector2i(160, y), cell, 2, 14.0, false, true)
+			var atk2: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(smalls_sheet, Vector2i(304, y), cell, 2, 14.0, false, true)
+			data.attack_animations = [atk1, atk2]
+			data.dodge_animation = SpriteAnimationClip.create_region_clip(smalls_sheet, Vector2i(448, y), cell, 1, 12.0, false, true)
+		result.append(data)
+	return result
+
+
+static func build_default_medium_levels() -> Array[ClassLevelData]:
+	var result: Array[ClassLevelData] = []
+	# Medium (Kaslı): Small'a göre daha yavaş ama çok daha sert vurur; canı seviyeyle artar.
+	# Animasyonlar hazır olduğunda her seviyenin idle_animation / attack_animations alanlarına eklenecek.
+	var hp_curve: Array[float] = [3.0, 3.5, 4.0, 4.5, 5.0]
+	var dmg_curve: Array[float] = [1.25, 1.55, 1.90, 2.30, 2.75]
+	var cd_curve: Array[float] = [1.15, 1.12, 1.10, 1.08, 1.05]
+	var spd_curve: Array[float] = [4.1, 4.15, 4.2, 4.25, 4.3]
+
+	for i: int in range(MAX_CLASS_LEVEL):
+		var data := ClassLevelData.new()
+		data.level = i + 1
+		data.max_hp = hp_curve[i]
+		data.damage = dmg_curve[i]
+		data.attack_cooldown = cd_curve[i]
+		data.move_speed = spd_curve[i]
+		data.dodge_chance = 0.0
+		data.auto_block_chance = 0.0
+		result.append(data)
+	return result
+
+
+static func build_default_large_levels() -> Array[ClassLevelData]:
+	var result: Array[ClassLevelData] = []
+	# Large (Şişman/Tank): Yüksek can, blok yapabilen tek sınıf, yavaş ve ağır.
+	# Animasyonlar hazır olduğunda her seviyenin idle_animation / attack_animations / block_animation alanlarına eklenecek.
+	var hp_curve: Array[float] = [3.0, 4.2, 5.5, 7.0, 8.5]
+	var dmg_curve: Array[float] = [0.90, 1.05, 1.20, 1.35, 1.55]
+	var cd_curve: Array[float] = [1.35, 1.35, 1.35, 1.35, 1.35]
+	var spd_curve: Array[float] = [3.2, 3.15, 3.1, 3.05, 3.0]
+	var block_curve: Array[float] = [0.30, 0.38, 0.46, 0.54, 0.62]
+
+	for i: int in range(MAX_CLASS_LEVEL):
+		var data := ClassLevelData.new()
+		data.level = i + 1
+		data.max_hp = hp_curve[i]
+		data.damage = dmg_curve[i]
+		data.attack_cooldown = cd_curve[i]
+		data.move_speed = spd_curve[i]
+		data.dodge_chance = 0.0
+		data.auto_block_chance = block_curve[i]
+		result.append(data)
+	return result
 
 
 static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 	var profile := UnitClassProfile.new()
 	profile.class_type = p_type
-	var default_punch_clip: SpriteAnimationClip = load("res://Resources/Animations/normal_man_hit_clip.tres") as SpriteAnimationClip
+	var default_punch_clip: SpriteAnimationClip = load(NORMAL_HIT_CLIP_PATH) as SpriteAnimationClip
 	if default_punch_clip != null:
 		profile.punch_animation = default_punch_clip
 
 	match p_type:
-		UnitClassType.SKINNY:
-			profile.display_name = "Zayıf"
-			profile.max_hp = 65.0
-			profile.move_speed = 5.0
-			profile.damage = 10.0
-			profile.attack_cooldown = 1.05
+		UnitClassType.SMALL:
+			profile.display_name = "Small"
+			profile.max_hp = 3.0
+			profile.move_speed = 5.2
+			profile.damage = 0.45
+			profile.attack_cooldown = 0.42
 			profile.attack_range = 1.75
 			profile.detection_range = 8.0
+			profile.dodge_chance = 0.15
 			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.0
-			profile.knockback_dealt_multiplier = 0.85
-			profile.flee_hp_ratio = 0.45
-			profile.power_weight = 0.85
+			profile.knockback_dealt_multiplier = 0.75
+			profile.flee_hp_ratio = 0.40
+			profile.power_weight = 0.90
 			profile.walk_bounce_frequency = 3.2
 			profile.walk_hop_height = 0.22
 			profile.dust_amount = 4
@@ -109,14 +278,16 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.dust_velocity = 1.0
 			profile.dust_emission_radius = 0.18
 			profile.dust_heavy_ring = false
-		UnitClassType.MUSCULAR:
-			profile.display_name = "Kaslı"
-			profile.max_hp = 105.0
-			profile.move_speed = 3.9
-			profile.damage = 18.0
-			profile.attack_cooldown = 1.25
+			profile.levels = build_default_small_levels()
+		UnitClassType.MEDIUM:
+			profile.display_name = "Medium"
+			profile.max_hp = 3.0
+			profile.move_speed = 4.1
+			profile.damage = 1.25
+			profile.attack_cooldown = 1.15
 			profile.attack_range = 1.9
 			profile.detection_range = 7.5
+			profile.dodge_chance = 0.0
 			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.25
 			profile.knockback_dealt_multiplier = 1.35
@@ -130,15 +301,17 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.dust_velocity = 1.4
 			profile.dust_emission_radius = 0.24
 			profile.dust_heavy_ring = false
-		UnitClassType.FAT:
-			profile.display_name = "Şişman"
-			profile.max_hp = 175.0
-			profile.move_speed = 2.9
-			profile.damage = 13.0
-			profile.attack_cooldown = 1.45
+			profile.levels = build_default_medium_levels()
+		UnitClassType.LARGE:
+			profile.display_name = "Large"
+			profile.max_hp = 3.0
+			profile.move_speed = 3.2
+			profile.damage = 0.90
+			profile.attack_cooldown = 1.35
 			profile.attack_range = 1.95
 			profile.detection_range = 7.0
-			profile.auto_block_chance = 0.40
+			profile.dodge_chance = 0.0
+			profile.auto_block_chance = 0.30
 			profile.knockback_resistance = 0.65
 			profile.knockback_dealt_multiplier = 1.10
 			profile.flee_hp_ratio = 0.0
@@ -151,19 +324,21 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.dust_velocity = 1.9
 			profile.dust_emission_radius = 0.38
 			profile.dust_heavy_ring = true
+			profile.levels = build_default_large_levels()
 		UnitClassType.NORMAL:
 			profile.display_name = "Normal"
-			profile.max_hp = 120.0
+			profile.max_hp = 3.0
 			profile.move_speed = 4.6
-			profile.damage = 16.0
+			profile.damage = 1.0
 			profile.attack_cooldown = 0.85
 			profile.attack_range = 1.95
 			profile.detection_range = 7.5
+			profile.dodge_chance = 0.0
 			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.15
 			profile.knockback_dealt_multiplier = 1.0
 			profile.flee_hp_ratio = 0.15
-			profile.power_weight = 1.1
+			profile.power_weight = 1.0
 			profile.walk_bounce_frequency = 2.6
 			profile.walk_hop_height = 0.20
 			profile.dust_amount = 6

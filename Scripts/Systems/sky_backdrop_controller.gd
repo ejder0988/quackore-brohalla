@@ -16,12 +16,15 @@ enum BiomeTheme {
 
 const CLOUD_SEA_SHADER: Shader = preload("res://Shaders/cloud_sea.gdshader")
 const BACKDROP_FLOAT_SHADER: Shader = preload("res://Shaders/backdrop_float.gdshader")
-const WIND_SWAY_OPAQUE_SHADER: Shader = preload("res://Shaders/wind_sway_opaque.gdshader")
 
 @export_tool_button("Arka Planı Yenile (Rebuild)") var btn_rebuild: Callable = rebuild_all
 
 @export_group("Genel ve Referans")
-@export var grid_map_path: NodePath
+@export var grid_map_path: NodePath:
+	set(value):
+		grid_map_path = value
+		if is_node_ready():
+			rebuild_all()
 @export var biome_theme: BiomeTheme = BiomeTheme.GRASSLAND:
 	set(value):
 		biome_theme = value
@@ -202,6 +205,13 @@ const WIND_SWAY_OPAQUE_SHADER: Shader = preload("res://Shaders/wind_sway_opaque.
 		if is_node_ready():
 			_rebuild_island_underside()
 
+## İsteğe bağlı özel tema kaynağı. Boş bırakılırsa biome_theme kullanılır.
+@export var underside_custom_theme: IslandUndersideTheme:
+	set(value):
+		underside_custom_theme = value
+		if is_node_ready():
+			_rebuild_island_underside()
+
 @onready var _cloud_sea: MeshInstance3D = get_node_or_null("CloudSea")
 @onready var _cloud_clusters: MultiMeshInstance3D = get_node_or_null("CloudClusters")
 @onready var _floating_islets_root: Node3D = get_node_or_null("FloatingIslets")
@@ -209,19 +219,13 @@ const WIND_SWAY_OPAQUE_SHADER: Shader = preload("res://Shaders/wind_sway_opaque.
 @onready var _islets_boulder: MultiMeshInstance3D = get_node_or_null("FloatingIslets/IsletsBoulder")
 @onready var _islets_spire: MultiMeshInstance3D = get_node_or_null("FloatingIslets/IsletsSpire")
 @onready var _islets_shards: MultiMeshInstance3D = get_node_or_null("FloatingIslets/IsletsShards")
-@onready var _underside_root: Node3D = get_node_or_null("IslandUnderside")
-@onready var _underside_blocks: MultiMeshInstance3D = get_node_or_null("IslandUnderside/UndersideBlocks")
-@onready var _hanging_vines: MultiMeshInstance3D = get_node_or_null("IslandUnderside/HangingVines")
-@onready var _edge_crumbs: MultiMeshInstance3D = get_node_or_null("IslandUnderside/EdgeCrumbs")
+@onready var _underside: IslandUndersideController = get_node_or_null("IslandUnderside") as IslandUndersideController
 
 var _island_center: Vector3 = Vector3.ZERO
 var _island_radius: float = 16.0
 var _cloud_sea_material: ShaderMaterial = null
 var _islet_float_material: ShaderMaterial = null
-var _crumb_float_material: ShaderMaterial = null
 var _cloud_3d_material: StandardMaterial3D = null
-var _underside_material: StandardMaterial3D = null
-var _vine_material: ShaderMaterial = null
 
 var _cloud_3d_states: Array[Dictionary] = []
 var _cloud_drift_wrap_extent: float = 78.0
@@ -231,8 +235,22 @@ var _lighting_rig: LightingAtmosphere = null
 func _ready() -> void:
 	_ensure_shared_materials()
 	_connect_lighting_rig()
+	_connect_underside_signals()
 	rebuild_all()
 	_sync_colors_from_lighting()
+
+
+func _connect_underside_signals() -> void:
+	if _underside != null and not _underside.grid_footprint_changed.is_connected(_on_underside_footprint_changed):
+		_underside.grid_footprint_changed.connect(_on_underside_footprint_changed)
+
+
+func _on_underside_footprint_changed(center: Vector3, radius: float) -> void:
+	_island_center = center
+	_island_radius = radius
+	_apply_cloud_sea_transform_and_params()
+	_rebuild_clouds_3d()
+	_rebuild_floating_islets()
 
 
 func _process(delta: float) -> void:
@@ -305,8 +323,8 @@ func _sync_visibility_and_process() -> void:
 		_cloud_clusters.visible = backdrop_enabled and clouds_3d_enabled and clouds_3d_count > 0
 	if _floating_islets_root != null:
 		_floating_islets_root.visible = backdrop_enabled and floating_islets_enabled and islet_count > 0
-	if _underside_root != null:
-		_underside_root.visible = underside_enabled
+	if _underside != null:
+		_underside.underside_enabled = underside_enabled
 
 	var needs_drift: bool = (
 		backdrop_enabled
@@ -436,18 +454,7 @@ func _ensure_shared_materials() -> void:
 		_islet_float_material.set_shader_parameter(&"atmospheric_tint", Color(0.84, 0.91, 0.97, 1.0))
 		_islet_float_material.set_shader_parameter(&"atmospheric_tint_strength", 0.11)
 
-	# 3. Ada altı kopan kaya parçacıkları için daha sakin süzülme materyali
-	if _crumb_float_material == null:
-		_crumb_float_material = ShaderMaterial.new()
-		_crumb_float_material.shader = BACKDROP_FLOAT_SHADER
-		_crumb_float_material.set_shader_parameter(&"bob_speed", 0.85)
-		_crumb_float_material.set_shader_parameter(&"bob_amplitude", 0.14)
-		_crumb_float_material.set_shader_parameter(&"sway_tilt", 0.02)
-		_crumb_float_material.set_shader_parameter(&"roughness", 0.92)
-		_crumb_float_material.set_shader_parameter(&"specular", 0.10)
-		_crumb_float_material.set_shader_parameter(&"atmospheric_tint_strength", 0.03)
-
-	# 4. 3D Düşük Poligonlu Bulut materyali (mat, yumuşak wrap-diffuse)
+	# 3. 3D Düşük Poligonlu Bulut materyali (mat, yumuşak wrap-diffuse)
 	if _cloud_3d_material == null:
 		_cloud_3d_material = StandardMaterial3D.new()
 		_cloud_3d_material.vertex_color_use_as_albedo = true
@@ -455,26 +462,6 @@ func _ensure_shared_materials() -> void:
 		_cloud_3d_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 		_cloud_3d_material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 		_cloud_3d_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-
-	# 5. Ana Ada Alt Hacmi blok materyali
-	if _underside_material == null:
-		_underside_material = StandardMaterial3D.new()
-		_underside_material.vertex_color_use_as_albedo = true
-		_underside_material.roughness = 0.92
-		_underside_material.metallic = 0.0
-		_underside_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-
-	# 6. Sarkan sarmaşıklar için mevcut global rüzgar shader'ı (üst kök sabit, alt uç sallanır)
-	if _vine_material == null:
-		_vine_material = ShaderMaterial.new()
-		_vine_material.shader = WIND_SWAY_OPAQUE_SHADER
-		_vine_material.set_shader_parameter(&"use_global_wind", true)
-		_vine_material.set_shader_parameter(&"wind_strength", 0.65)
-		_vine_material.set_shader_parameter(&"use_uv_mask", true)
-		_vine_material.set_shader_parameter(&"invert_uv_y", true)
-		_vine_material.set_shader_parameter(&"sway_bend_power", 1.5)
-		_vine_material.set_shader_parameter(&"roughness", 0.88)
-		_vine_material.set_shader_parameter(&"specular", 0.10)
 
 
 func _make_seamless_noise_tex(noise_seed: int, freq: float, octaves: int) -> NoiseTexture2D:
@@ -754,334 +741,27 @@ func _assign_custom_multimesh(
 
 
 # ==============================================================================
-# 4. ANA ADA ALT HACMİ (ISLAND UNDERSIDE)
+# 4. ANA ADA ALT HACMİ (ISLAND UNDERSIDE - MODÜLER DELEGASYON)
 # ==============================================================================
 func _rebuild_island_underside() -> void:
-	if _underside_root == null:
+	if _underside == null:
 		return
-	_ensure_shared_materials()
-
-	if _underside_blocks != null:
-		_underside_blocks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_underside_blocks.layers = 1
-		_underside_blocks.material_override = _underside_material
-	if _hanging_vines != null:
-		_hanging_vines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_hanging_vines.layers = 4
-		_hanging_vines.material_override = _vine_material
-	if _edge_crumbs != null:
-		_edge_crumbs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_edge_crumbs.layers = 1
-		_edge_crumbs.extra_cull_margin = 4.0
-		_edge_crumbs.material_override = _crumb_float_material
-
-	var grid_map: GridMap = _resolve_grid_map()
-	var col_min_y: Dictionary = {} # Vector2i -> int
-	var cell_size := Vector3.ONE
-
-	if grid_map != null and grid_map.mesh_library != null:
-		cell_size = grid_map.cell_size
-		var valid_ids: Dictionary = _get_valid_meshlib_ids(grid_map.mesh_library)
-		for cell: Vector3i in grid_map.get_used_cells():
-			if not valid_ids.has(grid_map.get_cell_item(cell)):
-				continue
-			var key := Vector2i(cell.x, cell.z)
-			if not col_min_y.has(key) or cell.y < int(col_min_y[key]):
-				col_min_y[key] = cell.y
-	else:
-		# Alt sahne tek başına açıldığında önizleme için küçük dairesel taban
-		for gx: int in range(-4, 5):
-			for gz: int in range(-4, 5):
-				if gx * gx + gz * gz <= 18:
-					col_min_y[Vector2i(gx, gz)] = -1
-
-	if col_min_y.is_empty():
-		if _underside_blocks != null:
-			_underside_blocks.multimesh = null
-		if _hanging_vines != null:
-			_hanging_vines.multimesh = null
-		if _edge_crumbs != null:
-			_edge_crumbs.multimesh = null
-		return
-
-	# 1. Kenar uzaklık haritasını (BFS) hesapla -> içeri doğru kademeli ters piramit / sarkıt
-	var edge_dist: Dictionary = {}
-	var queue: Array[Vector2i] = []
-	var edge_columns: Array[Vector2i] = []
-	var cardinal_dirs: Array[Vector2i] = [
-		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)
-	]
-
-	for col: Vector2i in col_min_y.keys():
-		var is_edge: bool = false
-		for d: Vector2i in cardinal_dirs:
-			if not col_min_y.has(col + d):
-				is_edge = true
-				break
-		if is_edge:
-			edge_dist[col] = 0
-			queue.append(col)
-			edge_columns.append(col)
-
-	var head: int = 0
-	var max_dist: int = 1
-	while head < queue.size():
-		var cur: Vector2i = queue[head]
-		head += 1
-		var cur_d: int = int(edge_dist[cur])
-		for d: Vector2i in cardinal_dirs:
-			var nxt: Vector2i = cur + d
-			if col_min_y.has(nxt) and not edge_dist.has(nxt):
-				var nd: int = cur_d + 1
-				edge_dist[nxt] = nd
-				if nd > max_dist:
-					max_dist = nd
-				queue.append(nxt)
-
-	# 2. Her sütun için organik sarkıt derinliği belirle (deterministic noise)
-	var col_depth: Dictionary = {}
-	var occupied_voxels: Dictionary = {} # Vector3i -> true (içi dolu küplerin gizli yüzlerini ayıklamak için)
-	var max_depth_f: float = float(maxi(2, underside_max_depth))
-
-	for col: Vector2i in col_min_y.keys():
-		var dist_i: int = int(edge_dist.get(col, 0))
-		var dist_t: float = clampf(float(dist_i) / float(max_dist), 0.0, 1.0)
-		var n_macro: float = _hash_wave_2d(float(col.x), float(col.y), underside_seed)
-		var n_spire: float = _hash_wave_2d(float(col.x) * 1.9 + 13.7, float(col.y) * 1.9 - 7.3, underside_seed + 91)
-
-		var depth_layers: int = 1
-		if dist_i == 0:
-			# Ada kenarı: 1-2 blokluk pürüzlü taş/toprak kabuğu
-			depth_layers = 2 if n_macro > 0.56 else 1
-		else:
-			var taper: float = pow(dist_t, 0.82)
-			var spire_boost: float = pow(maxf(0.0, n_spire - 0.35) / 0.65, 1.6) * 2.6 * dist_t
-			var raw_depth: float = 1.0 + taper * (max_depth_f - 1.0) * lerpf(0.62, 1.18, n_macro) + spire_boost
-			depth_layers = clampi(int(round(raw_depth)), 1, underside_max_depth + 2)
-
-		col_depth[col] = depth_layers
-		var base_y: int = int(col_min_y[col])
-		for step_y: int in range(1, depth_layers + 1):
-			occupied_voxels[Vector3i(col.x, base_y - step_y, col.y)] = true
-
-	# 3. Sadece dışarıdan GÖRÜNÜR (açıkta kalan) alt yüzey bloklarını MultiMesh'e ekle (Hollow Shell Optimizasyonu)
-	var block_xforms: Array[Transform3D] = []
-	var block_colors: Array[Color] = []
-
-	var color_soil_top := Color("#5A3416")
-	var color_soil_mid := Color("#3F2722")
-	var color_stone_deep := Color("#2B1E38")
-	var color_stone_tip := Color("#3B2D4E")
-	var color_stone_accent := Color("#4B3F5E")
-	if biome_theme == BiomeTheme.RAINFOREST:
-		color_soil_top = Color("#3D2716")
-		color_soil_mid = Color("#2C3422")
-		color_stone_deep = Color("#1D2E2B")
-		color_stone_tip = Color("#2A443E")
-		color_stone_accent = Color("#3C6252")
-	elif biome_theme == BiomeTheme.DESERT:
-		color_soil_top = Color("#C99652")
-		color_soil_mid = Color("#A8683C")
-		color_stone_deep = Color("#7C4428")
-		color_stone_tip = Color("#5E301E")
-		color_stone_accent = Color("#BD7B44")
-	elif biome_theme == BiomeTheme.SNOW:
-		color_soil_top = Color("#C6D9EA")
-		color_soil_mid = Color("#6D829B")
-		color_stone_deep = Color("#34465E")
-		color_stone_tip = Color("#26354A")
-		color_stone_accent = Color("#6BA8CF")
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = underside_seed + 404
-
-	for v_key: Vector3i in occupied_voxels.keys():
-		var exposed: bool = (
-			not occupied_voxels.has(Vector3i(v_key.x + 1, v_key.y, v_key.z))
-			or not occupied_voxels.has(Vector3i(v_key.x - 1, v_key.y, v_key.z))
-			or not occupied_voxels.has(Vector3i(v_key.x, v_key.y, v_key.z + 1))
-			or not occupied_voxels.has(Vector3i(v_key.x, v_key.y, v_key.z - 1))
-			or not occupied_voxels.has(Vector3i(v_key.x, v_key.y - 1, v_key.z))
-		)
-		if not exposed:
-			continue
-
-		var world_pos: Vector3
-		if grid_map != null:
-			world_pos = grid_map.to_global(grid_map.map_to_local(v_key))
-		else:
-			world_pos = Vector3(float(v_key.x) + 0.5, float(v_key.y) + 0.5, float(v_key.z) + 0.5)
-
-		var local_pos: Vector3 = _underside_root.to_local(world_pos)
-		block_xforms.append(Transform3D(Basis.IDENTITY.scaled(cell_size), local_pos))
-
-		var col_key := Vector2i(v_key.x, v_key.z)
-		var base_y: int = int(col_min_y[col_key])
-		var below_idx: int = base_y - v_key.y # 1 = ilk alt katman, büyüdükçe derinleşir
-		var depth_t: float = clampf(float(below_idx - 1) / maxf(1.0, max_depth_f - 1.0), 0.0, 1.0)
-		var jitter: float = _hash_2d_scalar(v_key.x * 31 + v_key.y * 17, v_key.z * 23, underside_seed)
-
-		var c: Color
-		if below_idx == 1:
-			c = color_soil_top.lerp(color_soil_mid, jitter * 0.85)
-		elif below_idx == 2:
-			c = color_soil_mid.lerp(color_stone_deep, 0.45 + jitter * 0.45)
-		else:
-			c = color_stone_deep.lerp(color_stone_tip, depth_t * 0.75 + jitter * 0.25)
-			if jitter > 0.80:
-				c = c.lerp(color_stone_accent, 0.45)
-		block_colors.append(c)
-
-	if _underside_blocks != null:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = _build_shaded_unit_cube_mesh()
-		mm.instance_count = block_xforms.size()
-		for i: int in range(block_xforms.size()):
-			mm.set_instance_transform(i, block_xforms[i])
-			mm.set_instance_color(i, block_colors[i])
-		_underside_blocks.multimesh = mm
-
-	# 4. Ada kenarlarından sarkan stilize sarmaşıklar ve kopan küçük kaya parçacıkları
-	_rebuild_underside_edge_details(grid_map, cell_size, col_min_y, col_depth, edge_columns, rng)
-
-
-func _rebuild_underside_edge_details(
-	grid_map: GridMap,
-	cell_size: Vector3,
-	col_min_y: Dictionary,
-	col_depth: Dictionary,
-	edge_columns: Array[Vector2i],
-	rng: RandomNumberGenerator
-) -> void:
-	if edge_columns.is_empty():
-		if _hanging_vines != null:
-			_hanging_vines.multimesh = null
-		if _edge_crumbs != null:
-			_edge_crumbs.multimesh = null
-		return
-
-	# Kenar kolonlarını merkeze göre açısal olarak sıralayıp 3 doğal küme noktası seç
-	var edge_entries: Array[Dictionary] = []
-	for col: Vector2i in edge_columns:
-		var base_y: int = int(col_min_y[col])
-		var wp: Vector3 = (
-			grid_map.to_global(grid_map.map_to_local(Vector3i(col.x, base_y, col.y)))
-			if grid_map != null
-			else Vector3(float(col.x) + 0.5, float(base_y) + 0.5, float(col.y) + 0.5)
-		)
-		var rel := Vector2(wp.x - _island_center.x, wp.z - _island_center.z)
-		edge_entries.append({
-			"col": col,
-			"world_pos": wp,
-			"angle": atan2(rel.y, rel.x),
-			"outward": rel.normalized() if rel.length_squared() > 0.001 else Vector2(1.0, 0.0)
-		})
-
-	edge_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["angle"]) < float(b["angle"]))
-
-	# A) Sarkan Sarmaşıklar / Kar biyomunda buz sarkıtları (çölde kapalı)
-	if _hanging_vines != null:
-		if not underside_hanging_vines or biome_theme == BiomeTheme.DESERT:
-			_hanging_vines.multimesh = null
-		else:
-			var vine_xforms: Array[Transform3D] = []
-			var vine_colors: Array[Color] = []
-			var is_rainforest: bool = biome_theme == BiomeTheme.RAINFOREST
-			var is_snow: bool = biome_theme == BiomeTheme.SNOW
-			var cluster_count: int = 6 if is_rainforest else (5 if is_snow else 3)
-			var total_edges: int = edge_entries.size()
-			var start_idx: int = rng.randi_range(0, maxi(0, total_edges - 1))
-
-			for c_idx: int in range(cluster_count):
-				var anchor_idx: int = (start_idx + int(round(float(c_idx) * float(total_edges) / float(cluster_count)))) % total_edges
-				var vines_in_cluster: int = rng.randi_range(4, 5) if is_rainforest else rng.randi_range(3, 4)
-				for v_i: int in range(vines_in_cluster):
-					var pick_idx: int = posmod(anchor_idx + (v_i - 1) * 2, total_edges)
-					var entry: Dictionary = edge_entries[pick_idx]
-					var wp: Vector3 = entry["world_pos"] as Vector3
-					var out_dir: Vector2 = entry["outward"] as Vector2
-					# Bloğun hemen alt-dış kenarına sabitle
-					var attach_world := Vector3(
-						wp.x + out_dir.x * (cell_size.x * 0.48),
-						wp.y - cell_size.y * 0.32,
-						wp.z + out_dir.y * (cell_size.z * 0.48)
-					)
-					var local_p: Vector3 = _underside_root.to_local(attach_world)
-					var len_scale: float = (
-						rng.randf_range(1.05, 1.95)
-						if is_rainforest
-						else (rng.randf_range(0.55, 1.15) if is_snow else rng.randf_range(0.75, 1.45))
-					)
-					var thick_scale: float = rng.randf_range(0.95, 1.35) if is_rainforest else rng.randf_range(0.85, 1.20)
-					var basis: Basis = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(thick_scale, len_scale, thick_scale))
-					vine_xforms.append(Transform3D(basis, local_p))
-					if is_rainforest:
-						vine_colors.append(Color(0.14, 0.50, 0.26, 1.0).lerp(Color(0.38, 0.78, 0.32, 1.0), rng.randf()))
-					elif is_snow:
-						vine_colors.append(Color(0.72, 0.90, 1.0, 1.0).lerp(Color(0.92, 0.97, 1.0, 1.0), rng.randf()))
-					else:
-						vine_colors.append(Color(0.32, 0.66, 0.28, 1.0).lerp(Color(0.55, 0.84, 0.34, 1.0), rng.randf()))
-
-			var v_mm := MultiMesh.new()
-			v_mm.transform_format = MultiMesh.TRANSFORM_3D
-			v_mm.use_colors = true
-			v_mm.mesh = _build_hanging_vine_mesh()
-			v_mm.instance_count = vine_xforms.size()
-			for i: int in range(vine_xforms.size()):
-				v_mm.set_instance_transform(i, vine_xforms[i])
-				v_mm.set_instance_color(i, vine_colors[i])
-			_hanging_vines.multimesh = v_mm
-
-	# B) Ada kenarı ve altından kopup havada süzülen minik kaya parçacıkları
-	if _edge_crumbs != null:
-		var crumb_xforms: Array[Transform3D] = []
-		var crumb_custom: Array[Color] = []
-		var crumb_count: int = mini(16, edge_entries.size())
-		var step: int = maxi(1, edge_entries.size() / maxi(1, crumb_count))
-
-		for i: int in range(crumb_count):
-			var idx: int = (i * step + rng.randi_range(0, step - 1)) % edge_entries.size()
-			var entry: Dictionary = edge_entries[idx]
-			var col: Vector2i = entry["col"] as Vector2i
-			var wp: Vector3 = entry["world_pos"] as Vector3
-			var out_dir: Vector2 = entry["outward"] as Vector2
-			var col_d: int = int(col_depth.get(col, 1))
-
-			var crumb_world := Vector3(
-				wp.x + out_dir.x * rng.randf_range(0.65, 2.2),
-				wp.y - float(col_d) * cell_size.y - rng.randf_range(0.7, 2.8),
-				wp.z + out_dir.y * rng.randf_range(0.65, 2.2)
-			)
-			var local_p: Vector3 = _underside_root.to_local(crumb_world)
-			var sc: float = rng.randf_range(0.28, 0.62)
-			var basis: Basis = Basis.from_euler(Vector3(
-				rng.randf_range(-0.35, 0.35),
-				rng.randf_range(0.0, TAU),
-				rng.randf_range(-0.35, 0.35)
-			)).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.35), sc))
-			crumb_xforms.append(Transform3D(basis, local_p))
-			crumb_custom.append(Color(rng.randf(), rng.randf_range(0.65, 1.35), rng.randf_range(0.75, 1.25), 0.0))
-
-		_assign_custom_multimesh(_edge_crumbs, _build_shard_mesh(), crumb_xforms, crumb_custom)
+	_connect_underside_signals()
+	_underside.custom_theme = underside_custom_theme
+	_underside.apply_config(
+		_resolve_grid_map(),
+		int(biome_theme),
+		underside_enabled,
+		underside_max_depth,
+		underside_hanging_vines,
+		underside_seed,
+		true
+	)
 
 
 # ==============================================================================
 # PROSEDÜREL MESH ÜRETİCİLERİ (VOXEL / DÜŞÜK POLİGON)
 # ==============================================================================
-func _build_shaded_unit_cube_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_voxel_box(
-		st,
-		Vector3.ZERO,
-		Vector3.ONE,
-		Color(1.06, 1.05, 1.04, 1.0),
-		Color(0.92, 0.91, 0.94, 1.0),
-		Color(0.72, 0.70, 0.78, 1.0)
-	)
-	return st.commit()
 
 
 func _build_tree_islet_mesh() -> ArrayMesh:
@@ -1393,37 +1073,6 @@ func _build_shard_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _build_hanging_vine_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	# Üst kök UV.y = 0.0 (sabit), alt uç UV.y = 1.0 (wind_sway_opaque invert_uv_y = true ile sallanır)
-	var segments: Array[Dictionary] = [
-		{"pos": Vector3(0.00, -0.25, 0.00), "size": Vector3(0.16, 0.50, 0.16), "uv0": 0.00, "uv1": 0.22, "c": Color(0.74, 0.84, 0.72, 1.0)},
-		{"pos": Vector3(0.04, -0.76, 0.02), "size": Vector3(0.14, 0.54, 0.14), "uv0": 0.22, "uv1": 0.46, "c": Color(0.84, 0.92, 0.80, 1.0)},
-		{"pos": Vector3(-0.02, -1.28, -0.02), "size": Vector3(0.13, 0.54, 0.13), "uv0": 0.46, "uv1": 0.72, "c": Color(0.92, 0.98, 0.86, 1.0)},
-		{"pos": Vector3(0.03, -1.78, 0.02), "size": Vector3(0.10, 0.48, 0.10), "uv0": 0.72, "uv1": 1.00, "c": Color(1.02, 1.05, 0.94, 1.0)},
-		# Küçük yan yaprak çıkıntıları
-		{"pos": Vector3(0.14, -0.68, 0.02), "size": Vector3(0.14, 0.14, 0.10), "uv0": 0.35, "uv1": 0.45, "c": Color(0.96, 1.02, 0.88, 1.0)},
-		{"pos": Vector3(-0.13, -1.22, -0.02), "size": Vector3(0.14, 0.14, 0.10), "uv0": 0.60, "uv1": 0.72, "c": Color(1.00, 1.04, 0.90, 1.0)}
-	]
-
-	for seg: Dictionary in segments:
-		var c: Color = seg["c"] as Color
-		_add_voxel_box(
-			st,
-			seg["pos"] as Vector3,
-			seg["size"] as Vector3,
-			c,
-			_scale_rgb(c, 0.92),
-			_scale_rgb(c, 0.78),
-			float(seg["uv0"]),
-			float(seg["uv1"])
-		)
-
-	return st.commit()
-
-
 func _build_lowpoly_cloud_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1589,20 +1238,5 @@ func _add_oriented_quad(
 		st.set_uv(u2); st.add_vertex(p2)
 
 
-func _hash_wave_2d(x: float, z: float, seed_val: int) -> float:
-	var s: float = float(seed_val % 997) * 0.173
-	var v1: float = sin(x * 0.34 + s) * cos(z * 0.31 - s * 0.7)
-	var v2: float = sin((x * 0.67 - z * 0.59) + s * 1.3) * 0.55
-	var v3: float = cos((x * 0.21 + z * 0.73) - s * 0.4) * 0.35
-	return clampf((v1 + v2 + v3) * 0.32 + 0.5, 0.0, 1.0)
-
-
 func _scale_rgb(c: Color, factor: float) -> Color:
 	return Color(c.r * factor, c.g * factor, c.b * factor, 1.0)
-
-
-func _hash_2d_scalar(ix: int, iz: int, seed_val: int) -> float:
-	var h: int = (ix * 374761393 + iz * 668265263 + seed_val * 1442695041) & 0x7FFFFFFF
-	h = ((h ^ (h >> 13)) * 127412617) & 0x7FFFFFFF
-	h = h ^ (h >> 16)
-	return float(h & 0xFFFF) / 65535.0

@@ -4,7 +4,8 @@ extends Node
 enum Pose {
 	IDLE,
 	PUNCH,
-	BLOCK
+	BLOCK,
+	DODGE
 }
 
 @export var sprite_path: NodePath = NodePath("../Sprite3D")
@@ -64,6 +65,21 @@ enum Pose {
 @export var block_animation: SpriteAnimationClip = null:
 	set(value):
 		block_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
+@export var dodge_animation: SpriteAnimationClip = null:
+	set(value):
+		dodge_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
+@export var punch_animations: Array[SpriteAnimationClip] = []:
+	set(value):
+		punch_animations = value
+		_active_punch_clip_index = 0
 		if is_node_ready():
 			_restart_pose_animation_state()
 			_refresh_sprite_frame()
@@ -133,6 +149,8 @@ var _anim_clip: SpriteAnimationClip = null
 var _anim_time: float = 0.0
 var _anim_frame: int = 0
 var _anim_frame_count: int = 1
+var _active_punch_clip_index: int = 0
+var _next_punch_clip_index: int = 0
 
 var _lunge_tween: Tween = null
 var _flash_tween: Tween = null
@@ -225,13 +243,31 @@ func restart_pose_animation() -> void:
 	_refresh_sprite_frame()
 
 
-## Sınıf profilindeki poz animasyonlarını uygular; profilde klip yoksa statik kareye döner.
-func apply_class_animations(profile: UnitClassProfile) -> void:
+## Sınıf profilindeki poz animasyonlarını (ve seviye kliplerini) uygular; klip yoksa statik kareye döner.
+func apply_class_animations(profile: UnitClassProfile, class_level: int = 1) -> void:
 	if profile == null:
 		return
-	idle_animation = profile.idle_animation
-	punch_animation = profile.punch_animation
-	block_animation = profile.block_animation
+	idle_animation = profile.get_idle_clip_for_level(class_level)
+	var atk_clips: Array[SpriteAnimationClip] = profile.get_attack_clips_for_level(class_level)
+	punch_animations = atk_clips
+	punch_animation = atk_clips[0] if not atk_clips.is_empty() else profile.punch_animation
+	block_animation = profile.get_block_clip_for_level(class_level)
+	dodge_animation = profile.get_dodge_clip_for_level(class_level)
+	_active_punch_clip_index = 0
+	_next_punch_clip_index = 0
+	_restart_pose_animation_state()
+	_refresh_sprite_frame()
+
+
+## Birden fazla vuruş animasyonu varsa (örn. Small'ın 2 ayrı saldırısı) sıradaki klibi seçer.
+func advance_punch_animation() -> void:
+	if punch_animations.is_empty():
+		return
+	_active_punch_clip_index = _next_punch_clip_index % punch_animations.size()
+	_next_punch_clip_index = (_active_punch_clip_index + 1) % punch_animations.size()
+	if current_pose == Pose.PUNCH:
+		_restart_pose_animation_state()
+		_refresh_sprite_frame()
 
 
 func has_pose_animation(pose: Pose) -> bool:
@@ -282,16 +318,19 @@ func play_punch_lunge(local_dir: Vector3, distance: float = 0.38, out_time: floa
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func play_hit_flash() -> void:
+func play_hit_flash(duration: float = 0.15) -> void:
 	if not is_instance_valid(_sprite):
 		return
 
-	if _flash_tween != null and _flash_tween.is_valid():
-		_flash_tween.kill()
-	_sprite.modulate = Color(2.8, 1.85, 1.85, 1.0)
-	_flash_tween = create_tween()
-	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.13) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if _sprite is SpriteOutlineSync:
+		(_sprite as SpriteOutlineSync).trigger_hit_flash(duration, Color(1.0, 0.15, 0.15, 1.0))
+	else:
+		if _flash_tween != null and _flash_tween.is_valid():
+			_flash_tween.kill()
+		_sprite.modulate = Color(2.4, 0.35, 0.35, 1.0)
+		_flash_tween = create_tween()
+		_flash_tween.tween_property(_sprite, "modulate", _base_tint, duration) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 	if _scale_tween != null and _scale_tween.is_valid():
 		_scale_tween.kill()
@@ -326,6 +365,30 @@ func play_guard_flash() -> void:
 
 	_shake_timer = 0.08
 	_shake_intensity = 0.05
+
+
+func play_dodge_feedback(_away_dir_local: Vector3 = Vector3.ZERO) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	# Ultra Instinct parlak gümüş-camgöbeği anlık parıltı + hız gerilmesi
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	_sprite.modulate = Color(1.55, 2.25, 2.85, 0.86)
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", Color(1.15, 1.45, 1.75, 0.96), 0.07) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.16) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	if _scale_tween != null and _scale_tween.is_valid():
+		_scale_tween.kill()
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.28, _base_sprite_scale.y * 0.84, _base_sprite_scale.z)
+	_scale_tween = create_tween()
+	_scale_tween.tween_property(_sprite, "scale", Vector3(_base_sprite_scale.x * 0.92, _base_sprite_scale.y * 1.08, _base_sprite_scale.z), 0.07) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.12) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func play_recoil_hitstop(duration: float) -> void:
@@ -493,6 +556,7 @@ func _enforce_pixel_billboard() -> void:
 	_sprite.alpha_scissor_threshold = alpha_scissor_threshold
 	_sprite.cast_shadow = cast_shadow_mode
 	_sync_normal_map_material()
+	_sync_sprite_outline()
 
 
 func _sync_normal_map_material() -> void:
@@ -540,9 +604,15 @@ func _resolve_clip_for_pose(pose: Pose) -> SpriteAnimationClip:
 		Pose.IDLE:
 			clip = idle_animation
 		Pose.PUNCH:
-			clip = punch_animation
+			if not punch_animations.is_empty():
+				var idx: int = clampi(_active_punch_clip_index, 0, punch_animations.size() - 1)
+				clip = punch_animations[idx]
+			if clip == null or not clip.is_valid_clip():
+				clip = punch_animation
 		Pose.BLOCK:
 			clip = block_animation
+		Pose.DODGE:
+			clip = dodge_animation
 	if clip != null and clip.is_valid_clip():
 		return clip
 	return null
@@ -567,8 +637,12 @@ func _advance_pose_animation(delta: float) -> void:
 		new_frame = raw_frame
 	if new_frame != _anim_frame:
 		_anim_frame = new_frame
-		if _sprite.hframes == _anim_frame_count:
+		if _anim_clip.use_region:
+			_sprite.region_rect = _anim_clip.get_frame_region(_anim_frame)
+			_sync_sprite_outline()
+		elif _sprite.hframes == _anim_frame_count:
 			_sprite.frame = clampi(_anim_frame, 0, _anim_frame_count - 1)
+			_sync_sprite_outline()
 
 
 func _refresh_sprite_frame() -> void:
@@ -582,12 +656,22 @@ func _refresh_sprite_frame() -> void:
 		if _sprite.texture != clip.sheet:
 			_sprite.texture = clip.sheet
 			_enforce_pixel_billboard()
-		_sprite.frame = 0
-		_sprite.vframes = 1
-		_sprite.hframes = _anim_frame_count
-		_sprite.frame = clampi(_anim_frame, 0, _anim_frame_count - 1)
+		if clip.use_region:
+			_sprite.frame = 0
+			_sprite.vframes = 1
+			_sprite.hframes = 1
+			_sprite.region_enabled = true
+			_sprite.region_rect = clip.get_frame_region(_anim_frame)
+		else:
+			_sprite.region_enabled = false
+			_sprite.frame = 0
+			_sprite.vframes = 1
+			_sprite.hframes = _anim_frame_count
+			_sprite.frame = clampi(_anim_frame, 0, _anim_frame_count - 1)
+		_sync_sprite_outline()
 		return
 	_anim_frame_count = 1
+	_sprite.region_enabled = false
 
 	var sheet: Texture2D = _resolve_sheet_for_pose(current_pose)
 	if sheet == null:
@@ -611,6 +695,12 @@ func _refresh_sprite_frame() -> void:
 	_sprite.vframes = 1
 	_sprite.hframes = frames_x
 	_sprite.frame = clampi(body_index, 0, frames_x - 1)
+	_sync_sprite_outline()
+
+
+func _sync_sprite_outline() -> void:
+	if _sprite is SpriteOutlineSync:
+		(_sprite as SpriteOutlineSync).sync_outline()
 
 
 func _resolve_sheet_for_pose(pose: Pose) -> Texture2D:

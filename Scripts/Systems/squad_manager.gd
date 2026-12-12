@@ -37,7 +37,9 @@ class FactionData:
 
 
 @export_group("Evrensel Saldırı Slotu (Anti-Dogpile)")
-@export var max_simultaneous_attackers_on_player: int = 2
+@export var max_simultaneous_attackers_on_player: int = 3
+@export var early_level_max_attackers_on_player: int = 1
+@export var multi_attacker_unlock_level: int = 3
 @export var solo_rival_max_attackers: int = 1
 @export var max_rival_attackers: int = 4
 
@@ -437,7 +439,15 @@ func get_allowed_attackers_for_leader(leader: Node3D) -> int:
 		return 1
 	var fid: int = _resolve_unit_faction(leader)
 	if fid == PLAYER_FACTION_ID:
-		return maxi(1, max_simultaneous_attackers_on_player)
+		var player_level: int = 1
+		if leader.has_method("get_class_level"):
+			player_level = int(leader.call("get_class_level"))
+		elif is_instance_valid(ProgressionManager):
+			player_level = ProgressionManager.get_active_player_class_level()
+		if player_level < multi_attacker_unlock_level:
+			return maxi(1, early_level_max_attackers_on_player)
+		var scaled: int = early_level_max_attackers_on_player + (player_level - multi_attacker_unlock_level + 1)
+		return clampi(scaled, 1, maxi(1, max_simultaneous_attackers_on_player))
 	if fid > PLAYER_FACTION_ID:
 		var follower_count: int = get_faction_follower_count(fid)
 		var allowed: int = clampi(
