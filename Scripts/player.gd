@@ -17,6 +17,7 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export var show_facing_indicator: bool = true
 @export var transfer_adopt_unit_body_index: bool = true
 @export var transfer_invulnerability_time: float = 0.55
+@export_range(0.1, 1.5, 0.05) var transfer_transition_duration: float = 0.45
 @export var knockback_decay: float = 16.0
 
 @export_group("Outline")
@@ -28,6 +29,21 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export_range(0.0, 10.0, 0.1) var player_outline_width: float = 1.0:
 	set(value):
 		player_outline_width = value
+		if is_node_ready():
+			_apply_player_outline()
+@export var occlusion_silhouette_enabled: bool = true:
+	set(value):
+		occlusion_silhouette_enabled = value
+		if is_node_ready():
+			_apply_player_outline()
+@export var occlusion_silhouette_color: Color = Color(0.08, 0.14, 0.22, 0.45):
+	set(value):
+		occlusion_silhouette_color = value
+		if is_node_ready():
+			_apply_player_outline()
+@export var occlusion_silhouette_outline_color: Color = Color(0.35, 0.85, 1.0, 0.95):
+	set(value):
+		occlusion_silhouette_outline_color = value
 		if is_node_ready():
 			_apply_player_outline()
 
@@ -47,14 +63,14 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @onready var melee_combat_component: MeleeCombatComponent = $MeleeCombatComponent
 @onready var faction_ring: FactionRing = $FactionRing
 @onready var facing_indicator: FacingIndicator = $FacingIndicator
-@onready var health_bar_3d: HealthBar3D = $HealthBar3D
+@onready var health_bar_3d: HealthBar3D = $Sprite3D/HealthBar3D
 
 var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 var is_game_over: bool = false
 var facing_dir: Vector3 = Vector3.RIGHT
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
-var _dodge_phase: int = 0 # 0: yok, 1: geri atılım, 2: bekleme, 3: eski konuma dönüş
+var _dodge_phase: int = 0  # 0: yok, 1: geri atılım, 2: bekleme, 3: eski konuma dönüş
 var _dodge_phase_timer: float = 0.0
 var _dodge_start_pos: Vector3 = Vector3.ZERO
 var _dodge_back_pos: Vector3 = Vector3.ZERO
@@ -64,6 +80,16 @@ var _dodge_return_duration: float = 0.08
 var _dodge_post_invuln: float = 0.42
 var _is_focus_drag_held: bool = false
 var _focus_marker: FocusTargetMarker = null
+var _is_evolution_glowing: bool = false
+var _evolution_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
+var _evolution_glow_time: float = 0.0
+var _is_transferring_leader: bool = false
+var _transfer_successor: Node3D = null
+var _transfer_start_pos: Vector3 = Vector3.ZERO
+var _transfer_target_pos: Vector3 = Vector3.ZERO
+var _transfer_elapsed: float = 0.0
+var _transfer_duration: float = 0.45
+var _transfer_orb: MeshInstance3D = null
 
 
 func _ready() -> void:
@@ -75,7 +101,7 @@ func _ready() -> void:
 			active_profile = prog_profile
 		active_level = ProgressionManager.get_active_player_class_level()
 	if active_profile == null:
-		active_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
+		active_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SMALL)
 
 	starting_class_profile = active_profile
 	class_level = clampi(active_level, 1, active_profile.get_max_level())
@@ -83,17 +109,10 @@ func _ready() -> void:
 	_apply_player_mutation_multipliers()
 	speed = stats.move_speed
 
-	if active_profile.class_type == UnitClassProfile.UnitClassType.NORMAL:
-		if not active_profile.frame_indices.is_empty():
-			if body_index < 0 or not active_profile.frame_indices.has(body_index):
-				body_index = active_profile.pick_random_body_index(body_visual.body_count)
-		else:
-			body_index = maxi(0, body_index)
-	else:
-		if not active_profile.frame_indices.is_empty():
-			body_index = active_profile.pick_random_body_index(body_visual.body_count)
-		elif body_index < 0:
-			body_index = 0
+	if not active_profile.frame_indices.is_empty():
+		body_index = active_profile.pick_random_body_index(body_visual.body_count)
+	elif body_index < 0:
+		body_index = 0
 
 	body_visual.set_body_index(maxi(0, body_index))
 	body_visual.apply_class_animations(active_profile, class_level)
@@ -129,6 +148,11 @@ func _apply_player_outline() -> void:
 		var outline_sync: SpriteOutlineSync = sprite as SpriteOutlineSync
 		outline_sync.set_outline_color(player_outline_color)
 		outline_sync.set_outline_width(player_outline_width)
+		outline_sync.set_occlusion_silhouette(
+			occlusion_silhouette_enabled,
+			occlusion_silhouette_color,
+			occlusion_silhouette_outline_color
+		)
 		outline_sync.sync_outline()
 
 func apply_class_profile(profile: UnitClassProfile, p_class_level: int = -1) -> void:
@@ -163,22 +187,35 @@ func _apply_player_mutation_multipliers() -> void:
 	ProgressionManager.apply_player_mutations_to_stats(stats)
 
 
-## Yeni kart / mutasyon seçildiğinde can oranını koruyarak tüm istatistik ve savaş bonuslarını yeniler.
-func refresh_mutation_stats() -> void:
+## Yeni kart / mutasyon seçildiğinde tüm istatistik ve savaş bonuslarını yeniler.
+## Max can artmadıysa mevcut can korunur (asla max canı geçemez).
+func refresh_mutation_stats(fill_gained_max_hp: bool = false) -> void:
 	if stats == null or not is_instance_valid(health_component):
 		return
-	var ratio: float = health_component.get_health_ratio()
 	_apply_player_mutation_multipliers()
+	speed = stats.move_speed
 	var new_max: float = stats.get_effective_max_hp()
-	health_component.max_hp = new_max
-	health_component.current_hp = clampf(new_max * ratio, 0.1, new_max)
-	health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+	health_component.set_max_hp(new_max, fill_gained_max_hp)
 	if is_instance_valid(melee_combat_component):
 		if starting_class_profile != null:
 			melee_combat_component.apply_class_profile(starting_class_profile, class_level)
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_player_combat_bonuses"):
 			ProgressionManager.call("apply_player_combat_bonuses", melee_combat_component, starting_class_profile, class_level)
 		melee_combat_component.sync_detection_radius()
+
+
+## Süre dolmadan hedef tamamlandığında oyuncunun parlamasını açar/kapatır.
+func set_evolution_glow(active: bool, glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)) -> void:
+	_is_evolution_glowing = active
+	_evolution_glow_color = glow_color
+	if active:
+		if is_instance_valid(faction_ring):
+			faction_ring.play_pulse()
+	else:
+		_evolution_glow_time = 0.0
+		_apply_player_outline()
+		if is_instance_valid(faction_ring):
+			faction_ring.set_faction_color(faction_color)
 
 
 func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int = 1) -> void:
@@ -244,7 +281,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		SquadManager.clear_focused_target(faction_id)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _is_evolution_glowing and not is_game_over:
+		_evolution_glow_time += delta * 6.0
+		var pulse: float = 0.5 + 0.5 * sin(_evolution_glow_time)
+		if sprite is SpriteOutlineSync:
+			var outline_sync: SpriteOutlineSync = sprite as SpriteOutlineSync
+			outline_sync.set_outline_color(player_outline_color.lerp(_evolution_glow_color, 0.65 + pulse * 0.35))
+			outline_sync.set_outline_width(player_outline_width + 0.10 + pulse * 0.15)
+			outline_sync.sync_outline()
+		if is_instance_valid(faction_ring):
+			faction_ring.set_faction_color(faction_color.lerp(_evolution_glow_color, 0.45 + pulse * 0.45))
+
 	if not enable_mouse_focus_command:
 		_is_focus_drag_held = false
 		if SquadManager.get_focused_target(faction_id) != null:
@@ -445,6 +493,10 @@ func perform_dodge_boomerang(
 	_knockback_velocity = Vector3.ZERO
 	if is_instance_valid(health_component):
 		health_component.set_invulnerable(_dodge_out_duration + _dodge_hold_duration + _dodge_return_duration + _dodge_post_invuln)
+	if is_instance_valid(faction_ring):
+		faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.25)
 
 
 func _tick_dodge_boomerang(delta: float) -> bool:
@@ -473,8 +525,10 @@ func _tick_dodge_boomerang(delta: float) -> bool:
 				_dodge_phase_timer = _dodge_return_duration
 				var scene_root: Node = get_tree().current_scene if get_tree() != null else null
 				if scene_root != null and is_instance_valid(body_visual):
-					CombatEffects.spawn_ultra_instinct_dodge(scene_root, global_position, _dodge_start_pos, body_visual.get_sprite())
+					CombatEffects.spawn_ultra_instinct_dodge(scene_root, global_position, _dodge_start_pos, body_visual.get_sprite(), true)
 					body_visual.play_dodge_feedback()
+				if is_instance_valid(step_dust):
+					step_dust.trigger_dust(1.0)
 		3:
 			var to_origin: Vector3 = _dodge_start_pos - global_position
 			to_origin.y = 0.0
@@ -500,6 +554,10 @@ func trigger_camera_shake(intensity: float = 0.11, duration: float = 0.08, punch
 
 
 func _physics_process(delta: float) -> void:
+	if _is_transferring_leader:
+		_tick_leader_transfer(delta)
+		return
+
 	# Yerçekimi (INTRO ve GAME_OVER dahil her zaman blok yüzeyine otursun)
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -559,51 +617,17 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 
 
 func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void:
-	var successor: Node3D = SquadManager.get_nearest_squad_member(faction_id, global_position, self)
-	if is_instance_valid(successor):
-		var transfer_pos: Vector3 = successor.global_position
-		var adopted_body_index: int = get_body_index()
-		if transfer_adopt_unit_body_index and successor.has_method("get_body_index"):
-			adopted_body_index = int(successor.call("get_body_index"))
-		var adopted_profile: UnitClassProfile = null
-		if successor.has_method("get_class_profile"):
-			adopted_profile = successor.call("get_class_profile") as UnitClassProfile
-		var adopted_level: int = 1
-		if successor.has_method("get_class_level"):
-			adopted_level = int(successor.call("get_class_level"))
-
-		if successor.has_method("deactivate_for_transfer"):
-			successor.call("deactivate_for_transfer")
-		else:
-			SquadManager.unregister_unit(faction_id, successor)
-			successor.queue_free()
-
-		global_position = transfer_pos
-		velocity = Vector3.ZERO
-		_knockback_velocity = Vector3.ZERO
-		if is_instance_valid(bounce_animator):
-			bounce_animator.reset_state()
-			if adopted_profile != null:
-				bounce_animator.apply_class_profile(adopted_profile)
-		if adopted_profile != null and is_instance_valid(step_dust):
-			step_dust.apply_class_profile(adopted_profile)
-		if adopted_profile != null:
-			class_level = clampi(adopted_level, 1, adopted_profile.get_max_level())
-			body_visual.apply_class_animations(adopted_profile, class_level)
-			melee_combat_component.apply_class_profile(adopted_profile, class_level)
-		if transfer_adopt_unit_body_index:
-			set_body_index(adopted_body_index)
-		health_component.reset_health()
-		health_component.set_invulnerable(transfer_invulnerability_time)
-		body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
-		body_visual.play_transfer_pop(faction_color)
-		faction_ring.play_pulse()
-
-		var remaining: int = SquadManager.get_faction_members(faction_id).size()
-		print("Lider devredildi! Kalan asker: %d" % remaining)
-		leader_transferred.emit(transfer_pos, remaining)
+	if _is_transferring_leader:
 		return
 
+	# Oyuncunun safına kattığı başka adamları varsa kontrol en yakın askere smooth animasyonla geçer.
+	var successor: Node3D = SquadManager.get_nearest_squad_member(faction_id, global_position, self)
+	if is_instance_valid(successor):
+		_start_leader_transfer(successor)
+		return
+
+	# Hiç asker kalmadıysa Game Over -> yeniden başlatıldığında Small Lv.1'den en baştan başlar.
+	set_evolution_glow(false)
 	is_game_over = true
 	SquadManager.set_match_state(SquadManager.MatchState.GAME_OVER)
 	HitFeedbackController.reset_all()
@@ -616,8 +640,135 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 	health_bar_3d.visible = false
 	facing_indicator.visible = false
 	body_visual.set_game_over_visual()
+	if is_instance_valid(AudioManager) and AudioManager.has_method("play_player_death"):
+		AudioManager.call("play_player_death")
 	var rig: CameraRig = camera_pivot_y as CameraRig
 	if rig != null:
 		rig.play_death_camera_sequence()
 	print("GAME OVER")
 	game_over.emit()
+
+
+func _start_leader_transfer(successor: Node3D) -> void:
+	_is_transferring_leader = true
+	_transfer_successor = successor
+	_transfer_start_pos = global_position
+	_transfer_target_pos = successor.global_position
+	_transfer_elapsed = 0.0
+	var dist: float = _transfer_start_pos.distance_to(_transfer_target_pos)
+	_transfer_duration = clampf(maxf(transfer_transition_duration, dist / 16.0), 0.25, 0.85)
+
+	velocity = Vector3.ZERO
+	_knockback_velocity = Vector3.ZERO
+	_dodge_phase = 0
+
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.enabled = false
+		melee_combat_component.set_manual_blocking(false)
+	if is_instance_valid(bounce_animator):
+		bounce_animator.reset_state()
+
+	# Geçiş boyunca hem oyuncu hem hedef asker hasar almasın
+	health_component.reset_health()
+	health_component.set_invulnerable(_transfer_duration + transfer_invulnerability_time)
+	var succ_health: HealthComponent = SquadManager.get_unit_health(successor)
+	if is_instance_valid(succ_health):
+		succ_health.set_invulnerable(_transfer_duration + 0.25)
+
+	# Eski gövdeyi gizle, yerine ruh/liderlik küresi uçsun
+	sprite.visible = false
+	faction_ring.visible = false
+	facing_indicator.visible = false
+	health_bar_3d.visible = false
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.1)
+	_spawn_transfer_orb()
+
+
+func _tick_leader_transfer(delta: float) -> void:
+	if is_instance_valid(_transfer_successor) and not _transfer_successor.is_queued_for_deletion():
+		_transfer_target_pos = _transfer_successor.global_position
+
+	_transfer_elapsed += delta
+	var t: float = clampf(_transfer_elapsed / maxf(0.01, _transfer_duration), 0.0, 1.0)
+	# Smoothstep (cubic ease-in-out)
+	var eased: float = t * t * (3.0 - 2.0 * t)
+
+	global_position = _transfer_start_pos.lerp(_transfer_target_pos, eased)
+
+	if is_instance_valid(_transfer_orb):
+		var arc_height: float = sin(t * PI) * 1.15
+		_transfer_orb.position = Vector3(0.0, 0.65 + arc_height, 0.0)
+		var pulse: float = 0.85 + sin(t * PI) * 0.45
+		_transfer_orb.scale = Vector3.ONE * pulse
+
+	if t >= 1.0:
+		_finish_leader_transfer()
+
+
+func _finish_leader_transfer() -> void:
+	if is_instance_valid(_transfer_orb):
+		_transfer_orb.queue_free()
+		_transfer_orb = null
+
+	if is_instance_valid(_transfer_successor) and not _transfer_successor.is_queued_for_deletion():
+		_transfer_target_pos = _transfer_successor.global_position
+		if _transfer_successor.has_method("deactivate_for_transfer"):
+			_transfer_successor.call("deactivate_for_transfer")
+		else:
+			SquadManager.unregister_unit(faction_id, _transfer_successor)
+			_transfer_successor.queue_free()
+	_transfer_successor = null
+
+	global_position = _transfer_target_pos
+	velocity = Vector3.ZERO
+	_knockback_velocity = Vector3.ZERO
+	_is_transferring_leader = false
+
+	sprite.visible = true
+	faction_ring.visible = true
+	facing_indicator.visible = show_facing_indicator
+	health_bar_3d.visible = true
+
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.enabled = true
+	if is_instance_valid(bounce_animator):
+		bounce_animator.reset_state()
+
+	health_component.reset_health()
+	health_component.set_invulnerable(transfer_invulnerability_time)
+	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
+	body_visual.play_transfer_pop(faction_color)
+	faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.25)
+
+	var remaining: int = SquadManager.get_faction_members(faction_id).size()
+	print("Lider devredildi! Kalan asker: %d" % remaining)
+	leader_transferred.emit(_transfer_target_pos, remaining)
+
+
+func _spawn_transfer_orb() -> void:
+	if is_instance_valid(_transfer_orb):
+		_transfer_orb.queue_free()
+	var orb := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.28
+	sphere.height = 0.56
+	sphere.radial_segments = 16
+	sphere.rings = 10
+	orb.mesh = sphere
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = faction_color.lightened(0.35)
+	mat.emission_enabled = true
+	mat.emission = faction_color
+	mat.emission_energy_multiplier = 2.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color.a = 0.92
+	orb.material_override = mat
+
+	add_child(orb)
+	orb.position = Vector3(0.0, 0.65, 0.0)
+	_transfer_orb = orb

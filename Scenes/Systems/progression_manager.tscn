@@ -1,31 +1,225 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://ct420tncg0csi"]
 
-[ext_resource type="Script" path="res://Scripts/Systems/progression_manager.gd" id="1_prog"]
-[ext_resource type="Resource" path="res://Resources/Classes/unit_class_registry.tres" id="2_registry"]
-[ext_resource type="PackedScene" path="res://Scenes/game.tscn" id="3_map_grass"]
-[ext_resource type="PackedScene" path="res://Scenes/game_rainforest.tscn" id="4_map_rainforest"]
-[ext_resource type="PackedScene" path="res://Scenes/game_desert.tscn" id="5_map_desert"]
-[ext_resource type="PackedScene" path="res://Scenes/game_snow.tscn" id="6_map_snow"]
-[ext_resource type="Script" path="res://Scripts/Resources/upgrade_card_data.gd" id="7_card_script"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_field_medic.tres" id="8_gen1"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_damage_training.tres" id="9_gen2"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_blood_oath.tres" id="10_gen3"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_steel_banner.tres" id="11_gen4"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_forced_march.tres" id="12_gen5"]
-[ext_resource type="Resource" path="res://Resources/Cards/General/general_war_cry.tres" id="13_gen6"]
+[ext_resource type="Script" uid="uid://cvsqeh27cfs4p" path="res://Scripts/Systems/progression_manager.gd" id="1_prog"]
+[ext_resource type="PackedScene" uid="uid://0dhhbr070wj5" path="res://Scenes/game.tscn" id="3_map_grass"]
+[ext_resource type="PackedScene" uid="uid://bktpyko267bx2" path="res://Scenes/game_rainforest.tscn" id="4_map_rainforest"]
+[ext_resource type="PackedScene" uid="uid://bfxk1flig6vgi" path="res://Scenes/game_desert.tscn" id="5_map_desert"]
+[ext_resource type="PackedScene" uid="uid://cwkjllhlvguiv" path="res://Scenes/game_snow.tscn" id="6_map_snow"]
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="7_card_script"]
+[ext_resource type="Resource" uid="uid://c6gmdvyrn1b4t" path="res://Resources/Cards/General/general_field_medic.tres" id="8_gen1"]
+[ext_resource type="Resource" uid="uid://dcprmhjskyoex" path="res://Resources/Cards/General/general_damage_training.tres" id="9_gen2"]
+[ext_resource type="Resource" uid="uid://b2kdyc5bgj2vk" path="res://Resources/Cards/General/general_blood_oath.tres" id="10_gen3"]
+[ext_resource type="Resource" uid="uid://byebjtptw57xw" path="res://Resources/Cards/General/general_steel_banner.tres" id="11_gen4"]
+[ext_resource type="Resource" uid="uid://bnc1t8jmliva7" path="res://Resources/Cards/General/general_forced_march.tres" id="12_gen5"]
+[ext_resource type="Resource" uid="uid://tuye2qwnn67q" path="res://Resources/Cards/General/general_war_cry.tres" id="13_gen6"]
+[ext_resource type="Resource" uid="uid://dim3ba57i7ehp" path="res://Resources/Cards/General/general_charisma.tres" id="14_gen7"]
+[ext_resource type="Script" uid="uid://bekg1i5nmnwyv" path="res://Scripts/Resources/rival_round_scaling.gd" id="15_rival_round"]
+[ext_resource type="Script" uid="uid://cm0dqy36jemq0" path="res://Scripts/Resources/card_recipe_rule.gd" id="16_recipe"]
+[ext_resource type="Script" uid="uid://hv620vnfl3q6" path="res://Scripts/Resources/card_stat_roll_entry.gd" id="17_stat_roll"]
 
-[node name="ProgressionManager" type="Node"]
+[sub_resource type="Resource" id="RivalRound_1"]
+script = ExtResource("15_rival_round")
+
+[sub_resource type="Resource" id="RivalRound_2"]
+script = ExtResource("15_rival_round")
+rival_recruit_pct = 28.0
+leader_hp_mult = 1.3
+leader_damage_mult = 1.15
+leader_speed_mult = 1.04
+leader_block_bonus = 0.1
+follower_hp_mult = 1.12
+follower_damage_mult = 1.08
+follower_speed_mult = 1.02
+
+[sub_resource type="Resource" id="RivalRound_3"]
+script = ExtResource("15_rival_round")
+rival_recruit_pct = 32.0
+leader_hp_mult = 1.48
+leader_damage_mult = 1.26
+leader_speed_mult = 1.07
+leader_block_bonus = 0.12
+follower_hp_mult = 1.26
+follower_damage_mult = 1.18
+follower_speed_mult = 1.04
+
+[sub_resource type="Resource" id="RivalRound_4"]
+script = ExtResource("15_rival_round")
+rival_recruit_pct = 37.0
+leader_hp_mult = 1.68
+leader_damage_mult = 1.38
+leader_speed_mult = 1.1
+leader_block_bonus = 0.14
+follower_hp_mult = 1.42
+follower_damage_mult = 1.28
+follower_speed_mult = 1.06
+
+[sub_resource type="Resource" id="RivalRound_5"]
+script = ExtResource("15_rival_round")
+rival_recruit_pct = 42.0
+leader_hp_mult = 1.9
+leader_damage_mult = 1.52
+leader_speed_mult = 1.13
+leader_block_bonus = 0.16
+follower_hp_mult = 1.6
+follower_damage_mult = 1.4
+follower_speed_mult = 1.08
+
+[sub_resource type="Resource" id="Recipe_1SmallBuff"]
+script = ExtResource("16_recipe")
+recipe_name = "1 Küçük Buff"
+weight_pct = 22.0
+small_buff_count = 1
+
+[sub_resource type="Resource" id="Recipe_1MedBuff"]
+script = ExtResource("16_recipe")
+recipe_name = "1 Orta Buff"
+weight_pct = 18.0
+small_buff_count = 0
+medium_buff_count = 1
+
+[sub_resource type="Resource" id="Recipe_2SmallBuff"]
+script = ExtResource("16_recipe")
+recipe_name = "2 Küçük Buff"
+weight_pct = 15.0
+small_buff_count = 2
+
+[sub_resource type="Resource" id="Recipe_1MedBuff1SmallNerf"]
+script = ExtResource("16_recipe")
+recipe_name = "1 Orta Buff + 1 Küçük Nerf"
+weight_pct = 15.0
+small_buff_count = 0
+medium_buff_count = 1
+small_nerf_count = 1
+
+[sub_resource type="Resource" id="Recipe_2MedBuff1SmallNerf"]
+script = ExtResource("16_recipe")
+recipe_name = "2 Orta Buff + 1 Küçük Nerf"
+weight_pct = 18.0
+small_buff_count = 0
+medium_buff_count = 2
+small_nerf_count = 1
+
+[sub_resource type="Resource" id="Recipe_1LargeBuff1MedNerf"]
+script = ExtResource("16_recipe")
+recipe_name = "1 Büyük Buff + 1 Orta Nerf"
+weight_pct = 12.0
+small_buff_count = 0
+large_buff_count = 1
+medium_nerf_count = 1
+
+[sub_resource type="Resource" id="StatRoll_Dodge"]
+script = ExtResource("17_stat_roll")
+effect_type = 5
+roll_weight = 14.0
+small_buff = 6.0
+medium_buff = 10.0
+large_buff = 18.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_CooldownDown"]
+script = ExtResource("17_stat_roll")
+effect_type = 21
+roll_weight = 14.0
+small_buff = 8.0
+medium_buff = 14.0
+large_buff = 22.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_SlowdownEverything"]
+script = ExtResource("17_stat_roll")
+effect_type = 22
+roll_weight = 12.0
+small_buff = 10.0
+medium_buff = 18.0
+large_buff = 28.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_Recruit"]
+script = ExtResource("17_stat_roll")
+effect_type = 17
+roll_weight = 14.0
+small_buff = 6.0
+medium_buff = 12.0
+large_buff = 20.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_MaxHeart"]
+script = ExtResource("17_stat_roll")
+effect_type = 24
+roll_weight = 11.0
+small_buff = 1.0
+medium_buff = 1.0
+large_buff = 2.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_HealHeart"]
+script = ExtResource("17_stat_roll")
+effect_type = 25
+roll_weight = 11.0
+small_buff = 1.0
+medium_buff = 2.0
+large_buff = 3.0
+allow_as_nerf = false
+small_nerf = 0.0
+medium_nerf = 0.0
+large_nerf = 0.0
+
+[sub_resource type="Resource" id="StatRoll_BrokeBone"]
+script = ExtResource("17_stat_roll")
+effect_type = 7
+roll_weight = 12.0
+allow_as_buff = false
+small_buff = 0.0
+medium_buff = 0.0
+large_buff = 0.0
+small_nerf = 5.0
+medium_nerf = 9.0
+large_nerf = 15.0
+
+[sub_resource type="Resource" id="StatRoll_CooldownUp"]
+script = ExtResource("17_stat_roll")
+effect_type = 20
+roll_weight = 12.0
+allow_as_buff = false
+small_buff = 0.0
+medium_buff = 0.0
+large_buff = 0.0
+small_nerf = 8.0
+medium_nerf = 14.0
+large_nerf = 22.0
+
+[sub_resource type="Resource" id="StatRoll_SlowdownWalk"]
+script = ExtResource("17_stat_roll")
+effect_type = 23
+roll_weight = 12.0
+allow_as_buff = false
+small_buff = 0.0
+medium_buff = 0.0
+large_buff = 0.0
+small_nerf = 8.0
+medium_nerf = 14.0
+large_nerf = 22.0
+
+[node name="ProgressionManager" type="Node" unique_id=2067023032]
 script = ExtResource("1_prog")
-round_durations = Array[float]([30.0, 35.0, 40.0, 45.0])
-fallback_round_duration = 45.0
-recruits_required_per_level = Array[int]([1, 3, 6, 10, 15])
-extra_recruits_per_level_after_array = 5
-transition_biome_every_n_rounds = 0
-approach_sprite_size = Vector2(96, 96)
-approach_top_margin = 16.0
-approach_meeting_overlap_px = 0.0
-flip_right_sprite_h = false
-general_round_cards = Array[ExtResource("7_card_script")]([ExtResource("8_gen1"), ExtResource("9_gen2"), ExtResource("10_gen3"), ExtResource("11_gen4"), ExtResource("12_gen5"), ExtResource("13_gen6")])
-cards_offered_per_pick = 4
+rival_round_table = Array[ExtResource("15_rival_round")]([SubResource("RivalRound_1"), SubResource("RivalRound_2"), SubResource("RivalRound_3"), SubResource("RivalRound_4"), SubResource("RivalRound_5")])
+card_recipes = Array[ExtResource("16_recipe")]([SubResource("Recipe_1SmallBuff"), SubResource("Recipe_1MedBuff"), SubResource("Recipe_2SmallBuff"), SubResource("Recipe_1MedBuff1SmallNerf"), SubResource("Recipe_2MedBuff1SmallNerf"), SubResource("Recipe_1LargeBuff1MedNerf")])
+general_stat_pool = Array[ExtResource("17_stat_roll")]([SubResource("StatRoll_Dodge"), SubResource("StatRoll_CooldownDown"), SubResource("StatRoll_SlowdownEverything"), SubResource("StatRoll_Recruit"), SubResource("StatRoll_MaxHeart"), SubResource("StatRoll_HealHeart"), SubResource("StatRoll_BrokeBone"), SubResource("StatRoll_CooldownUp"), SubResource("StatRoll_SlowdownWalk")])
+general_round_cards = Array[ExtResource("7_card_script")]([ExtResource("8_gen1"), ExtResource("9_gen2"), ExtResource("10_gen3"), ExtResource("11_gen4"), ExtResource("12_gen5"), ExtResource("13_gen6"), ExtResource("14_gen7")])
+cards_offered_per_pick = 3
 map_scenes = Array[PackedScene]([ExtResource("3_map_grass"), ExtResource("4_map_rainforest"), ExtResource("5_map_desert"), ExtResource("6_map_snow")])
-class_registry = ExtResource("2_registry")

@@ -4,13 +4,11 @@
 [ext_resource type="Resource" uid="uid://dm11geh3qrwqj" path="res://Resources/Classes/class_skinny.tres" id="2_small"]
 [ext_resource type="Resource" uid="uid://c16c6fbppygp7" path="res://Resources/Classes/class_muscular.tres" id="3_medium"]
 [ext_resource type="Resource" uid="uid://c4q8nbimn1cb8" path="res://Resources/Classes/class_fat.tres" id="4_large"]
-[ext_resource type="Resource" uid="uid://cu6bprofw8jg1" path="res://Resources/Classes/class_normal.tres" id="5_normal"]
-[ext_resource type="Resource" uid="uid://uhksqy7jtrax" path="res://Resources/Classes/class_special.tres" id="6_special"]
+[ext_resource type="Resource" path="res://Resources/Classes/class_king.tres" id="5_king"]
 
 [resource]
 script = ExtResource("1_registry")
 small_profile = ExtResource("2_small")
 medium_profile = ExtResource("3_medium")
 large_profile = ExtResource("4_large")
-special_profile = ExtResource("6_special")
-normal_profile = ExtResource("5_normal")
+king_profile = ExtResource("5_king")

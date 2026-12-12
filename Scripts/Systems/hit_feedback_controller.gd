@@ -47,10 +47,10 @@ static var instance: HitFeedbackController = null
 @export_range(0.01, 0.5, 0.01, "suffix:sn") var player_damaged_shake_duration: float = 0.10
 
 @export_subgroup("Ultra Instinct Dodge")
-@export_range(0.05, 0.8, 0.01) var dodge_time_scale: float = 0.28
-@export_range(0.0, 0.12, 0.005, "suffix:sn") var dodge_hit_stop_duration: float = 0.024
-@export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.08
-@export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.08
+@export_range(0.05, 0.8, 0.01) var dodge_time_scale: float = 0.22
+@export_range(0.0, 0.12, 0.005, "suffix:sn") var dodge_hit_stop_duration: float = 0.032
+@export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.11
+@export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.09
 
 var _hit_stop_active: bool = false
 var _hit_stop_start_msec: int = 0

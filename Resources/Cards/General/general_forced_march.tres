@@ -1,19 +1,17 @@
-[gd_resource type="Resource" script_class="UpgradeCardData" format=3]
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://bnc1t8jmliva7"]
 
-[ext_resource type="Script" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
-[ext_resource type="Script" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
 
 [sub_resource type="Resource" id="Effect_1"]
 script = ExtResource("2_effect")
 effect_type = 2
 value = 14.0
-is_nerf = false
 
 [sub_resource type="Resource" id="Effect_2"]
 script = ExtResource("2_effect")
 effect_type = 12
 value = 14.0
-is_nerf = false
 
 [sub_resource type="Resource" id="Effect_3"]
 script = ExtResource("2_effect")

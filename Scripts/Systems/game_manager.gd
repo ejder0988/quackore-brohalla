@@ -81,6 +81,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func restart_game() -> void:
 	if _is_transitioning:
 		return
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		tree.paused = false
 	Engine.time_scale = 1.0
 	HitFeedbackController.reset_all()
 	if is_instance_valid(_game_over_ui):

@@ -75,6 +75,23 @@ func heal(amount: float) -> float:
 	return healed
 
 
+func set_max_hp(new_max_hp: float, fill_gained_capacity: bool = false) -> void:
+	var clamped_max: float = maxf(0.1, new_max_hp)
+	var delta_max: float = clamped_max - max_hp
+	max_hp = clamped_max
+	if fill_gained_capacity and delta_max > 0.0:
+		current_hp = minf(max_hp, current_hp + delta_max)
+	else:
+		current_hp = minf(max_hp, current_hp)
+	if not is_dead and current_hp <= 0.0:
+		current_hp = minf(0.1, max_hp)
+	health_changed.emit(current_hp, max_hp)
+
+
+func increase_max_hp(delta_amount: float, fill_gained_capacity: bool = true) -> void:
+	set_max_hp(max_hp + delta_amount, fill_gained_capacity)
+
+
 func reset_health() -> void:
 	is_dead = false
 	current_hp = max_hp

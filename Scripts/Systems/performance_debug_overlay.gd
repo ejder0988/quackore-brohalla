@@ -44,6 +44,7 @@ var _world_env: WorldEnvironment = null
 var _sky_backdrop: SkyBackdropController = null
 var _island_underside: IslandUndersideController = null
 
+var is_normal = false
 
 func _ready() -> void:
 	layer = 120
@@ -245,11 +246,10 @@ func _build_char_debug_panel(base_style: StyleBoxFlat) -> void:
 	vbox.add_child(cls_grid)
 
 	var class_entries: Array[Dictionary] = [
-		{"label": "Normal", "type": UnitClassProfile.UnitClassType.NORMAL},
 		{"label": "Small", "type": UnitClassProfile.UnitClassType.SMALL},
 		{"label": "Medium", "type": UnitClassProfile.UnitClassType.MEDIUM},
 		{"label": "Large", "type": UnitClassProfile.UnitClassType.LARGE},
-		{"label": "Special", "type": UnitClassProfile.UnitClassType.SPECIAL},
+		{"label": "King", "type": UnitClassProfile.UnitClassType.KING},
 	]
 	_class_buttons.clear()
 	for entry: Dictionary in class_entries:
@@ -647,9 +647,8 @@ func _on_debug_class_pressed(class_type: UnitClassProfile.UnitClassType) -> void
 	if not is_instance_valid(ProgressionManager):
 		return
 	var target_level: int = 1
-	if class_type != UnitClassProfile.UnitClassType.NORMAL:
-		if ProgressionManager.selected_class_type == class_type:
-			target_level = ProgressionManager.get_active_player_class_level()
+	if ProgressionManager.selected_class_type == class_type:
+		target_level = ProgressionManager.get_active_player_class_level()
 	ProgressionManager.set_player_class_and_level(class_type, target_level)
 	_refresh_char_debug_ui()
 
@@ -658,8 +657,6 @@ func _on_debug_level_pressed(level: int) -> void:
 	if not is_instance_valid(ProgressionManager):
 		return
 	var cur_type: UnitClassProfile.UnitClassType = ProgressionManager.selected_class_type
-	if cur_type == UnitClassProfile.UnitClassType.NORMAL:
-		return
 	ProgressionManager.set_player_class_and_level(cur_type, level)
 	_refresh_char_debug_ui()
 
@@ -668,8 +665,6 @@ func _on_debug_level_step(delta_lv: int) -> void:
 	if not is_instance_valid(ProgressionManager):
 		return
 	var cur_type: UnitClassProfile.UnitClassType = ProgressionManager.selected_class_type
-	if cur_type == UnitClassProfile.UnitClassType.NORMAL:
-		return
 	var next_lv: int = clampi(ProgressionManager.get_active_player_class_level() + delta_lv, 1, UnitClassProfile.MAX_CLASS_LEVEL)
 	ProgressionManager.set_player_class_and_level(cur_type, next_lv)
 	_refresh_char_debug_ui()
@@ -713,7 +708,6 @@ func _refresh_char_debug_ui() -> void:
 		return
 	var cur_type: UnitClassProfile.UnitClassType = ProgressionManager.selected_class_type
 	var cur_level: int = ProgressionManager.get_active_player_class_level()
-	var is_normal: bool = cur_type == UnitClassProfile.UnitClassType.NORMAL
 
 	for key: Variant in _class_buttons.keys():
 		var btn: Button = _class_buttons[key] as Button
@@ -722,14 +716,14 @@ func _refresh_char_debug_ui() -> void:
 			btn.disabled = is_sel
 
 	if _btn_level_down != null:
-		_btn_level_down.disabled = is_normal or cur_level <= 1
+		_btn_level_down.disabled = cur_level <= 1
 	if _btn_level_up != null:
-		_btn_level_up.disabled = is_normal or cur_level >= UnitClassProfile.MAX_CLASS_LEVEL
+		_btn_level_up.disabled = cur_level >= UnitClassProfile.MAX_CLASS_LEVEL
 	for i: int in range(_level_buttons.size()):
 		var lv: int = i + 1
 		var lbtn: Button = _level_buttons[i]
 		if lbtn != null:
-			lbtn.disabled = is_normal or lv == cur_level
+			lbtn.disabled = lv == cur_level
 
 	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if is_instance_valid(SquadManager) else null
 	var profile: UnitClassProfile = ProgressionManager.get_active_player_class_profile()

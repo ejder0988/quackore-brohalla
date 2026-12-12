@@ -11,14 +11,16 @@ extends Resource
 
 @export_group("Upgrade Multipliers")
 @export var max_hp_multiplier: float = 1.0
+@export var flat_max_hp_bonus: float = 0.0
 @export var damage_multiplier: float = 1.0
 @export var attack_speed_multiplier: float = 1.0
+@export var attack_cooldown_multiplier: float = 1.0
 @export var move_speed_multiplier: float = 1.0
 @export var range_multiplier: float = 1.0
 
 
 func get_effective_max_hp() -> float:
-	return maxf(0.1, max_hp * max_hp_multiplier)
+	return maxf(1.0, max_hp * max_hp_multiplier + flat_max_hp_bonus)
 
 
 func get_effective_damage() -> float:
@@ -26,7 +28,7 @@ func get_effective_damage() -> float:
 
 
 func get_effective_attack_cooldown() -> float:
-	return maxf(0.05, attack_cooldown / maxf(0.05, attack_speed_multiplier))
+	return maxf(0.06, (attack_cooldown * maxf(0.15, attack_cooldown_multiplier)) / maxf(0.05, attack_speed_multiplier))
 
 
 func get_effective_attack_range() -> float:

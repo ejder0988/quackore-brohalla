@@ -275,7 +275,7 @@ func _build_ui() -> void:
 	margin.add_child(_panel)
 
 	_label = Label.new()
-	_label.text = "El 1   •   0 / 1   •   Normal"
+	_label.text = "El 1   •   0 / 1   •   Small Lv.1"
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label.add_theme_font_size_override("font_size", 15)
 	_label.add_theme_color_override("font_color", Color(0.92, 0.93, 0.96, 0.92))

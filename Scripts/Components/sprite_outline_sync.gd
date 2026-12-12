@@ -8,6 +8,7 @@ extends Sprite3D
 ## farklı outline renkleri ve farklı animasyon kareleriyle sorunsuz çalışmasını sağlar.
 
 const OUTLINE_SHADER: Shader = preload("res://Shaders/outline.gdshader")
+const SILHOUETTE_SHADER: Shader = preload("res://Shaders/occlusion_silhouette.gdshader")
 
 @export_group("Outline")
 @export var outline_enabled: bool = true:
@@ -34,7 +35,27 @@ const OUTLINE_SHADER: Shader = preload("res://Shaders/outline.gdshader")
 		if is_node_ready():
 			_update_shader_params()
 
+@export_group("Occlusion Silhouette")
+@export var occlusion_silhouette_enabled: bool = false:
+	set(value):
+		occlusion_silhouette_enabled = value
+		if is_node_ready():
+			_apply_silhouette_enabled()
+
+@export var silhouette_color: Color = Color(0.08, 0.14, 0.22, 0.45):
+	set(value):
+		silhouette_color = value
+		if is_node_ready():
+			_update_shader_params()
+
+@export var silhouette_outline_color: Color = Color(0.35, 0.85, 1.0, 0.95):
+	set(value):
+		silhouette_outline_color = value
+		if is_node_ready():
+			_update_shader_params()
+
 var _outline_mat: ShaderMaterial = null
+var _silhouette_mat: ShaderMaterial = null
 var _flash_tween: Tween = null
 
 
@@ -45,7 +66,17 @@ func _ready() -> void:
 		texture_changed.connect(sync_outline)
 	_ensure_unique_outline_material()
 	_apply_outline_enabled()
+	_apply_silhouette_enabled()
 	sync_outline()
+
+
+func set_occlusion_silhouette(enabled: bool, fill_color: Color = silhouette_color, border_color: Color = silhouette_outline_color) -> void:
+	occlusion_silhouette_enabled = enabled
+	silhouette_color = fill_color
+	silhouette_outline_color = border_color
+	if is_node_ready():
+		_apply_silhouette_enabled()
+		sync_outline()
 
 
 func set_outline_color(color: Color) -> void:
@@ -112,6 +143,12 @@ func sync_outline() -> void:
 	mat.set_shader_parameter(&"frame_uv_min", uv_min)
 	mat.set_shader_parameter(&"frame_uv_max", uv_max)
 
+	if _silhouette_mat != null:
+		if texture != null:
+			_silhouette_mat.set_shader_parameter(&"sprite_texture", texture)
+		_silhouette_mat.set_shader_parameter(&"frame_uv_min", uv_min)
+		_silhouette_mat.set_shader_parameter(&"frame_uv_max", uv_max)
+
 	_update_shader_params()
 
 
@@ -149,6 +186,24 @@ func _apply_outline_enabled() -> void:
 			material_override = null
 
 
+func _apply_silhouette_enabled() -> void:
+	var mat: ShaderMaterial = _ensure_unique_outline_material()
+	if mat == null:
+		return
+	if occlusion_silhouette_enabled:
+		if _silhouette_mat == null:
+			_silhouette_mat = ShaderMaterial.new()
+			_silhouette_mat.resource_local_to_scene = true
+			_silhouette_mat.shader = SILHOUETTE_SHADER
+		_silhouette_mat.render_priority = -1
+		mat.render_priority = 0
+		mat.next_pass = _silhouette_mat
+		sync_outline()
+	else:
+		if mat.next_pass == _silhouette_mat:
+			mat.next_pass = null
+
+
 func _update_shader_params() -> void:
 	if _outline_mat == null:
 		return
@@ -161,3 +216,10 @@ func _update_shader_params() -> void:
 	elif billboard == BaseMaterial3D.BILLBOARD_FIXED_Y:
 		b_mode = 2
 	_outline_mat.set_shader_parameter(&"billboard_mode", b_mode)
+
+	if _silhouette_mat != null:
+		_silhouette_mat.set_shader_parameter(&"silhouette_color", silhouette_color)
+		_silhouette_mat.set_shader_parameter(&"silhouette_outline_color", silhouette_outline_color)
+		_silhouette_mat.set_shader_parameter(&"outline_width", outline_width)
+		_silhouette_mat.set_shader_parameter(&"alpha_threshold", outline_alpha_threshold)
+		_silhouette_mat.set_shader_parameter(&"billboard_mode", b_mode)

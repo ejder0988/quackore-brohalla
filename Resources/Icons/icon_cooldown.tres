@@ -1,7 +1,7 @@
-[gd_resource type="AtlasTexture" format=3]
+[gd_resource type="AtlasTexture" format=3 uid="uid://b5orhmmxwutli"]
 
-[ext_resource type="Texture2D" uid="uid://4hpek1ka2qtb" path="res://Sprites/Character/Smalls.png" id="1_smalls"]
+[ext_resource type="Texture2D" uid="uid://by7v13om3oy5y" path="res://Sprites/Icon 1.png" id="1_icons"]
 
 [resource]
-atlas = ExtResource("1_smalls")
-region = Rect2(144, 480, 16, 16)
+atlas = ExtResource("1_icons")
+region = Rect2(96, 144, 16, 16)

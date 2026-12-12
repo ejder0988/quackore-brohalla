@@ -11,6 +11,8 @@ enum IntroPhase {
 	DONE
 }
 
+const DEFAULT_SKIP_FONT: Font = preload("res://Fonts/ka1.ttf")
+
 @export var grid_map_path: NodePath
 @export var player_path: NodePath
 @export var spawner_path: NodePath
@@ -28,6 +30,12 @@ enum IntroPhase {
 
 @export_group("Maç Başlangıcı Dengesi")
 @export var opening_grace_duration: float = 2.0
+
+@export_group("Skip Yazısı (UI)")
+@export var show_skip_prompt: bool = true
+@export var skip_prompt_font: Font = DEFAULT_SKIP_FONT
+@export var skip_prompt_text: String = "SPACE"
+@export var skip_prompt_font_size: int = 34
 
 var _phase: IntroPhase = IntroPhase.INACTIVE
 var _grid_map: GridMap = null
@@ -50,6 +58,10 @@ var _orbit_wide_size: float = 20.0
 var _orbit_start_yaw: float = 45.0
 var _transition_start_transform: Transform3D = Transform3D.IDENTITY
 var _transition_start_size: float = 20.0
+var _skip_prompt_layer: CanvasLayer = null
+var _skip_prompt_label: Label = null
+var _skip_prompt_tween: Tween = null
+var _skip_prompt_pulse_tween: Tween = null
 
 
 func _ready() -> void:
@@ -139,6 +151,7 @@ func _begin_intro_sequence() -> void:
 
 	_phase = IntroPhase.ORBIT
 	intro_started.emit()
+	_show_skip_prompt()
 
 	if _active_tween != null and _active_tween.is_valid():
 		_active_tween.kill()
@@ -181,6 +194,7 @@ func _start_transition_to_player(was_skipped: bool) -> void:
 		return
 
 	_phase = IntroPhase.TRANSITION
+	_hide_skip_prompt()
 	_transition_start_transform = _intro_camera.global_transform.orthonormalized()
 	_transition_start_size = _intro_camera.size
 
@@ -212,6 +226,7 @@ func _finish_intro() -> void:
 	if _phase == IntroPhase.DONE:
 		return
 	_phase = IntroPhase.DONE
+	_hide_skip_prompt(true)
 
 	if _active_tween != null and _active_tween.is_valid():
 		_active_tween.kill()
@@ -365,3 +380,96 @@ func _resolve_references() -> void:
 				if child is EnemySpawner:
 					_spawner = child as EnemySpawner
 					break
+
+
+func _exit_tree() -> void:
+	_hide_skip_prompt(true)
+
+
+func _show_skip_prompt() -> void:
+	if not allow_skip_intro or not show_skip_prompt:
+		return
+	_hide_skip_prompt(true)
+
+	_skip_prompt_layer = CanvasLayer.new()
+	_skip_prompt_layer.name = "IntroSkipPromptLayer"
+	_skip_prompt_layer.layer = 90
+	add_child(_skip_prompt_layer)
+
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skip_prompt_layer.add_child(root)
+
+	_skip_prompt_label = Label.new()
+	_skip_prompt_label.text = skip_prompt_text
+	_skip_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_skip_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_skip_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skip_prompt_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_skip_prompt_label.offset_top = -124.0
+	_skip_prompt_label.offset_bottom = -48.0
+
+	var font_to_use: Font = skip_prompt_font if skip_prompt_font != null else DEFAULT_SKIP_FONT
+	if font_to_use != null:
+		_skip_prompt_label.add_theme_font_override("font", font_to_use)
+	_skip_prompt_label.add_theme_font_size_override("font_size", skip_prompt_font_size)
+	_skip_prompt_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.96))
+	_skip_prompt_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
+	_skip_prompt_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
+	_skip_prompt_label.add_theme_constant_override("outline_size", 6)
+	_skip_prompt_label.add_theme_constant_override("shadow_offset_x", 0)
+	_skip_prompt_label.add_theme_constant_override("shadow_offset_y", 4)
+	_skip_prompt_label.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	root.add_child(_skip_prompt_label)
+
+	_skip_prompt_tween = create_tween()
+	_skip_prompt_tween.tween_property(_skip_prompt_label, "modulate:a", 1.0, 0.25) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_skip_prompt_tween.tween_callback(_start_skip_prompt_pulse)
+
+
+func _start_skip_prompt_pulse() -> void:
+	if not is_instance_valid(_skip_prompt_label):
+		return
+	if _skip_prompt_pulse_tween != null and _skip_prompt_pulse_tween.is_valid():
+		_skip_prompt_pulse_tween.kill()
+	_skip_prompt_pulse_tween = create_tween().set_loops()
+	_skip_prompt_pulse_tween.tween_property(_skip_prompt_label, "modulate:a", 0.52, 0.65) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_skip_prompt_pulse_tween.tween_property(_skip_prompt_label, "modulate:a", 1.0, 0.65) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _hide_skip_prompt(immediate: bool = false) -> void:
+	if _skip_prompt_pulse_tween != null and _skip_prompt_pulse_tween.is_valid():
+		_skip_prompt_pulse_tween.kill()
+	_skip_prompt_pulse_tween = null
+
+	if _skip_prompt_tween != null and _skip_prompt_tween.is_valid():
+		_skip_prompt_tween.kill()
+	_skip_prompt_tween = null
+
+	if not is_instance_valid(_skip_prompt_layer):
+		_skip_prompt_layer = null
+		_skip_prompt_label = null
+		return
+
+	if immediate or not is_instance_valid(_skip_prompt_label):
+		_skip_prompt_layer.queue_free()
+		_skip_prompt_layer = null
+		_skip_prompt_label = null
+		return
+
+	var layer_to_free: CanvasLayer = _skip_prompt_layer
+	var lbl_to_fade: Label = _skip_prompt_label
+	_skip_prompt_layer = null
+	_skip_prompt_label = null
+
+	var fade_tw: Tween = create_tween()
+	fade_tw.tween_property(lbl_to_fade, "modulate:a", 0.0, 0.18) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fade_tw.tween_callback(func() -> void:
+		if is_instance_valid(layer_to_free):
+			layer_to_free.queue_free()
+	)

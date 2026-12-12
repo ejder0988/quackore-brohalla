@@ -9,6 +9,8 @@ const ICON_DAMAGE: Texture2D = preload("res://Resources/Icons/icon_damage.tres")
 const ICON_SPEED: Texture2D = preload("res://Resources/Icons/icon_speed.tres")
 const ICON_DODGE: Texture2D = preload("res://Resources/Icons/icon_dodge.tres")
 const ICON_SHIELD: Texture2D = preload("res://Resources/Icons/icon_shield.tres")
+const ICON_INSTANT_DEATH: Texture2D = preload("res://Resources/Icons/icon_instant_death.tres")
+const ICON_KING_RECRUIT: Texture2D = preload("res://Resources/Icons/icon_king_recruit.tres")
 const ICON_COOLDOWN: Texture2D = preload("res://Resources/Icons/icon_cooldown.tres")
 
 const CARD_SIZE: Vector2 = Vector2(236.0, 336.0)
@@ -199,10 +201,12 @@ func _create_class_card_slot(
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview_frame.add_child(tex_rect)
 
-	# Açıklama yok — sadece geçici ikonlar + sayısal değerler (2x2 modern grid)
+	# Açıklama yok — sadece ikonlar + sayısal değerler (2x2 modern grid)
 	var lvl_stats: UnitStats = profile.create_unit_stats(1)
 	var dodge_pct: int = int(round(profile.get_effective_dodge_chance(1) * 100.0))
 	var block_pct: int = int(round(profile.get_effective_auto_block_chance(1) * 100.0))
+	var instadeath_pct: int = int(round(profile.get_effective_instant_death_chance(1) * 100.0))
+	var king_recruit_pct: int = int(round(profile.get_effective_recruit_chance_bonus(1) * 100.0))
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -216,10 +220,15 @@ func _create_class_card_slot(
 	grid.add_child(_create_stat_chip(ICON_HP, _fmt_num(lvl_stats.max_hp)))
 	grid.add_child(_create_stat_chip(ICON_DAMAGE, _fmt_num(lvl_stats.damage)))
 	grid.add_child(_create_stat_chip(ICON_SPEED, _fmt_num(lvl_stats.move_speed)))
-	if dodge_pct > 0:
-		grid.add_child(_create_stat_chip(ICON_DODGE, "%%%d" % dodge_pct))
-	elif profile.can_block() and block_pct > 0:
+	if profile.can_block() and block_pct > 0:
 		grid.add_child(_create_stat_chip(ICON_SHIELD, "%%%d" % block_pct))
+	elif instadeath_pct > 0:
+		grid.add_child(_create_stat_chip(ICON_INSTANT_DEATH, "%%%d" % instadeath_pct))
+	elif king_recruit_pct > 0:
+		var total_rec: int = mini(100, 25 + king_recruit_pct)
+		grid.add_child(_create_stat_chip(ICON_KING_RECRUIT, "%%%d" % total_rec))
+	elif dodge_pct > 0:
+		grid.add_child(_create_stat_chip(ICON_DODGE, "%%%d" % dodge_pct))
 	else:
 		grid.add_child(_create_stat_chip(ICON_COOLDOWN, "%.2fs" % lvl_stats.attack_cooldown))
 

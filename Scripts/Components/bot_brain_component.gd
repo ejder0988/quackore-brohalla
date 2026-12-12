@@ -18,11 +18,11 @@ enum BotState {
 @export var early_farm_duration: float = 3.0
 @export var wall_probe_distance: float = 2.4
 
-@export_group("Rakip Lider Avantajları")
-@export var rival_leader_hp_multiplier: float = 1.55
-@export var rival_leader_damage_multiplier: float = 1.30
-@export var rival_leader_speed_multiplier: float = 1.12
-@export var rival_leader_block_bonus: float = 0.18
+@export_group("Rakip Lider Avantajları (Fallback)")
+@export var rival_leader_hp_multiplier: float = 1.15
+@export var rival_leader_damage_multiplier: float = 1.05
+@export var rival_leader_speed_multiplier: float = 1.02
+@export var rival_leader_block_bonus: float = 0.08
 
 @export_group("Akıllı Karar ve Sürü Koordinasyonu")
 @export var isolated_prey_check_radius: float = 4.2

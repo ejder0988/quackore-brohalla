@@ -7,10 +7,14 @@ static var _shared_spark_box: BoxMesh = null
 static var _shared_flash_box: BoxMesh = null
 static var _shared_blood_drop_box: BoxMesh = null
 static var _shared_clash_ring: ArrayMesh = null
+static var _shared_dodge_streak_box: BoxMesh = null
 static var _hit_mat_cache: Dictionary = {}
 static var _blood_decal_textures: Array[ImageTexture] = []
 static var _active_blood_decals: Array[Decal] = []
-const MAX_BLOOD_DECALS: int = 110
+static var _gib_slice_cache: Dictionary = {}
+static var _active_gibs: Array[SpriteGibPiece] = []
+const MAX_BLOOD_DECALS: int = 220
+const MAX_ACTIVE_GIBS: int = 120
 
 
 static func _get_hit_box() -> BoxMesh:
@@ -36,6 +40,13 @@ static func _get_flash_box() -> BoxMesh:
 		_shared_flash_box = BoxMesh.new()
 		_shared_flash_box.size = Vector3(0.38, 0.38, 0.38)
 	return _shared_flash_box
+
+
+static func _get_dodge_streak_box() -> BoxMesh:
+	if _shared_dodge_streak_box == null:
+		_shared_dodge_streak_box = BoxMesh.new()
+		_shared_dodge_streak_box.size = Vector3(0.055, 0.045, 1.0)
+	return _shared_dodge_streak_box
 
 
 static func _get_blood_drop_box() -> BoxMesh:
@@ -373,22 +384,23 @@ static func spawn_dodge_puff(parent: Node, world_pos: Vector3) -> void:
 	cleanup.tween_callback(dust.queue_free)
 
 
-## Ultra Instinct (Anubis tarzı) ani sıyrılma: eski konumdan yeni konuma ardıl hayalet silüetler + şok halkası.
+## Ultra Instinct (Anubis tarzı) ani sıyrılma: eski konumdan yeni konuma ardıl hayalet silüetler + hız çizgileri + şok halkası.
 static func spawn_ultra_instinct_dodge(
 	parent: Node,
 	start_pos: Vector3,
 	end_pos: Vector3,
-	source_sprite: Sprite3D
+	source_sprite: Sprite3D,
+	is_player: bool = false
 ) -> void:
 	if not is_instance_valid(parent):
 		return
 	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
 		return
 
-	# 1. Eski konumdan yeni konuma 4 adet parlayan gümüş/camgöbeği hayalet silüet (afterimage)
+	# 1. Eski konumdan yeni konuma parlayan gümüş/camgöbeği hayalet silüetler (afterimage)
 	if is_instance_valid(source_sprite) and source_sprite.texture != null:
 		var sprite_local_offset: Vector3 = source_sprite.position
-		var ghost_count: int = 4
+		var ghost_count: int = 5 if is_player else 4
 		for i: int in range(ghost_count):
 			var t: float = float(i) / float(ghost_count)
 			var ghost_pos: Vector3 = start_pos.lerp(end_pos, t) + sprite_local_offset
@@ -411,23 +423,60 @@ static func spawn_ultra_instinct_dodge(
 			ghost.render_priority = 6
 
 			# İlk iz daha soluk mavi-gümüş, son iz daha parlak beyaz-camgöbeği
-			var start_alpha: float = lerpf(0.72, 0.42, t)
-			var tint: Color = Color(0.72, 0.96, 1.55, start_alpha).lerp(Color(1.45, 1.65, 1.95, start_alpha), t)
+			var start_alpha: float = lerpf(0.82 if is_player else 0.72, 0.45, t)
+			var tint: Color = Color(0.68, 0.96, 1.65, start_alpha).lerp(Color(1.55, 1.85, 2.2, start_alpha), t)
 			ghost.modulate = tint
 
 			parent.add_child(ghost)
 			ghost.global_position = ghost_pos
-			ghost.scale = Vector3(source_sprite.scale.x * 1.18, source_sprite.scale.y * 0.92, source_sprite.scale.z)
+			ghost.scale = Vector3(source_sprite.scale.x * 1.24, source_sprite.scale.y * 0.88, source_sprite.scale.z)
 
-			var fade_dur: float = lerpf(0.26, 0.16, t)
+			var fade_dur: float = lerpf(0.30 if is_player else 0.25, 0.17, t)
 			var tw: Tween = ghost.create_tween().set_parallel(true)
 			tw.tween_property(ghost, "modulate:a", 0.0, fade_dur) \
 				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(ghost, "scale", source_sprite.scale * 0.94, fade_dur) \
+			tw.tween_property(ghost, "scale", source_sprite.scale * 0.92, fade_dur) \
 				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			tw.chain().tween_callback(ghost.queue_free)
 
-	# 2. Çıkış noktasında keskin dikey hız halkası (sonic snap ring)
+	# 2. Hareket hattı boyunca keskin rüzgar / hız çizgileri (dodge animasyonu olmadan hız hissiyatı)
+	var dash_delta: Vector3 = end_pos - start_pos
+	dash_delta.y = 0.0
+	var dash_len: float = dash_delta.length()
+	if dash_len > 0.15:
+		var dash_dir: Vector3 = dash_delta / dash_len
+		var perp_dir := Vector3(-dash_dir.z, 0.0, dash_dir.x)
+		var streak_count: int = 3 if is_player else 2
+		for s_idx: int in range(streak_count):
+			var streak := MeshInstance3D.new()
+			streak.layers = 4
+			streak.mesh = _get_dodge_streak_box()
+			streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+			var streak_mat := StandardMaterial3D.new()
+			streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			streak_mat.albedo_color = Color(1.55, 2.25, 2.85, 0.88 if is_player else 0.72)
+			streak.material_override = streak_mat
+
+			parent.add_child(streak)
+			var y_off: float = 0.26 + float(s_idx) * 0.24
+			var side_off: float = (float(s_idx) - float(streak_count - 1) * 0.5) * 0.18
+			var mid_pos: Vector3 = start_pos.lerp(end_pos, 0.45) + Vector3(0.0, y_off, 0.0) + perp_dir * side_off
+			streak.global_position = mid_pos
+			streak.rotation.y = atan2(dash_dir.x, dash_dir.z)
+			streak.scale = Vector3(1.0, 1.0, maxf(0.45, dash_len * 0.95))
+
+			var s_tw: Tween = streak.create_tween().set_parallel(true)
+			s_tw.tween_property(streak, "global_position", end_pos + Vector3(0.0, y_off, 0.0) + perp_dir * side_off, 0.14) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			s_tw.tween_property(streak, "scale:z", 0.08, 0.16) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			s_tw.tween_property(streak_mat, "albedo_color:a", 0.0, 0.16) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			s_tw.chain().tween_callback(streak.queue_free)
+
+	# 3. Çıkış noktasında keskin dikey hız halkası (sonic snap ring)
 	if particles_globally_enabled:
 		var ring := MeshInstance3D.new()
 		ring.layers = 4
@@ -438,40 +487,39 @@ static func spawn_ultra_instinct_dodge(
 		ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		ring_mat.albedo_color = Color(1.4, 2.2, 2.8, 0.88)
+		ring_mat.albedo_color = Color(1.55, 2.35, 3.0, 0.95 if is_player else 0.85)
 		ring.material_override = ring_mat
 
 		parent.add_child(ring)
 		ring.global_position = start_pos + Vector3(0.0, 0.14, 0.0)
-		ring.scale = Vector3(0.22, 1.0, 0.22)
+		ring.scale = Vector3(0.24, 1.0, 0.24)
 
+		var target_ring_scale: float = 1.78 if is_player else 1.45
 		var ring_tw: Tween = ring.create_tween().set_parallel(true)
-		ring_tw.tween_property(ring, "scale", Vector3(1.45, 1.0, 1.45), 0.18) \
+		ring_tw.tween_property(ring, "scale", Vector3(target_ring_scale, 1.0, target_ring_scale), 0.20) \
 			.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		ring_tw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.18) \
+		ring_tw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.20) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		ring_tw.chain().tween_callback(ring.queue_free)
 
-		# 3. Hızlı gümüş-camgöbeği kıvılcım çizgisi
+		# 4. Hızlı gümüş-camgöbeği kıvılcım çizgisi
 		var sparks := CPUParticles3D.new()
 		sparks.layers = 4
 		sparks.mesh = _get_hit_box()
 		sparks.material_override = _get_hit_material(Color(0.55, 0.92, 1.0, 1.0))
-		var dash_vec: Vector3 = end_pos - start_pos
-		dash_vec.y = 0.0
-		var burst_dir: Vector3 = (-dash_vec.normalized()) if dash_vec.length_squared() > 0.001 else Vector3.UP
+		var burst_dir: Vector3 = (-dash_delta.normalized()) if dash_delta.length_squared() > 0.001 else Vector3.UP
 		sparks.one_shot = true
 		sparks.emitting = false
 		sparks.explosiveness = 1.0
-		sparks.amount = 10
-		sparks.lifetime = 0.20
+		sparks.amount = 14 if is_player else 10
+		sparks.lifetime = 0.22
 		sparks.direction = Vector3(burst_dir.x, 0.25, burst_dir.z).normalized()
-		sparks.spread = 42.0
-		sparks.initial_velocity_min = 2.6
-		sparks.initial_velocity_max = 5.4
+		sparks.spread = 46.0
+		sparks.initial_velocity_min = 2.8
+		sparks.initial_velocity_max = 5.8
 		sparks.gravity = Vector3(0.0, -2.0, 0.0)
-		sparks.scale_amount_min = 0.45
-		sparks.scale_amount_max = 0.95
+		sparks.scale_amount_min = 0.48
+		sparks.scale_amount_max = 1.0
 		sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		parent.add_child(sparks)
@@ -509,15 +557,15 @@ static func spawn_blood_splash(
 		blood.one_shot = true
 		blood.emitting = false
 		blood.explosiveness = 0.92
-		blood.amount = 12 if is_lethal else 7
-		blood.lifetime = 0.34 if is_lethal else 0.28
+		blood.amount = 24 if is_lethal else 7
+		blood.lifetime = 0.44 if is_lethal else 0.28
 		blood.direction = Vector3(flat_dir.x, 0.42, flat_dir.z).normalized()
-		blood.spread = 38.0
+		blood.spread = 52.0 if is_lethal else 38.0
 		blood.initial_velocity_min = 1.9
-		blood.initial_velocity_max = 4.2 if is_lethal else 3.3
+		blood.initial_velocity_max = 4.8 if is_lethal else 3.3
 		blood.gravity = Vector3(0.0, -14.5, 0.0)
-		blood.scale_amount_min = 0.55
-		blood.scale_amount_max = 1.2 if is_lethal else 1.0
+		blood.scale_amount_min = 0.65 if is_lethal else 0.55
+		blood.scale_amount_max = 1.45 if is_lethal else 1.0
 		blood.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		parent.add_child(blood)
@@ -530,23 +578,39 @@ static func spawn_blood_splash(
 
 	# 2. Zemine düşen kan lekeleri (Decal, sadece zemin layer 1'e yansır)
 	var perp := Vector3(-flat_dir.z, 0.0, flat_dir.x)
-	var main_offset: Vector3 = flat_dir * randf_range(0.25, 0.72) + perp * randf_range(-0.26, 0.26)
-	var main_size: float = randf_range(1.05, 1.45) if is_lethal else randf_range(0.85, 1.20)
-	_spawn_ground_blood_decal(parent, world_pos + main_offset, main_size, 0.07)
+	if is_lethal:
+		# Ölen düşmanın tam altında yere yayılan büyük kan gölü
+		var pool_offset := Vector3(randf_range(-0.18, 0.18), 0.0, randf_range(-0.18, 0.18))
+		var pool_size: float = randf_range(1.85, 2.55)
+		_spawn_ground_blood_decal(parent, world_pos + pool_offset, pool_size, 0.05, 0.65)
 
-	# İkincil sıçrama damlaları (her vuruşta 1, öldürücü vuruşta 2 ekstra leke)
-	var extra_count: int = 2 if is_lethal else 1
-	for k: int in range(extra_count):
+		# Darbe yönünde fışkıran ana kan birikintisi
+		var main_offset: Vector3 = flat_dir * randf_range(0.35, 0.95) + perp * randf_range(-0.35, 0.35)
+		var main_size: float = randf_range(1.45, 2.05)
+		_spawn_ground_blood_decal(parent, world_pos + main_offset, main_size, 0.08, 0.42)
+
+		# Etrafa ve darbe yönüne yayılan bol miktarda ek kan lekeleri
+		for k: int in range(6):
+			var spread_dir: Vector3 = flat_dir * randf_range(-0.45, 1.85) + perp * randf_range(-1.15, 1.15)
+			var extra_size: float = randf_range(0.65, 1.35)
+			_spawn_ground_blood_decal(parent, world_pos + spread_dir, extra_size, 0.10 + float(k) * 0.045, 0.32)
+	else:
+		var main_offset: Vector3 = flat_dir * randf_range(0.25, 0.72) + perp * randf_range(-0.26, 0.26)
+		var main_size: float = randf_range(0.85, 1.20)
+		_spawn_ground_blood_decal(parent, world_pos + main_offset, main_size, 0.07)
+
+		# İkincil sıçrama damlası
 		var extra_offset: Vector3 = flat_dir * randf_range(0.45, 1.25) + perp * randf_range(-0.55, 0.55)
-		var extra_size: float = randf_range(0.48, 0.82) if is_lethal else randf_range(0.42, 0.68)
-		_spawn_ground_blood_decal(parent, world_pos + extra_offset, extra_size, 0.11 + float(k) * 0.04)
+		var extra_size: float = randf_range(0.42, 0.68)
+		_spawn_ground_blood_decal(parent, world_pos + extra_offset, extra_size, 0.11)
 
 
 static func _spawn_ground_blood_decal(
 	parent: Node,
 	approx_pos: Vector3,
 	splat_size: float,
-	appear_delay: float
+	appear_delay: float,
+	grow_duration: float = 0.14
 ) -> void:
 	# Geçersiz referansları temizle ve maksimum leke sınırını koru
 	var i: int = _active_blood_decals.size() - 1
@@ -597,7 +661,7 @@ static func _spawn_ground_blood_decal(
 
 	var tw: Tween = decal.create_tween()
 	tw.tween_interval(appear_delay)
-	tw.tween_property(decal, "scale", Vector3.ONE, 0.14) \
+	tw.tween_property(decal, "scale", Vector3.ONE, grow_duration) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(decal, "modulate:a", 0.95, 0.10)
 	tw.tween_interval(55.0)
@@ -607,3 +671,298 @@ static func _spawn_ground_blood_decal(
 		if is_instance_valid(decal):
 			decal.queue_free()
 	)
+
+
+## Ölen düşmanın sprite'ını kafa, kollar, gövde ve bacaklara ayırıp yere savurur; yerde kalıp sonra kaybolur.
+static func spawn_enemy_dismemberment(
+	parent: Node,
+	source_sprite: Sprite3D,
+	hit_direction: Vector3 = Vector3.ZERO,
+	tint_override: Color = Color(0.0, 0.0, 0.0, 0.0),
+	stay_duration: float = 6.0,
+	fade_duration: float = 1.0
+) -> bool:
+	if not is_instance_valid(parent) or not is_instance_valid(source_sprite):
+		return false
+	if source_sprite.texture == null:
+		return false
+
+	var slices: Array[Dictionary] = _get_or_build_gib_slices(source_sprite)
+	if slices.is_empty():
+		return false
+
+	# Geçersiz referansları temizle ve maksimum parça sınırını koru
+	var idx_clean: int = _active_gibs.size() - 1
+	while idx_clean >= 0:
+		if not is_instance_valid(_active_gibs[idx_clean]):
+			_active_gibs.remove_at(idx_clean)
+		idx_clean -= 1
+
+	while _active_gibs.size() + slices.size() > MAX_ACTIVE_GIBS and not _active_gibs.is_empty():
+		var oldest: SpriteGibPiece = _active_gibs.pop_front() as SpriteGibPiece
+		if is_instance_valid(oldest):
+			oldest.force_fade_out(0.35)
+
+	var sprite_world_pos: Vector3 = source_sprite.global_position
+	var sprite_scale: Vector3 = source_sprite.scale
+	var px_size: float = source_sprite.pixel_size
+	var flip_sign: float = -1.0 if source_sprite.flip_h else 1.0
+
+	# Kamera sağ yönünü al (parçaların tam karakterin silüetinden kopması için)
+	var cam_right: Vector3 = Vector3.RIGHT
+	var vp: Viewport = parent.get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	if is_instance_valid(cam):
+		var cr: Vector3 = cam.global_transform.basis.x
+		cr.y = 0.0
+		if cr.length_squared() > 0.0001:
+			cam_right = cr.normalized()
+
+	var flat_hit := Vector3(hit_direction.x, 0.0, hit_direction.z)
+	if flat_hit.length_squared() > 0.0001:
+		flat_hit = flat_hit.normalized()
+	else:
+		var ang: float = randf_range(0.0, TAU)
+		flat_hit = Vector3(cos(ang), 0.0, sin(ang))
+
+	var base_tint: Color = tint_override if tint_override.a > 0.01 else Color(source_sprite.modulate.r, source_sprite.modulate.g, source_sprite.modulate.b, 1.0)
+	base_tint.a = 1.0
+
+	for i: int in range(slices.size()):
+		var entry: Dictionary = slices[i]
+		var part_name: String = str(entry["part"])
+		var piece_tex: ImageTexture = entry["texture"] as ImageTexture
+		var offset_px: Vector2 = entry["offset_px"] as Vector2
+		if piece_tex == null:
+			continue
+
+		var is_heavy: bool = (part_name == "torso" or part_name == "head")
+		var piece := SpriteGibPiece.new()
+		parent.add_child(piece)
+		piece.setup_piece(piece_tex, px_size, sprite_scale, source_sprite.flip_h, base_tint, is_heavy)
+
+		var world_offset: Vector3 = (
+			cam_right * (offset_px.x * flip_sign * px_size * sprite_scale.x)
+			+ Vector3.UP * (offset_px.y * px_size * sprite_scale.y)
+		)
+		piece.global_position = sprite_world_pos + world_offset
+
+		# Roblox tarzı eklem kopması: havai fişek gibi uçmak yerine yerinden ağır ve tok şekilde dağılıp yere yığılma
+		var rand_angle: float = randf_range(0.0, TAU)
+		var radial_dir := Vector3(cos(rand_angle), 0.0, sin(rand_angle))
+		var knock_dir: Vector3 = flat_hit
+		var fall_side: float = -1.0 if (knock_dir.dot(cam_right) >= 0.0) else 1.0
+		var horiz_vel: Vector3 = Vector3.ZERO
+		var up_speed: float = 1.6
+		var ang_vel: float = 0.0
+		var rest_angle: float = fall_side * randf_range(1.25, 1.65)
+
+		match part_name:
+			"head":
+				# Kafa omuzdan hafifçe fırlayıp ağır bir yayla düşer ve yuvarlanır
+				horiz_vel = knock_dir * randf_range(1.1, 2.0) + radial_dir * randf_range(0.5, 1.2)
+				up_speed = randf_range(2.6, 3.8)
+				ang_vel = fall_side * randf_range(6.5, 10.5)
+				rest_angle = fall_side * randf_range(1.1, 2.2)
+			"torso":
+				# Gövde en ağır parça: çok yükselmeden darbe yönüne devrilir
+				horiz_vel = knock_dir * randf_range(0.8, 1.5) + radial_dir * randf_range(0.2, 0.6)
+				up_speed = randf_range(1.1, 1.9)
+				ang_vel = fall_side * randf_range(3.5, 5.5)
+				rest_angle = fall_side * randf_range(1.42, 1.62)
+			"arm_l":
+				horiz_vel = -cam_right * flip_sign * randf_range(1.2, 2.2) + knock_dir * randf_range(0.6, 1.3) + radial_dir * 0.4
+				up_speed = randf_range(1.6, 2.6)
+				ang_vel = randf_range(5.0, 9.0)
+				rest_angle = randf_range(1.2, 1.75)
+			"arm_r":
+				horiz_vel = cam_right * flip_sign * randf_range(1.2, 2.2) + knock_dir * randf_range(0.6, 1.3) + radial_dir * 0.4
+				up_speed = randf_range(1.6, 2.6)
+				ang_vel = -randf_range(5.0, 9.0)
+				rest_angle = -randf_range(1.2, 1.75)
+			"leg_l":
+				# Bacaklar yere yakın kopar, yana açılıp hızla zemine sürtünerek durur
+				horiz_vel = -cam_right * flip_sign * randf_range(0.9, 1.7) + knock_dir * randf_range(0.4, 1.0) + radial_dir * 0.45
+				up_speed = randf_range(0.8, 1.6)
+				ang_vel = randf_range(4.0, 7.5)
+				rest_angle = randf_range(1.3, 1.75)
+			"leg_r":
+				horiz_vel = cam_right * flip_sign * randf_range(0.9, 1.7) + knock_dir * randf_range(0.4, 1.0) + radial_dir * 0.45
+				up_speed = randf_range(0.8, 1.6)
+				ang_vel = -randf_range(4.0, 7.5)
+				rest_angle = -randf_range(1.3, 1.75)
+
+		var launch_vel := Vector3(horiz_vel.x, up_speed, horiz_vel.z)
+		var piece_stay: float = stay_duration + randf_range(-0.6, 1.1)
+		piece.launch(launch_vel, ang_vel, rest_angle, piece_stay, fade_duration)
+		_active_gibs.append(piece)
+
+	return true
+
+
+static func _get_or_build_gib_slices(source_sprite: Sprite3D) -> Array[Dictionary]:
+	var tex: Texture2D = source_sprite.texture
+	if tex == null:
+		return []
+
+	var frame_rect: Rect2i = _compute_sprite_frame_rect(source_sprite)
+	if frame_rect.size.x <= 0 or frame_rect.size.y <= 0:
+		return []
+
+	var cache_key: String = "%d_%d_%d_%d_%d" % [
+		tex.get_rid().get_id(),
+		frame_rect.position.x,
+		frame_rect.position.y,
+		frame_rect.size.x,
+		frame_rect.size.y
+	]
+	if _gib_slice_cache.has(cache_key):
+		return _gib_slice_cache[cache_key] as Array[Dictionary]
+
+	var src_img: Image = tex.get_image()
+	if src_img == null:
+		return []
+	if src_img.is_compressed():
+		src_img.decompress()
+	if src_img.get_format() != Image.FORMAT_RGBA8:
+		src_img.convert(Image.FORMAT_RGBA8)
+
+	var fw: int = frame_rect.size.x
+	var fh: int = frame_rect.size.y
+	var frame_img: Image = src_img.get_region(frame_rect)
+
+	# Karakterin kare içindeki sıkı piksel sınırlarını (bounding box) bul
+	var min_x: int = fw
+	var min_y: int = fh
+	var max_x: int = -1
+	var max_y: int = -1
+	for y: int in range(fh):
+		for x: int in range(fw):
+			if frame_img.get_pixel(x, y).a > 0.1:
+				if x < min_x: min_x = x
+				if x > max_x: max_x = x
+				if y < min_y: min_y = y
+				if y > max_y: max_y = y
+
+	var result: Array[Dictionary] = []
+	if max_x < min_x or max_y < min_y:
+		_gib_slice_cache[cache_key] = result
+		return result
+
+	var bw: float = float(max_x - min_x + 1)
+	var bh: float = float(max_y - min_y + 1)
+
+	# Kafa, sol kol, gövde, sağ kol, sol bacak, sağ bacak dilimleri (normalize bounding box koordinatları)
+	var slice_defs: Array[Dictionary] = [
+		{"part": "head",  "x0": 0.00, "x1": 1.00, "y0": 0.00, "y1": 0.30},
+		{"part": "arm_l", "x0": 0.00, "x1": 0.36, "y0": 0.30, "y1": 0.65},
+		{"part": "torso", "x0": 0.36, "x1": 0.64, "y0": 0.30, "y1": 0.65},
+		{"part": "arm_r", "x0": 0.64, "x1": 1.00, "y0": 0.30, "y1": 0.65},
+		{"part": "leg_l", "x0": 0.00, "x1": 0.50, "y0": 0.65, "y1": 1.00},
+		{"part": "leg_r", "x0": 0.50, "x1": 1.00, "y0": 0.65, "y1": 1.00}
+	]
+
+	var frame_center_x: float = float(fw) * 0.5
+	var frame_center_y: float = float(fh) * 0.5
+
+	for def: Dictionary in slice_defs:
+		var sx0: int = clampi(min_x + int(floor(bw * float(def["x0"]))), min_x, max_x)
+		var sx1: int = clampi(min_x + int(ceil(bw * float(def["x1"]))) - 1, sx0, max_x)
+		var sy0: int = clampi(min_y + int(floor(bh * float(def["y0"]))), min_y, max_y)
+		var sy1: int = clampi(min_y + int(ceil(bh * float(def["y1"]))) - 1, sy0, max_y)
+
+		var p_min_x: int = sx1 + 1
+		var p_min_y: int = sy1 + 1
+		var p_max_x: int = sx0 - 1
+		var p_max_y: int = sy0 - 1
+		var opaque_count: int = 0
+
+		for py: int in range(sy0, sy1 + 1):
+			for px: int in range(sx0, sx1 + 1):
+				if frame_img.get_pixel(px, py).a > 0.1:
+					opaque_count += 1
+					if px < p_min_x: p_min_x = px
+					if px > p_max_x: p_max_x = px
+					if py < p_min_y: p_min_y = py
+					if py > p_max_y: p_max_y = py
+
+		if opaque_count < 2:
+			continue
+
+		var pw: int = p_max_x - p_min_x + 1
+		var ph: int = p_max_y - p_min_y + 1
+		# 1 piksellik siyah piksel-art dış çizgi (outline) için her kenarda 1px boşluk bırak
+		var piece_img := Image.create(pw + 2, ph + 2, false, Image.FORMAT_RGBA8)
+		piece_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+		for py: int in range(p_min_y, p_max_y + 1):
+			for px: int in range(p_min_x, p_max_x + 1):
+				var col: Color = frame_img.get_pixel(px, py)
+				if col.a > 0.1:
+					piece_img.set_pixel(px - p_min_x + 1, py - p_min_y + 1, col)
+
+		# Canlı karakterdeki 8-komşu siyah outline'ı parçaya işle
+		var outline_img: Image = piece_img.duplicate() as Image
+		var iw: int = pw + 2
+		var ih: int = ph + 2
+		for iy: int in range(ih):
+			for ix: int in range(iw):
+				if piece_img.get_pixel(ix, iy).a > 0.1:
+					continue
+				var has_neighbor: bool = false
+				for dy: int in range(-1, 2):
+					if has_neighbor:
+						break
+					for dx: int in range(-1, 2):
+						if dx == 0 and dy == 0:
+							continue
+						var nx: int = ix + dx
+						var ny: int = iy + dy
+						if nx >= 0 and nx < iw and ny >= 0 and ny < ih:
+							if piece_img.get_pixel(nx, ny).a > 0.1:
+								has_neighbor = true
+								break
+				if has_neighbor:
+					outline_img.set_pixel(ix, iy, Color(0.0, 0.0, 0.0, 1.0))
+
+		var piece_tex: ImageTexture = ImageTexture.create_from_image(outline_img)
+		var piece_cx: float = (float(p_min_x + p_max_x) * 0.5) + 0.5
+		var piece_cy: float = (float(p_min_y + p_max_y) * 0.5) + 0.5
+		# Image Y aşağı doğru artar; 3D Sprite3D Y yukarı doğru artar
+		var offset_px := Vector2(piece_cx - frame_center_x, frame_center_y - piece_cy)
+
+		result.append({
+			"part": str(def["part"]),
+			"texture": piece_tex,
+			"offset_px": offset_px
+		})
+
+	_gib_slice_cache[cache_key] = result
+	return result
+
+
+static func _compute_sprite_frame_rect(source_sprite: Sprite3D) -> Rect2i:
+	var tex: Texture2D = source_sprite.texture
+	if tex == null:
+		return Rect2i()
+
+	var tex_w: int = tex.get_width()
+	var tex_h: int = tex.get_height()
+	var base_rect := Rect2i(0, 0, tex_w, tex_h)
+	if source_sprite.region_enabled:
+		var r: Rect2 = source_sprite.region_rect
+		base_rect = Rect2i(int(round(r.position.x)), int(round(r.position.y)), int(round(r.size.x)), int(round(r.size.y)))
+
+	var hf: int = maxi(1, source_sprite.hframes)
+	var vf: int = maxi(1, source_sprite.vframes)
+	var clamped_frame: int = clampi(source_sprite.frame, 0, hf * vf - 1)
+	var col: int = clamped_frame % hf
+	var row: int = clamped_frame / hf
+	var cell_w: int = maxi(1, base_rect.size.x / hf)
+	var cell_h: int = maxi(1, base_rect.size.y / vf)
+
+	var rx: int = clampi(base_rect.position.x + col * cell_w, 0, maxi(0, tex_w - 1))
+	var ry: int = clampi(base_rect.position.y + row * cell_h, 0, maxi(0, tex_h - 1))
+	var rw: int = mini(cell_w, tex_w - rx)
+	var rh: int = mini(cell_h, tex_h - ry)
+	return Rect2i(rx, ry, rw, rh)

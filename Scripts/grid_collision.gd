@@ -77,6 +77,10 @@ func _resolve_cached_ground_material(orig_mat: Material, cache: Dictionary) -> S
 			return sm
 
 	if orig_mat is StandardMaterial3D:
+		# Eğer ground_detail_material üzerinde özel çim/yüzey dokusu tanımlıysa onu koru;
+		# yoksa eski StandardMaterial3D'nin dokusunu aktar.
+		if ground_detail_material.get_shader_parameter(&"albedo_texture") != null:
+			return ground_detail_material
 		var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
 		var tex_id: int = std_mat.albedo_texture.get_instance_id() if std_mat.albedo_texture != null else 0
 		var key: String = "%d_%s" % [tex_id, std_mat.albedo_color.to_html()]

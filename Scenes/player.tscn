@@ -13,6 +13,9 @@
 [ext_resource type="Script" uid="uid://d4nn5xj1a6lvw" path="res://Scripts/Components/bounce_animator_component.gd" id="10_bounce"]
 [ext_resource type="Script" uid="uid://bpe04k16ueq7t" path="res://Scripts/Components/step_dust_component.gd" id="11_dust"]
 [ext_resource type="Script" uid="uid://cpjsmmvgubnh5" path="res://Scripts/Components/sprite_outline_sync.gd" id="12_outline_sync"]
+[ext_resource type="AudioStream" uid="uid://bemy3awyvrakg" path="res://Sounds/hit4.wav" id="14_fd4e3"]
+[ext_resource type="AudioStream" uid="uid://cbgls015mde24" path="res://Sounds/dodge1.wav" id="14_h4iuc"]
+[ext_resource type="AudioStream" uid="uid://cnp1lf8tpr8ka" path="res://Sounds/dodge2.wav" id="15_fd4e3"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_f60y1"]
 
@@ -69,6 +72,11 @@ texture_filter = 0
 texture = ExtResource("3_vgqql")
 script = ExtResource("12_outline_sync")
 
+[node name="HealthBar3D" type="Node3D" parent="Sprite3D" unique_id=1359403618]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+script = ExtResource("7_bar")
+heart_y_offset = -0.26
+
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=2052721328]
 script = ExtResource("8_visual")
 
@@ -92,16 +100,14 @@ layers = 2
 script = ExtResource("9_facing")
 radius_offset = 0.68
 
-[node name="HealthBar3D" type="Node3D" parent="." unique_id=1359403618]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
-script = ExtResource("7_bar")
-
 [node name="HealthComponent" type="Node" parent="." unique_id=1433903439]
 script = ExtResource("4_health")
 
 [node name="MeleeCombatComponent" type="Node3D" parent="." unique_id=1248832665]
 script = ExtResource("5_combat")
 pre_attack_windup = 0.0
+hit_sounds = Array[AudioStream]([ExtResource("14_fd4e3")])
+dodge_sounds = Array[AudioStream]([ExtResource("14_h4iuc"), ExtResource("15_fd4e3")])
 
 [node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=1270052246]
 collision_layer = 0

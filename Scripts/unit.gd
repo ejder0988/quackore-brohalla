@@ -36,14 +36,14 @@ enum AIState {
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
 
-@export_group("Rakip Lider ve Ordu Avantajları")
-@export var rival_leader_hp_multiplier: float = 1.55
-@export var rival_leader_damage_multiplier: float = 1.30
-@export var rival_leader_speed_multiplier: float = 1.12
-@export var rival_leader_block_bonus: float = 0.18
-@export var rival_follower_hp_multiplier: float = 1.18
-@export var rival_follower_damage_multiplier: float = 1.15
-@export var rival_follower_speed_multiplier: float = 1.06
+@export_group("Rakip Lider ve Ordu Avantajları (Fallback)")
+@export var rival_leader_hp_multiplier: float = 1.15
+@export var rival_leader_damage_multiplier: float = 1.05
+@export var rival_leader_speed_multiplier: float = 1.02
+@export var rival_leader_block_bonus: float = 0.08
+@export var rival_follower_hp_multiplier: float = 1.00
+@export var rival_follower_damage_multiplier: float = 1.00
+@export var rival_follower_speed_multiplier: float = 1.00
 
 @export_group("Görsel Geri Bildirim")
 @export var show_facing_indicator: bool = true
@@ -73,7 +73,7 @@ var difficulty_damage_multiplier: float = 1.0
 @onready var melee_combat_component: MeleeCombatComponent = $MeleeCombatComponent
 @onready var faction_ring: FactionRing = $FactionRing
 @onready var facing_indicator: FacingIndicator = $FacingIndicator
-@onready var health_bar_3d: HealthBar3D = $HealthBar3D
+@onready var health_bar_3d: HealthBar3D = $Sprite3D/HealthBar3D
 
 var current_state: AIState = AIState.IDLE
 var facing_dir: Vector3 = Vector3.RIGHT
@@ -730,9 +730,9 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 		UnitClassProfile.UnitClassType.MEDIUM:
 			base_radius = follow_stop_distance * 1.05
 			forward_bias = 0.15
-		UnitClassProfile.UnitClassType.SPECIAL:
-			base_radius = follow_stop_distance * 1.10
-			forward_bias = 0.05
+		UnitClassProfile.UnitClassType.KING:
+			base_radius = follow_stop_distance * 1.15
+			forward_bias = -0.15
 
 	var ring_tier: int = idx / 6
 	var ring_radius: float = base_radius + float(ring_tier) * 1.15
@@ -808,12 +808,15 @@ func _apply_faction_visuals(faction_color: Color) -> void:
 	faction_ring.set_faction_color(faction_color)
 	facing_indicator.set_indicator_color(faction_color)
 
-	# Outline yerine birimlerin kendi modulate (base_tint) rengi kullanılır.
+	# Outline yerine birimlerin kendi modulate (base_tint) rengi kullanılır:
+	# - Rival olmayan tarafsızlar: hafif açık mavi
+	# - Oyuncu safına geçenler: direk beyaz
+	# - Rival bot liderleri ve askerleri: kırmızısız rastgele fraksiyon rengi
 	var base_tint: Color
 	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
-		base_tint = Color(0.95, 0.95, 0.97, 1.0)
+		base_tint = Color(0.42, 0.78, 1.0, 1.0)
 	elif faction_id == SquadManager.PLAYER_FACTION_ID:
-		base_tint = Color.WHITE.lerp(faction_color, 0.52)
+		base_tint = Color.WHITE
 	elif is_faction_leader:
 		base_tint = Color.WHITE.lerp(faction_color, 0.78)
 	else:
@@ -865,7 +868,12 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 	var spd_mult: float = 1.0
 	var block_bonus: float = 0.0
 
-	if apply_bonus:
+	if is_rival_faction and is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_rival_hp_multiplier"):
+		hp_mult = float(ProgressionManager.call("get_rival_hp_multiplier", apply_bonus))
+		dmg_mult = float(ProgressionManager.call("get_rival_damage_multiplier", apply_bonus))
+		spd_mult = float(ProgressionManager.call("get_rival_speed_multiplier", apply_bonus))
+		block_bonus = float(ProgressionManager.call("get_rival_block_bonus", apply_bonus))
+	elif apply_bonus:
 		hp_mult = rival_leader_hp_multiplier
 		dmg_mult = rival_leader_damage_multiplier
 		spd_mult = rival_leader_speed_multiplier
@@ -883,6 +891,7 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 	stats.max_hp_multiplier = maxf(0.1, hp_mult)
 	stats.damage_multiplier = maxf(0.1, dmg_mult)
 	stats.move_speed_multiplier = maxf(0.2, spd_mult)
+	stats.attack_cooldown_multiplier = 1.0
 
 	if faction_id == SquadManager.PLAYER_FACTION_ID:
 		if is_instance_valid(ProgressionManager):
@@ -891,8 +900,27 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 			if ProgressionManager.has_method("get_army_speed_multiplier"):
 				stats.move_speed_multiplier *= float(ProgressionManager.call("get_army_speed_multiplier"))
 	else:
-		stats.max_hp_multiplier = maxf(0.1, stats.max_hp_multiplier * difficulty_hp_multiplier)
-		stats.damage_multiplier = maxf(0.1, stats.damage_multiplier * difficulty_damage_multiplier)
+		# Oyun başında düşmanlar 1-2 canla başlar, oyun ilerledikçe can ve hasarları artar.
+		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_scaled_enemy_max_hp"):
+			var ctype: UnitClassProfile.UnitClassType = get_class_type()
+			var scaled_hp: float = float(ProgressionManager.call("get_scaled_enemy_max_hp", ctype, is_faction_leader))
+			stats.max_hp = scaled_hp
+			stats.max_hp_multiplier = maxf(0.1, difficulty_hp_multiplier)
+		else:
+			stats.max_hp_multiplier = maxf(0.1, stats.max_hp_multiplier * difficulty_hp_multiplier)
+
+		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_scaled_enemy_damage_multiplier"):
+			var scaled_dmg_mult: float = float(ProgressionManager.call("get_scaled_enemy_damage_multiplier", is_rival_faction, is_faction_leader))
+			stats.damage_multiplier = maxf(0.1, scaled_dmg_mult * difficulty_damage_multiplier)
+		else:
+			stats.damage_multiplier = maxf(0.1, stats.damage_multiplier * difficulty_damage_multiplier)
+
+		# Slowdown Everything kartı haritadaki düşmanların (tarafsız + rakip) yürüme ve saldırı hızını yavaşlatır.
+		if is_instance_valid(ProgressionManager):
+			if ProgressionManager.has_method("get_enemy_speed_multiplier"):
+				stats.move_speed_multiplier = maxf(0.15, stats.move_speed_multiplier * float(ProgressionManager.call("get_enemy_speed_multiplier")))
+			if ProgressionManager.has_method("get_enemy_attack_cooldown_multiplier"):
+				stats.attack_cooldown_multiplier = maxf(0.25, float(ProgressionManager.call("get_enemy_attack_cooldown_multiplier")))
 
 	if is_instance_valid(melee_combat_component) and class_profile != null:
 		# Blok yalnızca LARGE sınıfına özeldir; rakip lider blok bonusu da sadece onlara eklenir.
@@ -901,16 +929,14 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 		else:
 			melee_combat_component.auto_block_chance = 0.0
 		melee_combat_component.dodge_chance = class_profile.get_effective_dodge_chance(class_level)
+		melee_combat_component.instant_death_chance = class_profile.get_effective_instant_death_chance(class_level)
 
 	if is_instance_valid(health_component):
 		var new_max: float = stats.get_effective_max_hp()
 		if reset_full_hp:
 			health_component.initialize(new_max, faction_id)
 		else:
-			var ratio: float = health_component.get_health_ratio()
-			health_component.max_hp = new_max
-			health_component.current_hp = clampf(new_max * ratio, 0.1, new_max)
-			health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+			health_component.set_max_hp(new_max, false)
 
 
 func _remove_bot_brain() -> void:
@@ -959,12 +985,22 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 		SquadManager.unregister_leader(old_faction_id, self)
 
 	if killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
-		SquadManager.convert_unit(self, killer_faction_id)
-		if was_bot_leader:
-			SquadManager.promote_new_leader(old_faction_id, death_pos)
-		return
+		var recruit_chance: float = 0.25
+		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_recruit_chance_for_faction"):
+			recruit_chance = float(ProgressionManager.call("get_recruit_chance_for_faction", killer_faction_id))
+		var did_recruit: bool = randf() < recruit_chance
+		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, did_recruit)
+		if did_recruit:
+			SquadManager.convert_unit(self, killer_faction_id)
+			if was_bot_leader:
+				SquadManager.promote_new_leader(old_faction_id, death_pos)
+			return
+	else:
+		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, false)
 
-	# Tarafsız düşman tarafından öldürüldüyse kalıcı olarak sahneden silinir.
+	# Katılma olasılığı tutmadıysa veya tarafsız tarafından öldürüldüyse sahneden silinir.
+	if is_instance_valid(AudioManager) and AudioManager.has_method("play_unit_death"):
+		AudioManager.call("play_unit_death", death_pos)
 	_is_dying = true
 	melee_combat_component.enabled = false
 	if is_instance_valid(bounce_animator):
@@ -975,7 +1011,26 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 	health_bar_3d.visible = false
 	facing_indicator.visible = false
 	set_physics_process(false)
-	body_visual.play_death_fade(queue_free)
+
+	var hit_dir: Vector3 = Vector3.ZERO
+	if is_instance_valid(_killer):
+		hit_dir = death_pos - _killer.global_position
+		hit_dir.y = 0.0
+	var scene_root: Node = get_tree().current_scene if get_tree() != null else get_parent()
+	var did_dismember: bool = false
+	if scene_root != null and is_instance_valid(body_visual):
+		did_dismember = CombatEffects.spawn_enemy_dismemberment(
+			scene_root,
+			body_visual.get_sprite(),
+			hit_dir,
+			body_visual.get_base_tint()
+		)
+	if did_dismember:
+		if is_instance_valid(sprite):
+			sprite.visible = false
+		queue_free()
+	else:
+		body_visual.play_death_fade(queue_free)
 
 
 func _horizontal_delta(from_pos: Vector3, to_pos: Vector3) -> Vector3:

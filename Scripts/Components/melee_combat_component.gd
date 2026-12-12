@@ -15,7 +15,6 @@ enum HitOutcome {
 	DODGED
 }
 
-
 class MeleeHitData:
 	var damage: float = 0.0
 	var attacker: Node3D = null
@@ -23,6 +22,7 @@ class MeleeHitData:
 	var attacker_faction_id: int = 0
 	var hit_direction: Vector3 = Vector3.RIGHT
 	var knockback_multiplier: float = 1.0
+	var is_instant_death: bool = false
 
 	func _init(
 		p_damage: float,
@@ -30,7 +30,8 @@ class MeleeHitData:
 		p_attacker_combat: MeleeCombatComponent,
 		p_attacker_faction_id: int,
 		p_hit_direction: Vector3,
-		p_knockback_multiplier: float = 1.0
+		p_knockback_multiplier: float = 1.0,
+		p_is_instant_death: bool = false
 	) -> void:
 		damage = p_damage
 		attacker = p_attacker
@@ -38,7 +39,7 @@ class MeleeHitData:
 		attacker_faction_id = p_attacker_faction_id
 		hit_direction = p_hit_direction
 		knockback_multiplier = p_knockback_multiplier
-
+		is_instant_death = p_is_instant_death
 
 @export var enabled: bool = true
 @export var faction_id: int = 0
@@ -54,7 +55,6 @@ class MeleeHitData:
 
 @export_group("Kaçınma (Dodge) Ayarları")
 @export_range(0.0, 0.95) var dodge_chance: float = 0.0
-@export var dodge_pose_duration: float = 0.34
 @export var dodge_dash_distance: float = 1.8
 @export var dodge_dash_duration: float = 0.08
 @export var dodge_hold_duration: float = 0.14
@@ -64,7 +64,9 @@ class MeleeHitData:
 @export_group("Kritik ve Risk Ayarları")
 @export_range(0.0, 0.95, 0.01) var crit_chance: float = 0.0
 @export var crit_damage_multiplier: float = 2.0
-## 0'dan büyükse, kaçınılmayan/bloklanmayan her darbede bu ihtimalle direk tek yer.
+## Medium Build: 0'dan büyükse vuruşun bloklanmadığı/kaçınılmadığı durumlarda hedefi anında öldürme şansı.
+@export_range(0.0, 1.0, 0.01) var instant_death_chance: float = 0.0
+## Broke Bone: 0'dan büyükse, kaçınılmayan/bloklanmayan her darbede bu ihtimalle direk tek yer.
 @export_range(0.0, 0.95, 0.01) var one_shot_vulnerability_chance: float = 0.0
 
 @export_group("Blok Ayarları")
@@ -93,6 +95,8 @@ class MeleeHitData:
 ## Blok sesleri (opsiyonel, istediğin kadar ekle, rastgele çalar)
 @export var block_sounds: Array[AudioStream] = []
 @export_range(-24.0, 12.0, 0.5) var sfx_volume_db: float = 0.0
+@export_range(-12.0, 24.0, 0.5) var hit_sfx_volume_boost_db: float = 6.0
+@export_range(0.0, 12.0, 0.25) var hit_sfx_gain_variation_db: float = 2.5
 @export_range(0.0, 0.3, 0.01) var sfx_pitch_variation: float = 0.08
 @export var sfx_max_distance: float = 28.0
 
@@ -120,9 +124,30 @@ var _detection_area: Area3D = null
 var _detection_shape: CollisionShape3D = null
 var _last_sfx_indices: Dictionary = {}
 
+const DEFAULT_HIT_SOUNDS: Array[String] = [
+	"res://Sounds/hit1.wav",
+	"res://Sounds/hit2.wav"
+]
+const DEFAULT_DODGE_SOUNDS: Array[String] = [
+	"res://Sounds/dodge1.wav",
+	"res://Sounds/dodge2.wav"
+]
 
 func _ready() -> void:
 	_ensure_detection_area()
+	_ensure_default_sfx()
+
+func _ensure_default_sfx() -> void:
+	if hit_sounds.is_empty():
+		for p: String in DEFAULT_HIT_SOUNDS:
+			var s: AudioStream = load(p) as AudioStream
+			if s != null:
+				hit_sounds.append(s)
+	if dodge_sounds.is_empty():
+		for p: String in DEFAULT_DODGE_SOUNDS:
+			var s: AudioStream = load(p) as AudioStream
+			if s != null:
+				dodge_sounds.append(s)
 
 
 func setup(
@@ -146,6 +171,7 @@ func apply_class_profile(profile: UnitClassProfile, class_level: int = 1) -> voi
 		return
 	dodge_chance = profile.get_effective_dodge_chance(class_level)
 	auto_block_chance = profile.get_effective_auto_block_chance(class_level)
+	instant_death_chance = profile.get_effective_instant_death_chance(class_level)
 	# Blok (otomatik + manuel) yalnızca LARGE sınıfına özeldir.
 	allow_manual_block = profile.can_block()
 	if not allow_manual_block and is_manual_blocking:
@@ -489,17 +515,25 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		hit_dir.y = 0.0
 		hit_dir = hit_dir.normalized() if hit_dir.length_squared() > 0.0001 else facing_dir
 
-		attacked.emit(target, damage_amount)
+		var target_health_for_bonus: HealthComponent = _get_health_component(target)
+		var final_attack_damage: float = damage_amount
+		# Rival botlar oyuncu dışındaki düşmanlara (tarafsızlar ve diğer rakip botlar) karşı daha güçlü vurur.
+		if faction_id > SquadManager.PLAYER_FACTION_ID and target_health_for_bonus != null and target_health_for_bonus.faction_id != SquadManager.PLAYER_FACTION_ID:
+			final_attack_damage *= 1.85
 
+		attacked.emit(target, final_attack_damage)
+
+		var triggered_instant_death: bool = (instant_death_chance > 0.0 and randf() < instant_death_chance)
 		var target_combat: MeleeCombatComponent = _get_combat_component(target)
 		if target_combat != null:
 			var hit_data := MeleeHitData.new(
-				damage_amount,
+				final_attack_damage,
 				_owner_node,
 				self,
 				faction_id,
 				hit_dir,
-				knockback_dealt_multiplier
+				knockback_dealt_multiplier,
+				triggered_instant_death
 			)
 			var outcome: HitOutcome = target_combat.receive_melee_hit(hit_data)
 			if outcome == HitOutcome.BLOCKED:
@@ -507,19 +541,20 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 			elif outcome == HitOutcome.DODGED:
 				hit_dodged.emit(_owner_node, target)
 			elif outcome == HitOutcome.HIT:
-				hit_landed.emit(target, damage_amount)
+				hit_landed.emit(target, final_attack_damage)
 		else:
-			var target_health: HealthComponent = _get_health_component(target)
+			var target_health: HealthComponent = target_health_for_bonus
 			if target_health != null:
+				var final_dmg: float = maxf(final_attack_damage, target_health.current_hp + 1.0) if triggered_instant_death else final_attack_damage
 				var was_lethal: bool = (
 					not target_health.is_dead
 					and not target_health.is_invulnerable()
-					and damage_amount >= target_health.current_hp
+					and final_dmg >= target_health.current_hp
 				)
-				target_health.take_damage(damage_amount, _owner_node, faction_id)
+				target_health.take_damage(final_dmg, _owner_node, faction_id)
 				if _owner_node is Player:
 					HitFeedbackController.trigger_player_hit(was_lethal, hit_dir)
-				hit_landed.emit(target, damage_amount)
+				hit_landed.emit(target, final_dmg)
 
 	if current_target != null and not _is_valid_target(current_target):
 		current_target = null
@@ -542,20 +577,13 @@ func trigger_ultra_instinct_dodge(incoming_hit_dir: Vector3, attacker: Node3D = 
 	if _owner_health != null:
 		_owner_health.set_invulnerable(total_dodge_time + dodge_post_return_invuln)
 
-	_set_pose(BodyVisualComponent.Pose.DODGE)
-	_pose_timer = maxf(_pose_timer, maxf(dodge_pose_duration, total_dodge_time))
 	_play_random_sfx(dodge_sounds, &"dodge")
 
-	if is_instance_valid(_body_visual):
-		_body_visual.restart_pose_animation()
-		var dodge_len: float = _body_visual.get_pose_animation_length(BodyVisualComponent.Pose.DODGE)
-		if dodge_len > 0.0:
-			_pose_timer = maxf(_pose_timer, dodge_len)
-
+	var is_player_dodge: bool = _owner_node is Player
 	var scene_root: Node = _get_vfx_parent()
 	if scene_root != null:
 		var src_sprite: Sprite3D = _body_visual.get_sprite() if is_instance_valid(_body_visual) else null
-		CombatEffects.spawn_ultra_instinct_dodge(scene_root, start_pos, dodge_target, src_sprite)
+		CombatEffects.spawn_ultra_instinct_dodge(scene_root, start_pos, dodge_target, src_sprite, is_player_dodge)
 
 	if _owner_node.has_method("perform_dodge_boomerang"):
 		_owner_node.call(
@@ -699,6 +727,8 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
 
 	var effective_damage: float = hit_data.damage
+	if hit_data.is_instant_death and _owner_health != null and not _owner_health.is_dead and not _owner_health.is_invulnerable():
+		effective_damage = maxf(effective_damage, _owner_health.current_hp + 1.0)
 	if one_shot_vulnerability_chance > 0.0 and _owner_health != null and not _owner_health.is_dead and not _owner_health.is_invulnerable():
 		if randf() < one_shot_vulnerability_chance:
 			effective_damage = maxf(effective_damage, _owner_health.current_hp + 1.0)
@@ -806,8 +836,16 @@ func _play_random_sfx(pool: Array[AudioStream], category: StringName) -> void:
 		return
 
 	var player_3d := AudioStreamPlayer3D.new()
+	if AudioServer.get_bus_index(&"SFX") >= 0:
+		player_3d.bus = &"SFX"
 	player_3d.stream = stream
-	player_3d.volume_db = sfx_volume_db
+	var final_volume_db: float = sfx_volume_db
+	if category == &"hit":
+		final_volume_db += hit_sfx_volume_boost_db
+		if hit_sfx_gain_variation_db > 0.001:
+			final_volume_db += randf_range(-hit_sfx_gain_variation_db, hit_sfx_gain_variation_db)
+	player_3d.volume_db = final_volume_db
+	player_3d.max_db = maxf(3.0, final_volume_db + 3.0)
 	player_3d.max_distance = sfx_max_distance
 	player_3d.unit_size = 6.0
 	if sfx_pitch_variation > 0.001:

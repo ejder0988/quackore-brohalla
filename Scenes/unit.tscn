@@ -12,6 +12,10 @@
 [ext_resource type="Script" uid="uid://bpe04k16ueq7t" path="res://Scripts/Components/step_dust_component.gd" id="10_dust"]
 [ext_resource type="Shader" uid="uid://nuid64jxekhf" path="res://Shaders/outline.gdshader" id="11_outline_shader"]
 [ext_resource type="Script" uid="uid://cpjsmmvgubnh5" path="res://Scripts/Components/sprite_outline_sync.gd" id="12_outline_sync"]
+[ext_resource type="AudioStream" uid="uid://dbvp7g0gfgwfp" path="res://Sounds/hit1.wav" id="13_6ji75"]
+[ext_resource type="AudioStream" uid="uid://bemy3awyvrakg" path="res://Sounds/hit4.wav" id="14_yfaal"]
+[ext_resource type="AudioStream" uid="uid://cbgls015mde24" path="res://Sounds/dodge1.wav" id="15_x6ah4"]
+[ext_resource type="AudioStream" uid="uid://cnp1lf8tpr8ka" path="res://Sounds/dodge2.wav" id="16_4jen7"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_unit"]
 radius = 0.34
@@ -25,6 +29,8 @@ shader_parameter/sprite_texture = ExtResource("2_sprite")
 shader_parameter/outline_color = Color(0.75, 0.12, 0.12, 1)
 shader_parameter/outline_width = 1.0
 shader_parameter/alpha_threshold = 0.1
+shader_parameter/flash_color = Color(1, 0.15, 0.15, 1)
+shader_parameter/flash_modifier = 0.0
 shader_parameter/frame_uv_min = Vector2(0, 0)
 shader_parameter/frame_uv_max = Vector2(1, 1)
 shader_parameter/billboard_mode = 2
@@ -52,6 +58,12 @@ texture_filter = 0
 texture = ExtResource("2_sprite")
 script = ExtResource("12_outline_sync")
 outline_color = Color(0.75, 0.12, 0.12, 1)
+silhouette_color = Color(0, 0, 0, 1)
+silhouette_outline_color = Color(0, 0, 0, 1)
+
+[node name="HealthBar3D" type="Node3D" parent="Sprite3D" unique_id=802637056]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.22, 0)
+script = ExtResource("6_bar")
 
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=1660923165]
 script = ExtResource("7_visual")
@@ -73,15 +85,14 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)
 layers = 2
 script = ExtResource("8_facing")
 
-[node name="HealthBar3D" type="Node3D" parent="." unique_id=802637056]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
-script = ExtResource("6_bar")
-
 [node name="HealthComponent" type="Node" parent="." unique_id=285845401]
 script = ExtResource("3_health")
 
 [node name="MeleeCombatComponent" type="Node3D" parent="." unique_id=718161238]
 script = ExtResource("4_combat")
+attack_sounds = Array[AudioStream]([ExtResource("13_6ji75")])
+hit_sounds = Array[AudioStream]([ExtResource("14_yfaal")])
+dodge_sounds = Array[AudioStream]([ExtResource("15_x6ah4"), ExtResource("16_4jen7")])
 
 [node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=778772906]
 collision_layer = 0

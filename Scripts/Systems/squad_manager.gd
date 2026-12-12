@@ -10,7 +10,7 @@ enum MatchState {
 const NEUTRAL_FACTION_ID: int = 0
 const PLAYER_FACTION_ID: int = 1
 
-const DEFAULT_NEUTRAL_COLOR: Color = Color(0.82, 0.82, 0.86, 1.0)
+const DEFAULT_NEUTRAL_COLOR: Color = Color(0.45, 0.80, 1.0, 1.0)
 const DEFAULT_PLAYER_COLOR: Color = Color(0.2, 0.78, 1.0, 1.0)
 
 signal match_state_changed(new_state: MatchState)
@@ -20,6 +20,7 @@ signal faction_eliminated(faction_id: int)
 signal unit_registered(faction_id: int, unit: Node3D)
 signal unit_unregistered(faction_id: int, unit: Node3D)
 signal unit_converted(unit: Node3D, old_faction_id: int, new_faction_id: int)
+signal enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: int, was_recruited: bool)
 signal attack_slot_released(attacker: Node3D)
 signal attack_slot_assigned(attacker: Node3D)
 signal focused_target_changed(faction_id: int, target: Node3D)
@@ -135,9 +136,8 @@ func set_focused_target(faction_id: int, target: Node3D) -> void:
 	var new_target: Node3D = target
 	if new_target != null and not _is_valid_focus_candidate(faction_id, new_target):
 		new_target = null
-	var old_target: Node3D = _focused_targets.get(faction_id, null) as Node3D if _focused_targets.has(faction_id) else null
-	if not is_instance_valid(old_target):
-		old_target = null
+	var old_raw: Variant = _focused_targets.get(faction_id, null)
+	var old_target: Node3D = old_raw as Node3D if is_instance_valid(old_raw) else null
 	if old_target == new_target:
 		return
 	if new_target == null:
@@ -155,9 +155,11 @@ func clear_focused_target(faction_id: int) -> void:
 func get_focused_target(faction_id: int) -> Node3D:
 	if not _focused_targets.has(faction_id):
 		return null
-	var target: Node3D = _focused_targets[faction_id] as Node3D
-	if _is_valid_focus_candidate(faction_id, target):
-		return target
+	var raw_target: Variant = _focused_targets[faction_id]
+	if is_instance_valid(raw_target):
+		var target: Node3D = raw_target as Node3D
+		if _is_valid_focus_candidate(faction_id, target):
+			return target
 	_focused_targets.erase(faction_id)
 	focused_target_changed.emit(faction_id, null)
 	return null
@@ -318,6 +320,10 @@ func convert_unit(unit: Node3D, new_faction_id: int) -> void:
 		unit.call("apply_faction_conversion", new_faction_id, new_color)
 
 	unit_converted.emit(unit, old_faction_id, new_faction_id)
+
+
+func notify_enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: int, was_recruited: bool) -> void:
+	enemy_killed.emit(victim, old_faction_id, killer_faction_id, was_recruited)
 
 
 func promote_new_leader(faction_id: int, former_leader_pos: Vector3 = Vector3.ZERO) -> Node3D:

@@ -1,58 +1,138 @@
 [gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://c16c6fbppygp7"]
 
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
-[ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="2_8mxnh"]
-[ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
+[ext_resource type="Script" uid="uid://cm0dqy36jemq0" path="res://Scripts/Resources/card_recipe_rule.gd" id="1_q8l2i"]
+[ext_resource type="Script" uid="uid://hv620vnfl3q6" path="res://Scripts/Resources/card_stat_roll_entry.gd" id="2_f5d47"]
+[ext_resource type="Resource" uid="uid://bqpevdb1ix42v" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 [ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="3_level_data"]
+[ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="4_anim_clip"]
 [ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="4_card_script"]
-[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_berserker_blow.tres" id="5_card1"]
-[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_brawler_grit.tres" id="6_card2"]
-[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_heavy_combo.tres" id="7_card3"]
-[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_iron_reach.tres" id="8_card4"]
+[ext_resource type="Texture2D" uid="uid://c5kjkweytniqd" path="res://Sprites/TREECHaseprite V1.png" id="5_tree"]
+
+[sub_resource type="Resource" id="Med_Lv1_Atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 4
+fps = 14.0
+use_region = true
+region_origin = Vector2i(754, 416)
+
+[sub_resource type="Resource" id="Med_Lv1_Idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(704, 416)
 
 [sub_resource type="Resource" id="Medium_Level_1"]
 script = ExtResource("3_level_data")
+idle_animation = SubResource("Med_Lv1_Idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Med_Lv1_Atk1")])
+max_hp = 4.0
 damage = 1.25
 attack_cooldown = 1.15
-move_speed = 4.1
+move_speed = 4.2
+instant_death_chance = 0.15
+
+[sub_resource type="Resource" id="Med_Lv2_Atk1"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 4
+fps = 14.0
+use_region = true
+region_origin = Vector2i(754, 464)
+
+[sub_resource type="Resource" id="Med_Lv2_Idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(704, 464)
 
 [sub_resource type="Resource" id="Medium_Level_2"]
 script = ExtResource("3_level_data")
 level = 2
-max_hp = 3.5
-damage = 1.55
+idle_animation = SubResource("Med_Lv2_Idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Med_Lv2_Atk1")])
+max_hp = 4.0
+damage = 1.5
 attack_cooldown = 1.12
-move_speed = 4.15
+move_speed = 4.25
+instant_death_chance = 0.22
+
+[sub_resource type="Resource" id="Med_Lv3_Idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(704, 512)
 
 [sub_resource type="Resource" id="Medium_Level_3"]
 script = ExtResource("3_level_data")
 level = 3
-max_hp = 4.0
-damage = 1.9
-attack_cooldown = 1.1
-move_speed = 4.2
+idle_animation = SubResource("Med_Lv3_Idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Med_Lv2_Atk1")])
+max_hp = 5.0
+damage = 1.8
+attack_cooldown = 1.08
+move_speed = 4.3
+instant_death_chance = 0.3
+
+[sub_resource type="Resource" id="Med_Lv4_Idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(704, 560)
 
 [sub_resource type="Resource" id="Medium_Level_4"]
 script = ExtResource("3_level_data")
 level = 4
-max_hp = 4.5
-damage = 2.3
-attack_cooldown = 1.08
-move_speed = 4.25
+idle_animation = SubResource("Med_Lv4_Idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Med_Lv2_Atk1")])
+max_hp = 5.0
+damage = 2.15
+attack_cooldown = 1.04
+move_speed = 4.35
+instant_death_chance = 0.38
+
+[sub_resource type="Resource" id="Med_Lv5_Idle"]
+script = ExtResource("4_anim_clip")
+sheet = ExtResource("5_tree")
+frame_count = 1
+fps = 12.0
+loop = true
+use_region = true
+region_origin = Vector2i(704, 608)
 
 [sub_resource type="Resource" id="Medium_Level_5"]
 script = ExtResource("3_level_data")
 level = 5
-max_hp = 5.0
-damage = 2.75
-attack_cooldown = 1.05
-move_speed = 4.3
+idle_animation = SubResource("Med_Lv5_Idle")
+attack_animations = Array[ExtResource("4_anim_clip")]([SubResource("Med_Lv2_Atk1")])
+max_hp = 6.0
+damage = 2.5
+attack_cooldown = 1.0
+move_speed = 4.4
+instant_death_chance = 0.48
 
 [resource]
 script = ExtResource("1_profile")
+class_type = 1
+display_name = "Mascular"
 punch_animation = ExtResource("2_punch_clip")
 levels = Array[ExtResource("3_level_data")]([SubResource("Medium_Level_1"), SubResource("Medium_Level_2"), SubResource("Medium_Level_3"), SubResource("Medium_Level_4"), SubResource("Medium_Level_5")])
-upgrade_cards = Array[ExtResource("4_card_script")]([ExtResource("5_card1"), ExtResource("6_card2"), ExtResource("7_card3"), ExtResource("8_card4")])
+max_hp = 4.0
+move_speed = 4.2
+instant_death_chance = 0.15
 knockback_resistance = 0.25
 knockback_dealt_multiplier = 1.35
 power_weight = 1.15

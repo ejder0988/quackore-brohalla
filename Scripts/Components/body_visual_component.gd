@@ -4,8 +4,7 @@ extends Node
 enum Pose {
 	IDLE,
 	PUNCH,
-	BLOCK,
-	DODGE
+	BLOCK
 }
 
 @export var sprite_path: NodePath = NodePath("../Sprite3D")
@@ -65,13 +64,6 @@ enum Pose {
 @export var block_animation: SpriteAnimationClip = null:
 	set(value):
 		block_animation = value
-		if is_node_ready():
-			_restart_pose_animation_state()
-			_refresh_sprite_frame()
-
-@export var dodge_animation: SpriteAnimationClip = null:
-	set(value):
-		dodge_animation = value
 		if is_node_ready():
 			_restart_pose_animation_state()
 			_refresh_sprite_frame()
@@ -227,6 +219,10 @@ func set_base_tint(color: Color) -> void:
 			_sprite.modulate = _base_tint
 
 
+func get_base_tint() -> Color:
+	return _base_tint
+
+
 func set_pose(pose: Pose) -> void:
 	if current_pose == pose and is_instance_valid(_sprite):
 		if _anim_clip == null:
@@ -252,7 +248,6 @@ func apply_class_animations(profile: UnitClassProfile, class_level: int = 1) -> 
 	punch_animations = atk_clips
 	punch_animation = atk_clips[0] if not atk_clips.is_empty() else profile.punch_animation
 	block_animation = profile.get_block_clip_for_level(class_level)
-	dodge_animation = profile.get_dodge_clip_for_level(class_level)
 	_active_punch_clip_index = 0
 	_next_punch_clip_index = 0
 	_restart_pose_animation_state()
@@ -371,24 +366,35 @@ func play_dodge_feedback(_away_dir_local: Vector3 = Vector3.ZERO) -> void:
 	if not is_instance_valid(_sprite):
 		return
 
-	# Ultra Instinct parlak gümüş-camgöbeği anlık parıltı + hız gerilmesi
+	# Dodge animasyonu olmadan net hissedilen parıltı + hayalet fazı + hız gerilmesi + mikro sıçrama
+	if _sprite is SpriteOutlineSync:
+		(_sprite as SpriteOutlineSync).trigger_hit_flash(0.22, Color(0.62, 0.96, 1.0, 1.0))
+
 	if _flash_tween != null and _flash_tween.is_valid():
 		_flash_tween.kill()
-	_sprite.modulate = Color(1.55, 2.25, 2.85, 0.86)
+	_sprite.modulate = Color(1.45, 2.05, 2.55, 0.52)
 	_flash_tween = create_tween()
-	_flash_tween.tween_property(_sprite, "modulate", Color(1.15, 1.45, 1.75, 0.96), 0.07) \
+	_flash_tween.tween_property(_sprite, "modulate", Color(1.15, 1.48, 1.80, 0.82), 0.08) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.16) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 	if _scale_tween != null and _scale_tween.is_valid():
 		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.28, _base_sprite_scale.y * 0.84, _base_sprite_scale.z)
+	_sprite.scale = Vector3(_base_sprite_scale.x * 1.36, _base_sprite_scale.y * 0.78, _base_sprite_scale.z)
 	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", Vector3(_base_sprite_scale.x * 0.92, _base_sprite_scale.y * 1.08, _base_sprite_scale.z), 0.07) \
+	_scale_tween.tween_property(_sprite, "scale", Vector3(_base_sprite_scale.x * 0.90, _base_sprite_scale.y * 1.12, _base_sprite_scale.z), 0.08) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.12) \
+	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.13) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.kill()
+	_lunge_tween = create_tween()
+	_lunge_tween.tween_property(self, "_lunge_offset", Vector3(0.0, 0.14, 0.0), 0.06) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_lunge_tween.tween_property(self, "_lunge_offset", Vector3.ZERO, 0.12) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
 func play_recoil_hitstop(duration: float) -> void:
@@ -611,8 +617,6 @@ func _resolve_clip_for_pose(pose: Pose) -> SpriteAnimationClip:
 				clip = punch_animation
 		Pose.BLOCK:
 			clip = block_animation
-		Pose.DODGE:
-			clip = dodge_animation
 	if clip != null and clip.is_valid_clip():
 		return clip
 	return null

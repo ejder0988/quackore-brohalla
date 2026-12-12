@@ -9,7 +9,7 @@ enum RoomModifier {
 
 enum CardPhase {
 	NONE,
-	CLASS_UPGRADE,
+	BUILD_UPGRADE,
 	GENERAL_ROUND
 }
 
@@ -17,7 +17,7 @@ signal progression_changed(round_index: int, kills: int, required: int)
 signal evolution_glow_started(round_index: int, kills: int, required: int)
 signal level_up_triggered(next_round: int)
 signal class_selected(profile: UnitClassProfile)
-signal card_selected(card: UpgradeCardData, is_class_card: bool)
+signal card_selected(card: UpgradeCardData, is_build_card: bool)
 signal room_modifier_changed(modifier: RoomModifier)
 
 @export_group("El Süreleri ve Parlama (Gelişim) Eğrisi")
@@ -26,37 +26,41 @@ signal room_modifier_changed(modifier: RoomModifier)
 ## Dizi bittikten sonraki eller için kullanılacak varsayılan el süresi (saniye).
 @export_range(5.0, 300.0, 1.0, "suffix:sn") var fallback_round_duration: float = 45.0
 ## Sırayla her parlama (gelişim) aşaması için gereken öldürme/safına katma sayısı.
-## İlk aşama 1 adam, sonrakiler giderek artar.
 @export var recruits_required_per_level: Array[int] = [1, 3, 6, 10, 15]
 @export var extra_recruits_per_level_after_array: int = 5
-## 0 ise eller aynı haritada kesintisiz devam eder (ordun ve iyileştirme kartları korunur).
-## > 0 ise her N elde bir sonraki biyoma geçilir.
+## 0 ise eller aynı haritada kesintisiz devam eder. > 0 ise her N elde bir sonraki biyoma geçilir.
 @export_range(0, 20) var transition_biome_every_n_rounds: int = 0
 
 @export_group("Üst Yaklaşan Sprite Animasyonu (Sol & Sağ)")
-## Ekranın sol dışından girip ortaya doğru ilerleyecek sprite.
 @export var left_approach_sprite: Texture2D = null
-## Ekranın sağ dışından girip ortaya doğru ilerleyecek sprite (boşsa sol sprite yatay aynalanır).
 @export var right_approach_sprite: Texture2D = null
-## Parlama (gelişim hazır) durumundayken soldaki sprite için alternatif görsel (opsiyonel).
 @export var left_approach_glow_sprite: Texture2D = null
-## Parlama (gelişim hazır) durumundayken sağdaki sprite için alternatif görsel (opsiyonel).
 @export var right_approach_glow_sprite: Texture2D = null
-## İki sprite'ın ekrandaki boyutu (piksel).
 @export var approach_sprite_size: Vector2 = Vector2(96.0, 96.0)
-## Ekranın üst kenarından boşluk (piksel).
 @export var approach_top_margin: float = 16.0
-## Sprite kenarlarında şeffaf boşluk varsa tam temas anını ince ayarlamak için (pozitif = biraz daha yaklaşır).
 @export var approach_meeting_overlap_px: float = 0.0
-## Sağdaki sprite'ı yatay çevir (ayna).
 @export var flip_right_sprite_h: bool = false
-## Parlama (gelişim hazır) rengi.
 @export var timer_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
 
-@export_group("El Sonu Genel Kart Havuzu")
-## Her el kapandığında rastgele 4 tanesi çıkan genel kartlar (Inspector'dan tamamen düzenlenebilir).
+@export_group("Katılma (Recruit) ve Rakip Ölçekleme Tablosu")
+@export var starting_recruit_pct: Dictionary = {
+	"player": 25.0,
+	"rival_bot": 25.0
+}
+@export var rival_round_table: Array[RivalRoundScaling] = []
+@export_range(0.0, 1.0, 0.01) var overflow_hp_growth_per_round: float = 0.14
+@export_range(0.0, 1.0, 0.01) var overflow_damage_growth_per_round: float = 0.10
+@export_range(0.0, 0.25, 0.005) var overflow_speed_growth_per_round: float = 0.02
+@export_range(1.0, 2.5, 0.05) var max_rival_speed_mult: float = 1.35
+
+@export_group("General Kart Üretici (Her Süre Bitiminde 3 Kart)")
+@export var use_recipe_card_generator: bool = true
+@export var card_recipes: Array[CardRecipeRule] = []
+@export var general_stat_pool: Array[CardStatRollEntry] = []
+
+@export_group("El Sonu Sabit Kart Havuzu (Opsiyonel)")
 @export var general_round_cards: Array[UpgradeCardData] = []
-@export_range(1, 6) var cards_offered_per_pick: int = 4
+@export_range(1, 6) var cards_offered_per_pick: int = 3
 
 @export_group("Harita ve Sınıf Kaynakları")
 @export var map_scenes: Array[PackedScene] = []
@@ -68,24 +72,32 @@ var recruits_this_level: int = 0
 var round_elapsed: float = 0.0
 var is_evolution_ready: bool = false
 
-var selected_class_type: UnitClassProfile.UnitClassType = UnitClassProfile.UnitClassType.NORMAL
+## Artık Normal sınıf yok: her koşu Small Lv.1 ile başlar.
+var selected_class_type: UnitClassProfile.UnitClassType = UnitClassProfile.UnitClassType.SMALL
 var selected_class_profile: UnitClassProfile = null
 var selected_class_level: int = 1
 
 var active_room_modifier: RoomModifier = RoomModifier.NONE
 var pending_room_modifier: RoomModifier = RoomModifier.NONE
 
-# Biriken kart / mutasyon çarpanları ve eklemeli bonuslar
+# Biriken kart / build / general bonusları
 var player_hp_mult: float = 1.0
+var player_bonus_max_hp: float = 0.0
 var player_damage_mult: float = 1.0
 var player_speed_mult: float = 1.0
 var player_attack_speed_mult: float = 1.0
+var player_cooldown_mult: float = 1.0
 var player_range_mult: float = 1.0
 var player_dodge_bonus: float = 0.0
 var player_block_bonus: float = 0.0
+var player_instant_death_bonus: float = 0.0
 var player_one_shot_risk: float = 0.0
 var player_knockback_res_bonus: float = 0.0
 var player_crit_chance: float = 0.0
+var player_recruit_chance_bonus: float = 0.0
+
+## General: Slowdown Everything -> haritadaki tüm düşmanları yavaşlatır (0.0 .. 0.70)
+var enemy_slowdown_pct: float = 0.0
 
 var army_hp_mult: float = 1.0
 var army_damage_mult: float = 1.0
@@ -103,11 +115,14 @@ var _pending_card_phase: CardPhase = CardPhase.NONE
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	cards_offered_per_pick = 3
 	_ensure_registry()
+	_ensure_balance_tables()
 	_ensure_general_cards()
 	if selected_class_profile == null:
-		selected_class_profile = class_registry.get_profile(UnitClassProfile.UnitClassType.NORMAL)
-		selected_class_type = selected_class_profile.class_type
+		selected_class_type = UnitClassProfile.UnitClassType.SMALL
+		selected_class_profile = class_registry.get_profile(UnitClassProfile.UnitClassType.SMALL)
+		selected_class_level = 1
 
 	_ensure_ui_nodes()
 	_configure_hud_timer_visuals()
@@ -117,8 +132,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	if is_instance_valid(SquadManager):
-		if SquadManager.unit_converted.is_connected(_on_unit_converted):
-			SquadManager.unit_converted.disconnect(_on_unit_converted)
+		if SquadManager.enemy_killed.is_connected(_on_enemy_killed):
+			SquadManager.enemy_killed.disconnect(_on_enemy_killed)
 		if SquadManager.match_state_changed.is_connected(_on_match_state_changed):
 			SquadManager.match_state_changed.disconnect(_on_match_state_changed)
 
@@ -190,8 +205,6 @@ func get_active_player_class_profile() -> UnitClassProfile:
 
 
 func get_active_player_class_level() -> int:
-	if selected_class_type == UnitClassProfile.UnitClassType.NORMAL:
-		return 1
 	return clampi(selected_class_level, 1, UnitClassProfile.MAX_CLASS_LEVEL)
 
 
@@ -201,8 +214,8 @@ func set_player_class_and_level(class_type: UnitClassProfile.UnitClassType, clas
 	var profile: UnitClassProfile = class_registry.get_profile(class_type)
 	selected_class_type = class_type
 	selected_class_profile = profile
-	selected_class_level = 1 if class_type == UnitClassProfile.UnitClassType.NORMAL else clampi(class_level, 1, profile.get_max_level())
-	_apply_profile_to_live_player(profile, selected_class_level)
+	selected_class_level = clampi(class_level, 1, profile.get_max_level())
+	_apply_profile_to_live_player(profile, selected_class_level, false)
 	class_selected.emit(profile)
 	_refresh_hud()
 
@@ -227,9 +240,11 @@ func apply_player_mutations_to_stats(stats: UnitStats) -> void:
 	if stats == null:
 		return
 	stats.max_hp_multiplier = maxf(0.15, player_hp_mult)
+	stats.flat_max_hp_bonus = player_bonus_max_hp
 	stats.damage_multiplier = maxf(0.15, player_damage_mult)
-	stats.move_speed_multiplier = maxf(0.20, player_speed_mult)
+	stats.move_speed_multiplier = maxf(0.25, player_speed_mult)
 	stats.attack_speed_multiplier = maxf(0.20, player_attack_speed_mult)
+	stats.attack_cooldown_multiplier = clampf(player_cooldown_mult, 0.25, 3.0)
 	stats.range_multiplier = maxf(0.30, player_range_mult)
 
 
@@ -241,9 +256,12 @@ func apply_player_combat_bonuses(combat: MeleeCombatComponent, profile: UnitClas
 
 	if profile != null and profile.can_block():
 		var base_block: float = profile.get_effective_auto_block_chance(class_level)
-		combat.auto_block_chance = clampf(base_block + player_block_bonus, 0.0, 0.90)
+		combat.auto_block_chance = clampf(base_block + player_block_bonus, 0.0, 0.95)
 	else:
 		combat.auto_block_chance = 0.0
+
+	var base_instadeath: float = profile.get_effective_instant_death_chance(class_level) if profile != null else 0.0
+	combat.instant_death_chance = clampf(base_instadeath + player_instant_death_bonus, 0.0, 1.0)
 
 	var base_kb_res: float = profile.knockback_resistance if profile != null else 0.0
 	combat.knockback_resistance = clampf(base_kb_res + player_knockback_res_bonus, 0.0, 0.95)
@@ -263,6 +281,106 @@ func get_army_speed_multiplier() -> float:
 	return maxf(0.25, army_speed_mult)
 
 
+func get_enemy_speed_multiplier() -> float:
+	return clampf(1.0 - enemy_slowdown_pct, 0.25, 1.0)
+
+
+func get_enemy_attack_cooldown_multiplier() -> float:
+	return clampf(1.0 + enemy_slowdown_pct, 1.0, 2.25)
+
+
+## Oyun başında düşmanlar 1 veya 2 canla başlar; ilerledikçe (el arttıkça) canları artar.
+func get_scaled_enemy_max_hp(class_type: UnitClassProfile.UnitClassType, is_leader: bool) -> float:
+	var r: int = maxi(1, current_level)
+	if r == 1:
+		if is_leader:
+			return 2.0
+		match class_type:
+			UnitClassProfile.UnitClassType.LARGE, UnitClassProfile.UnitClassType.MEDIUM:
+				return 2.0
+			_:
+				return 1.0
+	var base_r1: float = 2.0 if (is_leader or class_type == UnitClassProfile.UnitClassType.LARGE or class_type == UnitClassProfile.UnitClassType.MEDIUM) else 1.0
+	var per_round_growth: float = 1.15 if is_leader else (0.95 if class_type == UnitClassProfile.UnitClassType.LARGE else 0.75)
+	return maxf(1.0, round(base_r1 + float(r - 1) * per_round_growth))
+
+
+## Düşman hasarı el ilerledikçe kademeli artar (tarafsız ve rakip birimler dahil).
+func get_scaled_enemy_damage_multiplier(is_rival: bool, is_leader: bool) -> float:
+	var r: int = maxi(1, current_level)
+	if is_rival:
+		return get_rival_damage_multiplier(is_leader)
+	# Tarafsız birimler de oyun ilerledikçe güçlenir.
+	return 0.75 + float(r - 1) * 0.14
+
+
+func get_recruit_chance_for_faction(faction_id: int) -> float:
+	if faction_id == SquadManager.PLAYER_FACTION_ID:
+		var base_pct: float = float(starting_recruit_pct.get("player", 25.0))
+		var class_bonus: float = 0.0
+		var profile: UnitClassProfile = get_active_player_class_profile()
+		if profile != null:
+			class_bonus = profile.get_effective_recruit_chance_bonus(selected_class_level)
+		return clampf((base_pct / 100.0) + class_bonus + player_recruit_chance_bonus, 0.0, 1.0)
+	if faction_id > SquadManager.PLAYER_FACTION_ID:
+		var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
+		if entry != null:
+			return clampf(entry.rival_recruit_pct / 100.0, 0.0, 1.0)
+		var rival_base_pct: float = float(starting_recruit_pct.get("rival_bot", 25.0))
+		return clampf(rival_base_pct / 100.0, 0.0, 1.0)
+	return 0.0
+
+
+func get_rival_hp_multiplier(is_leader: bool) -> float:
+	var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
+	var base_mult: float = 1.15 if is_leader else 1.00
+	if entry != null:
+		base_mult = entry.leader_hp_mult if is_leader else entry.follower_hp_mult
+	var overflow: int = _get_rival_table_overflow(current_level)
+	return maxf(0.2, base_mult * (1.0 + float(overflow) * overflow_hp_growth_per_round))
+
+
+func get_rival_damage_multiplier(is_leader: bool) -> float:
+	var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
+	var base_mult: float = 1.05 if is_leader else 1.00
+	if entry != null:
+		base_mult = entry.leader_damage_mult if is_leader else entry.follower_damage_mult
+	var overflow: int = _get_rival_table_overflow(current_level)
+	return maxf(0.2, base_mult * (1.0 + float(overflow) * overflow_damage_growth_per_round))
+
+
+func get_rival_speed_multiplier(is_leader: bool) -> float:
+	var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
+	var base_mult: float = 1.02 if is_leader else 1.00
+	if entry != null:
+		base_mult = entry.leader_speed_mult if is_leader else entry.follower_speed_mult
+	var overflow: int = _get_rival_table_overflow(current_level)
+	var scaled: float = base_mult * (1.0 + float(overflow) * overflow_speed_growth_per_round)
+	return clampf(scaled, 0.3, maxf(1.0, max_rival_speed_mult))
+
+
+func get_rival_block_bonus(is_leader: bool) -> float:
+	if not is_leader:
+		return 0.0
+	var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
+	if entry != null:
+		return clampf(entry.leader_block_bonus, 0.0, 0.8)
+	return 0.08
+
+
+func _get_rival_round_entry(round_index: int) -> RivalRoundScaling:
+	if rival_round_table.is_empty():
+		return null
+	var idx: int = clampi(round_index - 1, 0, rival_round_table.size() - 1)
+	return rival_round_table[idx]
+
+
+func _get_rival_table_overflow(round_index: int) -> int:
+	if rival_round_table.is_empty():
+		return maxi(0, round_index - 1)
+	return maxi(0, round_index - rival_round_table.size())
+
+
 func reset_progression() -> void:
 	_ensure_registry()
 	current_level = 1
@@ -271,22 +389,27 @@ func reset_progression() -> void:
 	round_elapsed = 0.0
 	is_evolution_ready = false
 
-	selected_class_type = UnitClassProfile.UnitClassType.NORMAL
-	selected_class_profile = class_registry.get_profile(UnitClassProfile.UnitClassType.NORMAL)
+	selected_class_type = UnitClassProfile.UnitClassType.SMALL
+	selected_class_profile = class_registry.get_profile(UnitClassProfile.UnitClassType.SMALL)
 	selected_class_level = 1
 	active_room_modifier = RoomModifier.NONE
 	pending_room_modifier = RoomModifier.NONE
 
 	player_hp_mult = 1.0
+	player_bonus_max_hp = 0.0
 	player_damage_mult = 1.0
 	player_speed_mult = 1.0
 	player_attack_speed_mult = 1.0
+	player_cooldown_mult = 1.0
 	player_range_mult = 1.0
 	player_dodge_bonus = 0.0
 	player_block_bonus = 0.0
+	player_instant_death_bonus = 0.0
 	player_one_shot_risk = 0.0
 	player_knockback_res_bonus = 0.0
 	player_crit_chance = 0.0
+	player_recruit_chance_bonus = 0.0
+	enemy_slowdown_pct = 0.0
 
 	army_hp_mult = 1.0
 	army_damage_mult = 1.0
@@ -297,6 +420,7 @@ func reset_progression() -> void:
 	_is_level_transition_pending = false
 	_pending_card_phase = CardPhase.NONE
 
+	_set_player_evolution_glow(false)
 	if is_instance_valid(_class_ui):
 		_class_ui.hide_selection()
 	if is_instance_valid(_mutation_ui):
@@ -307,8 +431,8 @@ func reset_progression() -> void:
 func _connect_signals() -> void:
 	if not is_instance_valid(SquadManager):
 		return
-	if not SquadManager.unit_converted.is_connected(_on_unit_converted):
-		SquadManager.unit_converted.connect(_on_unit_converted)
+	if not SquadManager.enemy_killed.is_connected(_on_enemy_killed):
+		SquadManager.enemy_killed.connect(_on_enemy_killed)
 	if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):
 		SquadManager.match_state_changed.connect(_on_match_state_changed)
 
@@ -322,12 +446,12 @@ func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 			_hud.show_banner("Aktif Oda: %s" % room_label, _get_room_accent(active_room_modifier), 2.4)
 
 
-func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int) -> void:
+func _on_enemy_killed(_victim: Node3D, old_faction_id: int, killer_faction_id: int, _was_recruited: bool) -> void:
 	if _is_level_transition_pending:
 		return
 	if not is_instance_valid(SquadManager) or not SquadManager.is_gameplay_active():
 		return
-	if new_faction_id != SquadManager.PLAYER_FACTION_ID:
+	if killer_faction_id != SquadManager.PLAYER_FACTION_ID:
 		return
 	if old_faction_id == SquadManager.PLAYER_FACTION_ID:
 		return
@@ -336,9 +460,10 @@ func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int)
 	var required: int = get_recruits_required_for_evolution()
 	progression_changed.emit(current_level, recruits_this_level, required)
 
-	# Adam öldürünce direk kart çıkmaz! Hedef dolarsa yaklaşan sprite'lar parlamaya başlar.
+	# Hedef dolduğunda hem üstteki süre sprite'ları hem oyuncu parlamaya başlar.
 	if not is_evolution_ready and recruits_this_level >= required:
 		is_evolution_ready = true
+		_set_player_evolution_glow(true)
 		evolution_glow_started.emit(current_level, recruits_this_level, required)
 
 	_refresh_hud()
@@ -351,12 +476,14 @@ func _on_round_timer_finished() -> void:
 
 	HitFeedbackController.reset_all()
 	Engine.time_scale = 1.0
+	_set_player_evolution_glow(false)
 
 	if is_instance_valid(SquadManager):
 		SquadManager.set_match_state(SquadManager.MatchState.LEVEL_UP)
 		_set_player_camera_input(false)
 
 	_ensure_registry()
+	_ensure_balance_tables()
 	_ensure_general_cards()
 	_ensure_ui_nodes()
 
@@ -365,16 +492,18 @@ func _on_round_timer_finished() -> void:
 
 	level_up_triggered.emit(current_level + 1)
 
-	# 1) Süre dolmadan parladıysa: önce sınıf seçimi (ilk kez — 4 tür) veya seçilen sınıfın 4 geliştirme kartı.
+	# 1) Süre dolmadan talep karşılandıysa ve oyuncu parladıysa:
+	#    - Small Lv.5'e ulaştıysa -> Medium / Large / King (3 kart) sınıf seçimi!
+	#    - Değilse -> Aktif karaktere özgü 3 Build kartı!
 	if is_evolution_ready:
-		if selected_class_type == UnitClassProfile.UnitClassType.NORMAL:
+		if selected_class_type == UnitClassProfile.UnitClassType.SMALL and selected_class_level >= UnitClassProfile.MAX_CLASS_LEVEL:
 			_show_class_selection()
 			return
 		else:
-			_show_class_upgrade_cards()
+			_show_build_cards()
 			return
 
-	# 2) Parlamadıysa bile her el kapandığında genel kartlar verilir.
+	# 2) Parlamadıysa bile her el bitiminde Build'den ayrı 3 General kartı gelir.
 	_show_general_round_cards()
 
 
@@ -392,7 +521,8 @@ func _show_class_selection() -> void:
 				elif is_instance_valid(body_vis.get_sprite()):
 					preview_sheet = body_vis.get_sprite().texture
 
-	var choices: Array[UnitClassProfile] = class_registry.get_all_profiles()
+	# Small Lv.5 sonrası tam 3 kart: Medium, Large ve King.
+	var choices: Array[UnitClassProfile] = class_registry.get_evolved_profiles()
 	_class_ui.show_selection(current_level, choices, preview_sheet, body_count)
 
 
@@ -401,60 +531,74 @@ func _on_class_chosen(profile: UnitClassProfile) -> void:
 		_ensure_registry()
 		profile = class_registry.get_profile(UnitClassProfile.UnitClassType.MEDIUM)
 
-	# Seçilen adam türü artık kalıcı default sınıf olur.
+	# Seçilen tür adamla artık oyun sonuna kadar gidilir (ölünürse Small Lv.1'den baştan başlar).
 	selected_class_profile = profile
 	selected_class_type = profile.class_type
 	selected_class_level = 1
 	evolution_stage += 1
 
-	_apply_profile_to_live_player(profile, selected_class_level)
+	_apply_profile_to_live_player(profile, selected_class_level, true)
 	class_selected.emit(profile)
 	_refresh_hud()
 
-	# Sınıf seçildikten sonra her el sonu olduğu gibi genel kart ekranına geç.
+	# Build/Sınıf aşaması bittikten sonra ayrı olarak 3 General kartı sunulur.
 	_show_general_round_cards()
 
 
-func _show_class_upgrade_cards() -> void:
-	_pending_card_phase = CardPhase.CLASS_UPGRADE
+func _show_build_cards() -> void:
+	_pending_card_phase = CardPhase.BUILD_UPGRADE
 	var profile: UnitClassProfile = get_active_player_class_profile()
-	var pool: Array[UpgradeCardData] = profile.get_upgrade_cards() if profile != null else []
-	var hand: Array[UpgradeCardData] = _draw_cards_from_pool(pool, cards_offered_per_pick)
+	var offer_count: int = maxi(1, cards_offered_per_pick)
+	var hand: Array[UpgradeCardData] = []
+
+	if profile != null and not profile.class_stat_pool.is_empty():
+		var recipes: Array[CardRecipeRule] = profile.class_card_recipes if not profile.class_card_recipes.is_empty() else card_recipes
+		hand = _generate_cards_from_recipes(recipes, profile.class_stat_pool, offer_count, "build_" + profile.display_name.to_lower())
+	else:
+		hand = _generate_character_build_cards(profile, offer_count)
 
 	if hand.is_empty():
 		_show_general_round_cards()
 		return
 
-	var cls_name: String = profile.display_name.to_upper() if profile != null else "SINIF"
+	var cls_name: String = profile.display_name.to_upper() if profile != null else "BUILD"
 	var next_cls_lv: int = mini(profile.get_max_level() if profile != null else 5, selected_class_level + 1)
-	var title: String = "%s  •  LV.%d" % [cls_name, next_cls_lv]
+	var title: String = "BUILD  •  %s LV.%d" % [cls_name, next_cls_lv]
 	_mutation_ui.show_upgrade_cards(title, "", hand)
 
 
 func _show_general_round_cards() -> void:
 	_pending_card_phase = CardPhase.GENERAL_ROUND
+	_ensure_balance_tables()
 	_ensure_general_cards()
-	var hand: Array[UpgradeCardData] = _draw_cards_from_pool(general_round_cards, cards_offered_per_pick)
+
+	var offer_count: int = maxi(1, cards_offered_per_pick)
+	var hand: Array[UpgradeCardData] = []
+	if use_recipe_card_generator and not card_recipes.is_empty() and not general_stat_pool.is_empty():
+		hand = _generate_cards_from_recipes(card_recipes, general_stat_pool, offer_count, "gen")
+	if hand.is_empty():
+		hand = _draw_cards_from_pool(general_round_cards, offer_count)
 
 	if hand.is_empty():
 		_finalize_round_advance()
 		return
 
-	var title: String = "EL %d" % current_level
+	var title: String = "GENEL  •  EL %d" % current_level
 	_mutation_ui.show_upgrade_cards(title, "", hand)
 
 
 func _on_upgrade_card_chosen(card: UpgradeCardData) -> void:
-	var was_class_phase: bool = (_pending_card_phase == CardPhase.CLASS_UPGRADE)
+	var was_build_phase: bool = (_pending_card_phase == CardPhase.BUILD_UPGRADE)
 	_apply_upgrade_card(card)
-	card_selected.emit(card, was_class_phase)
+	card_selected.emit(card, was_build_phase)
 
-	if was_class_phase:
+	if was_build_phase:
 		evolution_stage += 1
-		if selected_class_profile != null and selected_class_type != UnitClassProfile.UnitClassType.NORMAL:
+		if selected_class_profile != null and selected_class_level < selected_class_profile.get_max_level():
 			selected_class_level = mini(selected_class_profile.get_max_level(), selected_class_level + 1)
 			_apply_profile_to_live_player(selected_class_profile, selected_class_level, true)
 		_refresh_hud()
+		# Build kartı seçildikten sonra her el sonu olduğu gibi ayrı 3 General kartı gelir.
 		_show_general_round_cards()
 	else:
 		_refresh_hud()
@@ -467,8 +611,10 @@ func _finalize_round_advance() -> void:
 	round_elapsed = 0.0
 	is_evolution_ready = false
 	_pending_card_phase = CardPhase.NONE
+	_set_player_evolution_glow(false)
 
 	_refresh_hud()
+	_refresh_live_enemy_stats()
 	progression_changed.emit(current_level, recruits_this_level, get_recruits_required_for_evolution())
 
 	if transition_biome_every_n_rounds > 0 and ((current_level - 1) % transition_biome_every_n_rounds) == 0:
@@ -530,25 +676,49 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 	acquired_card_counts[cid] = int(acquired_card_counts.get(cid, 0)) + 1
 
 	var player_dirty: bool = false
+	var player_max_hp_increased: bool = false
 	var army_dirty: bool = false
+	var enemies_dirty: bool = false
 
 	for entry: CardEffectEntry in card.effects:
 		if entry == null:
 			continue
 		var pct: float = entry.value / 100.0
+		var abs_pct: float = absf(entry.value) / 100.0
 		match entry.effect_type:
 			CardEffectEntry.EffectType.PLAYER_MAX_HP_PCT:
-				player_hp_mult = maxf(0.15, player_hp_mult * (1.0 + pct))
+				player_hp_mult = maxf(0.25, player_hp_mult * (1.0 + pct))
 				player_dirty = true
+				if pct > 0.0:
+					player_max_hp_increased = true
+			CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT:
+				player_bonus_max_hp += entry.value
+				player_dirty = true
+				if entry.value > 0.0:
+					player_max_hp_increased = true
+			CardEffectEntry.EffectType.PLAYER_HEAL_FLAT:
+				_heal_player_flat(absf(entry.value))
 			CardEffectEntry.EffectType.PLAYER_DAMAGE_PCT:
 				player_damage_mult = maxf(0.15, player_damage_mult * (1.0 + pct))
 				player_dirty = true
 			CardEffectEntry.EffectType.PLAYER_MOVE_SPEED_PCT:
-				player_speed_mult = maxf(0.20, player_speed_mult * (1.0 + pct))
+				player_speed_mult = maxf(0.25, player_speed_mult * (1.0 + pct))
+				player_dirty = true
+			CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT:
+				player_speed_mult = maxf(0.25, player_speed_mult * (1.0 - abs_pct))
 				player_dirty = true
 			CardEffectEntry.EffectType.PLAYER_ATTACK_SPEED_PCT:
 				player_attack_speed_mult = maxf(0.20, player_attack_speed_mult * (1.0 + pct))
 				player_dirty = true
+			CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT:
+				player_cooldown_mult = clampf(player_cooldown_mult * (1.0 + abs_pct), 0.25, 3.0)
+				player_dirty = true
+			CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT:
+				player_cooldown_mult = clampf(player_cooldown_mult * (1.0 - abs_pct), 0.25, 3.0)
+				player_dirty = true
+			CardEffectEntry.EffectType.SLOWDOWN_EVERYTHING_PCT:
+				enemy_slowdown_pct = clampf(enemy_slowdown_pct + abs_pct, 0.0, 0.70)
+				enemies_dirty = true
 			CardEffectEntry.EffectType.PLAYER_RANGE_PCT:
 				player_range_mult = maxf(0.30, player_range_mult * (1.0 + pct))
 				player_dirty = true
@@ -556,10 +726,15 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 				player_dodge_bonus = clampf(player_dodge_bonus + pct, -0.50, 0.85)
 				player_dirty = true
 			CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT:
-				player_block_bonus = clampf(player_block_bonus + pct, -0.50, 0.85)
+				player_block_bonus = clampf(player_block_bonus + pct, -0.50, 0.90)
 				player_dirty = true
+			CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT:
+				player_instant_death_bonus = clampf(player_instant_death_bonus + abs_pct, 0.0, 1.0)
+				player_dirty = true
+			CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT:
+				player_recruit_chance_bonus = clampf(player_recruit_chance_bonus + abs_pct, 0.0, 1.0)
 			CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT:
-				player_one_shot_risk = clampf(player_one_shot_risk + pct, 0.0, 0.95)
+				player_one_shot_risk = clampf(player_one_shot_risk + abs_pct, 0.0, 0.95)
 				player_dirty = true
 			CardEffectEntry.EffectType.PLAYER_KNOCKBACK_RES_PCT:
 				player_knockback_res_bonus = clampf(player_knockback_res_bonus + pct, -0.50, 0.90)
@@ -587,11 +762,15 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 				_heal_all_player_units_pct(clampf(entry.value / 100.0, 0.0, 1.0))
 			CardEffectEntry.EffectType.HEAL_PLAYER_PCT:
 				_heal_player_pct(clampf(entry.value / 100.0, 0.0, 1.0))
+			CardEffectEntry.EffectType.PLAYER_RECRUIT_CHANCE_PCT:
+				player_recruit_chance_bonus = clampf(player_recruit_chance_bonus + pct, -0.50, 1.0)
 
 	if player_dirty:
-		_refresh_live_player_stats()
+		_refresh_live_player_stats(player_max_hp_increased)
 	if army_dirty:
 		_refresh_live_army_stats()
+	if enemies_dirty:
+		_refresh_live_enemy_stats()
 
 
 func _heal_wounded_allies(count: int) -> void:
@@ -655,6 +834,17 @@ func _heal_player_pct(ratio: float) -> void:
 			_play_heal_feedback(player_node)
 
 
+func _heal_player_flat(hearts: float) -> void:
+	if not is_instance_valid(SquadManager) or hearts <= 0.0:
+		return
+	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	var h: HealthComponent = SquadManager.get_unit_health(player_node)
+	if h != null and not h.is_dead and h.current_hp < h.max_hp:
+		# Max can kesinlikle geçilemez (HealthComponent.heal minf(max_hp, ...) uygular).
+		if h.heal(hearts) > 0.0:
+			_play_heal_feedback(player_node)
+
+
 func _play_heal_feedback(unit_node: Node3D) -> void:
 	if not is_instance_valid(unit_node):
 		return
@@ -663,32 +853,44 @@ func _play_heal_feedback(unit_node: Node3D) -> void:
 		ring.call("play_pulse")
 
 
-func _apply_profile_to_live_player(profile: UnitClassProfile, p_level: int, preserve_hp_ratio: bool = false) -> void:
+func _set_player_evolution_glow(active: bool) -> void:
+	if not is_instance_valid(SquadManager):
+		return
+	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if is_instance_valid(player_node) and player_node.has_method("set_evolution_glow"):
+		player_node.call("set_evolution_glow", active, timer_glow_color)
+
+
+func _apply_profile_to_live_player(profile: UnitClassProfile, p_level: int, preserve_current_hp: bool = false) -> void:
 	if not is_instance_valid(SquadManager) or profile == null:
 		return
 	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
 	if not is_instance_valid(player_node):
 		return
-	var prev_ratio: float = 1.0
-	if preserve_hp_ratio:
+	var prev_hp: float = -1.0
+	var prev_max: float = -1.0
+	if preserve_current_hp:
 		var h: HealthComponent = SquadManager.get_unit_health(player_node)
 		if h != null:
-			prev_ratio = h.get_health_ratio()
+			prev_hp = h.current_hp
+			prev_max = h.max_hp
 	if player_node.has_method("apply_class_profile"):
 		player_node.call("apply_class_profile", profile, p_level)
-	if preserve_hp_ratio:
+	if preserve_current_hp and prev_hp > 0.0:
 		var h2: HealthComponent = SquadManager.get_unit_health(player_node)
 		if h2 != null:
-			h2.current_hp = clampf(h2.max_hp * prev_ratio, 0.1, h2.max_hp)
+			# Max can arttıysa artan kısım kadar eklenir; azaldıysa yeni max canla sınırlanır.
+			var gained_max: float = maxf(0.0, h2.max_hp - prev_max)
+			h2.current_hp = clampf(prev_hp + gained_max, 0.1, h2.max_hp)
 			h2.health_changed.emit(h2.current_hp, h2.max_hp)
 
 
-func _refresh_live_player_stats() -> void:
+func _refresh_live_player_stats(fill_gained_max_hp: bool = false) -> void:
 	if not is_instance_valid(SquadManager):
 		return
 	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
 	if is_instance_valid(player_node) and player_node.has_method("refresh_mutation_stats"):
-		player_node.call("refresh_mutation_stats")
+		player_node.call("refresh_mutation_stats", fill_gained_max_hp)
 
 
 func _refresh_live_army_stats() -> void:
@@ -699,6 +901,27 @@ func _refresh_live_army_stats() -> void:
 			member.call("refresh_army_mutation_bonuses")
 
 
+func _refresh_live_rival_stats() -> void:
+	if not is_instance_valid(SquadManager):
+		return
+	for rival_fid: int in SquadManager.get_active_rival_factions():
+		var leader: Node3D = SquadManager.get_faction_leader(rival_fid)
+		if is_instance_valid(leader) and leader.has_method("refresh_army_mutation_bonuses"):
+			leader.call("refresh_army_mutation_bonuses")
+		for member: Node3D in SquadManager.get_faction_members(rival_fid):
+			if is_instance_valid(member) and member.has_method("refresh_army_mutation_bonuses"):
+				member.call("refresh_army_mutation_bonuses")
+
+
+func _refresh_live_enemy_stats() -> void:
+	_refresh_live_rival_stats()
+	if not is_instance_valid(SquadManager):
+		return
+	for neutral: Node3D in SquadManager.get_faction_members(SquadManager.NEUTRAL_FACTION_ID):
+		if is_instance_valid(neutral) and neutral.has_method("refresh_army_mutation_bonuses"):
+			neutral.call("refresh_army_mutation_bonuses")
+
+
 func _set_player_camera_input(enabled: bool) -> void:
 	if not is_instance_valid(SquadManager):
 		return
@@ -707,6 +930,257 @@ func _set_player_camera_input(enabled: bool) -> void:
 		var cam_pivot: Node = player_node.get_node_or_null("CameraPivotY")
 		if cam_pivot != null and cam_pivot.has_method("set_input_enabled"):
 			cam_pivot.call("set_input_enabled", enabled)
+
+
+## Seçili karaktere özgü 3 Build kartı üretir (Large: Block, Medium: Instant Death, King: 100% Recruit, Small: Dodge/Tempo).
+func _generate_character_build_cards(profile: UnitClassProfile, count: int) -> Array[UpgradeCardData]:
+	var ctype: UnitClassProfile.UnitClassType = profile.class_type if profile != null else UnitClassProfile.UnitClassType.SMALL
+	var pool: Array[UpgradeCardData] = []
+	var lv_tag: String = "r%d_e%d" % [current_level, evolution_stage]
+
+	match ctype:
+		UnitClassProfile.UnitClassType.SMALL:
+			pool = [
+				UpgradeCardData.create("build_small_dodge_" + lv_tag, "Çevik Kaçış", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 12.0, false)
+				]),
+				UpgradeCardData.create("build_small_tempo_" + lv_tag, "Seri Refleks", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 10.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 12.0, false)
+				]),
+				UpgradeCardData.create("build_small_glass_" + lv_tag, "Hayalet Adım", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 20.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MOVE_SPEED_PCT, 12.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 6.0, true)
+				]),
+				UpgradeCardData.create("build_small_vital_" + lv_tag, "Çevik Kalp", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 14.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0, false)
+				])
+			]
+		UnitClassProfile.UnitClassType.LARGE:
+			# Large Build: BLOCK (mavi kalkan) odaklı
+			pool = [
+				UpgradeCardData.create("build_large_block_pure_" + lv_tag, "Demir Kalkan", "BUILD • LARGE", "", Color(0.32, 0.72, 1.0, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT, 16.0, false)
+				]),
+				UpgradeCardData.create("build_large_block_heart_" + lv_tag, "Kale Duvarı", "BUILD • LARGE", "", Color(0.32, 0.72, 1.0, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT, 24.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 10.0, true)
+				]),
+				UpgradeCardData.create("build_large_block_titan_" + lv_tag, "Dev Siper", "BUILD • LARGE", "", Color(0.32, 0.72, 1.0, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT, 18.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 2.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 14.0, true)
+				]),
+				UpgradeCardData.create("build_large_block_heal_" + lv_tag, "Sarsılmaz Gard", "BUILD • LARGE", "", Color(0.32, 0.72, 1.0, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT, 14.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_HEAL_FLAT, 2.0, false)
+				])
+			]
+		UnitClassProfile.UnitClassType.MEDIUM:
+			# Medium Build: INSTANT DEATH (beyaz kuru kafa) odaklı
+			pool = [
+				UpgradeCardData.create("build_medium_death_pure_" + lv_tag, "Ölümcül Darbe", "BUILD • MEDIUM", "", Color(0.95, 0.95, 0.98, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT, 15.0, false)
+				]),
+				UpgradeCardData.create("build_medium_death_heavy_" + lv_tag, "İnfaz", "BUILD • MEDIUM", "", Color(0.95, 0.95, 0.98, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT, 28.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 14.0, true)
+				]),
+				UpgradeCardData.create("build_medium_death_heal_" + lv_tag, "Kanlı İnfaz", "BUILD • MEDIUM", "", Color(0.95, 0.95, 0.98, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT, 20.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_HEAL_FLAT, 2.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 10.0, true)
+				]),
+				UpgradeCardData.create("build_medium_death_heart_" + lv_tag, "Kırılmaz Yumruk", "BUILD • MEDIUM", "", Color(0.95, 0.95, 0.98, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT, 18.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0, false)
+				])
+			]
+		UnitClassProfile.UnitClassType.KING:
+			# King Build: 100% RECRUIT (sarı taç) odaklı
+			pool = [
+				UpgradeCardData.create("build_king_crown_full_" + lv_tag, "Mutlak Hükümdar", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 100.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 10.0, true),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 12.0, true)
+				]),
+				UpgradeCardData.create("build_king_crown_oath_" + lv_tag, "Kraliyet Çağrısı", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 35.0, false)
+				]),
+				UpgradeCardData.create("build_king_crown_legion_" + lv_tag, "Taç Sancağı", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 50.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 12.0, true)
+				]),
+				UpgradeCardData.create("build_king_crown_army_" + lv_tag, "Kralın Ordusu", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 40.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.ARMY_MAX_HP_PCT, 20.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 8.0, true)
+				])
+			]
+
+	pool.shuffle()
+	var hand: Array[UpgradeCardData] = []
+	for i: int in range(mini(maxi(1, count), pool.size())):
+		hand.append(pool[i])
+	return hand
+
+
+func _generate_cards_from_recipes(
+	recipes: Array[CardRecipeRule],
+	stat_pool: Array[CardStatRollEntry],
+	count: int,
+	id_prefix: String
+) -> Array[UpgradeCardData]:
+	var valid_recipes: Array[CardRecipeRule] = []
+	for r: CardRecipeRule in recipes:
+		if r != null and r.weight_pct > 0.0:
+			valid_recipes.append(r)
+	var valid_stats: Array[CardStatRollEntry] = []
+	for s: CardStatRollEntry in stat_pool:
+		if s != null and s.roll_weight > 0.0:
+			valid_stats.append(s)
+	if valid_recipes.is_empty() or valid_stats.is_empty():
+		return []
+
+	var result: Array[UpgradeCardData] = []
+	for card_i: int in range(maxi(1, count)):
+		var recipe: CardRecipeRule = _pick_weighted_recipe(valid_recipes)
+		if recipe == null:
+			continue
+		var effects: Array[CardEffectEntry] = []
+		var used_types: Dictionary = {}
+
+		# Buff'ları ekle (Büyük -> Orta -> Küçük)
+		for _b: int in range(recipe.large_buff_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, false, 2)
+		for _b: int in range(recipe.medium_buff_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, false, 1)
+		for _b: int in range(recipe.small_buff_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, false, 0)
+
+		# Nerf'leri ekle
+		for _n: int in range(recipe.large_nerf_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, true, 2)
+		for _n: int in range(recipe.medium_nerf_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, true, 1)
+		for _n: int in range(recipe.small_nerf_count):
+			_try_append_rolled_effect(effects, valid_stats, used_types, true, 0)
+
+		if not effects.is_empty():
+			var cid: String = "%s_r%d_%d" % [id_prefix, current_level, card_i]
+			result.append(UpgradeCardData.create(
+				cid,
+				recipe.recipe_name,
+				id_prefix.to_upper(),
+				"",
+				Color(0.76, 0.78, 0.84, 1.0),
+				effects
+			))
+	return result
+
+
+func _pick_weighted_recipe(recipes: Array[CardRecipeRule]) -> CardRecipeRule:
+	var total_w: float = 0.0
+	for r: CardRecipeRule in recipes:
+		total_w += maxf(0.0, r.weight_pct)
+	if total_w <= 0.0001:
+		return recipes[0]
+	var roll: float = randf() * total_w
+	var acc: float = 0.0
+	for r: CardRecipeRule in recipes:
+		acc += maxf(0.0, r.weight_pct)
+		if roll <= acc:
+			return r
+	return recipes[recipes.size() - 1]
+
+
+func _try_append_rolled_effect(
+	out_effects: Array[CardEffectEntry],
+	stat_pool: Array[CardStatRollEntry],
+	used_types: Dictionary,
+	is_nerf_roll: bool,
+	tier: int
+) -> void:
+	var candidates: Array[CardStatRollEntry] = []
+	var total_w: float = 0.0
+	for s: CardStatRollEntry in stat_pool:
+		var etype: int = int(s.effect_type)
+		if used_types.has(etype):
+			continue
+		# Aynı kartta hem cooldown down hem cooldown up çıkmasını engelle.
+		if etype == int(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT) and used_types.has(int(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT)):
+			continue
+		if etype == int(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT) and used_types.has(int(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT)):
+			continue
+		if is_nerf_roll and not s.allow_as_nerf:
+			continue
+		if not is_nerf_roll and not s.allow_as_buff:
+			continue
+		candidates.append(s)
+		total_w += maxf(0.0, s.roll_weight)
+
+	if candidates.is_empty() or total_w <= 0.0001:
+		return
+
+	var roll: float = randf() * total_w
+	var acc: float = 0.0
+	var chosen: CardStatRollEntry = candidates[candidates.size() - 1]
+	for c: CardStatRollEntry in candidates:
+		acc += maxf(0.0, c.roll_weight)
+		if roll <= acc:
+			chosen = c
+			break
+
+	used_types[int(chosen.effect_type)] = true
+	var val: float = chosen.get_nerf_value(tier) if is_nerf_roll else chosen.get_buff_value(tier)
+	out_effects.append(CardEffectEntry.create(chosen.effect_type, val, is_nerf_roll, "", chosen.icon))
+
+
+func _ensure_balance_tables() -> void:
+	if not starting_recruit_pct.has("player"):
+		starting_recruit_pct["player"] = 25.0
+	if not starting_recruit_pct.has("rival_bot"):
+		starting_recruit_pct["rival_bot"] = 25.0
+
+	if rival_round_table.is_empty():
+		var rival_start: float = float(starting_recruit_pct.get("rival_bot", 25.0))
+		rival_round_table = [
+			RivalRoundScaling.create(rival_start, 1.15, 1.05, 1.02, 0.08, 1.00, 1.00, 1.00),
+			RivalRoundScaling.create(rival_start + 3.0, 1.30, 1.15, 1.04, 0.10, 1.12, 1.08, 1.02),
+			RivalRoundScaling.create(rival_start + 7.0, 1.48, 1.26, 1.07, 0.12, 1.26, 1.18, 1.04),
+			RivalRoundScaling.create(rival_start + 12.0, 1.68, 1.38, 1.10, 0.14, 1.42, 1.28, 1.06),
+			RivalRoundScaling.create(rival_start + 17.0, 1.90, 1.52, 1.13, 0.16, 1.60, 1.40, 1.08)
+		]
+
+	if card_recipes.is_empty():
+		# Tekli kartlar + çoklu buff/nerf kombinasyonları (örn: dodge +10% + cooldown down - broke bone)
+		card_recipes = [
+			CardRecipeRule.create("1 Küçük Buff", 22.0, 1, 0, 0, 0, 0, 0),
+			CardRecipeRule.create("1 Orta Buff", 18.0, 0, 1, 0, 0, 0, 0),
+			CardRecipeRule.create("2 Küçük Buff", 15.0, 2, 0, 0, 0, 0, 0),
+			CardRecipeRule.create("1 Orta Buff + 1 Küçük Nerf", 15.0, 0, 1, 0, 1, 0, 0),
+			CardRecipeRule.create("2 Orta Buff + 1 Küçük Nerf", 18.0, 0, 2, 0, 1, 0, 0),
+			CardRecipeRule.create("1 Büyük Buff + 1 Orta Nerf", 12.0, 0, 0, 1, 0, 1, 0)
+		]
+
+	if general_stat_pool.is_empty():
+		# General havuzu: dodge, broke bone, cooldown up, cooldown down,
+		# slowdown everything, slowdown walk, recruit + kalp (max hp / heal)
+		general_stat_pool = [
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 14.0, true, 6.0, 10.0, 18.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 14.0, true, 8.0, 14.0, 22.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.SLOWDOWN_EVERYTHING_PCT, 12.0, true, 10.0, 18.0, 28.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_RECRUIT_CHANCE_PCT, 14.0, true, 6.0, 12.0, 20.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 11.0, true, 1.0, 1.0, 2.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_HEAL_FLAT, 11.0, true, 1.0, 2.0, 3.0, false, 0.0, 0.0, 0.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 5.0, 9.0, 15.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 8.0, 14.0, 22.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 8.0, 14.0, 22.0)
+		]
 
 
 func _draw_cards_from_pool(pool: Array[UpgradeCardData], count: int) -> Array[UpgradeCardData]:
@@ -809,9 +1283,8 @@ func _refresh_hud() -> void:
 		return
 	var required: int = get_recruits_required_for_evolution()
 	var profile: UnitClassProfile = get_active_player_class_profile()
-	var label_name: String = profile.display_name if profile != null else "Normal"
-	if profile != null and profile.class_type != UnitClassProfile.UnitClassType.NORMAL:
-		label_name = "%s Lv.%d" % [label_name, get_active_player_class_level()]
+	var label_name: String = profile.display_name if profile != null else "Small"
+	label_name = "%s Lv.%d" % [label_name, get_active_player_class_level()]
 	var room_name: String = get_room_modifier_display_name(active_room_modifier)
 	var biome_name: String = GameManager.get_biome_display_name() if is_instance_valid(GameManager) else ""
 	_hud.update_display(
