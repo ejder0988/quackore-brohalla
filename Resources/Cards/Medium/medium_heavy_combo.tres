@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://dgjrcpiunpdq1"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 3
+value = 18.0
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 9
+value = 12.0
+
+[sub_resource type="Resource" id="Effect_3"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = -10.0
+is_nerf = true
+
+[resource]
+script = ExtResource("1_card")
+id = "medium_heavy_combo"
+title = "Ağır Kombo"
+tag = "MEDIUM • RİSK & KOMBO"
+description = "Daha seri ve kritik vuruşlar yaparsın ama canından feragat edersin."
+accent_color = Color(0.96, 0.42, 0.26, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2"), SubResource("Effect_3")])

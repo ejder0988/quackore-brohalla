@@ -4,6 +4,11 @@
 [ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="2_8mxnh"]
 [ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 [ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="3_level_data"]
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="4_card_script"]
+[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_berserker_blow.tres" id="5_card1"]
+[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_brawler_grit.tres" id="6_card2"]
+[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_heavy_combo.tres" id="7_card3"]
+[ext_resource type="Resource" path="res://Resources/Cards/Medium/medium_iron_reach.tres" id="8_card4"]
 
 [sub_resource type="Resource" id="Medium_Level_1"]
 script = ExtResource("3_level_data")
@@ -47,6 +52,7 @@ move_speed = 4.3
 script = ExtResource("1_profile")
 punch_animation = ExtResource("2_punch_clip")
 levels = Array[ExtResource("3_level_data")]([SubResource("Medium_Level_1"), SubResource("Medium_Level_2"), SubResource("Medium_Level_3"), SubResource("Medium_Level_4"), SubResource("Medium_Level_5")])
+upgrade_cards = Array[ExtResource("4_card_script")]([ExtResource("5_card1"), ExtResource("6_card2"), ExtResource("7_card3"), ExtResource("8_card4")])
 knockback_resistance = 0.25
 knockback_dealt_multiplier = 1.35
 power_weight = 1.15

@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 10
+value = 18.0
+is_nerf = false
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 11
+value = 12.0
+is_nerf = false
+
+[resource]
+script = ExtResource("1_card")
+id = "general_steel_banner"
+title = "Çelik Sancak"
+tag = "GENEL • ORDU"
+description = "Safına kattığın tüm askerler daha dayanıklı ve daha güçlü vurur."
+accent_color = Color(0.52, 0.72, 1, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

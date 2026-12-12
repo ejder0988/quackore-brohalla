@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 13
+value = 22.0
+is_nerf = false
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = -12.0
+is_nerf = true
+
+[resource]
+script = ExtResource("1_card")
+id = "general_blood_oath"
+title = "Kan Yemini"
+tag = "GENEL • RİSK & GÜÇ"
+description = "Tüm takımın hasarı ciddi oranda artar, ancak liderin canı azalır."
+accent_color = Color(0.96, 0.28, 0.34, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

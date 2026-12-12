@@ -49,6 +49,7 @@ var _shake_elapsed: float = 0.0
 var _shake_kick_dir_2d: Vector2 = Vector2.ZERO
 var _shake_phase: float = 0.0
 var _last_real_usec: int = 0
+var _death_tween: Tween = null
 
 
 func _ready() -> void:
@@ -58,7 +59,43 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _death_tween != null and _death_tween.is_valid():
+		_death_tween.kill()
 	reset_screen_shake()
+
+
+## Oyuncu öldüğünde hafif ağır çekim, yumuşak rotasyon ve karaktere yakınlaşma animasyonu oynatır.
+func play_death_camera_sequence(
+	yaw_delta_deg: float = 28.0,
+	pitch_delta_deg: float = 5.0,
+	zoom_factor: float = 0.54,
+	slowmo_time_scale: float = 0.26,
+	duration: float = 2.1
+) -> void:
+	set_input_enabled(false)
+	if _death_tween != null and _death_tween.is_valid():
+		_death_tween.kill()
+
+	var target_yaw: float = base_yaw + yaw_delta_deg
+	var target_pitch: float = clampf(base_pitch + pitch_delta_deg, -89.0, -14.0)
+
+	_death_tween = create_tween().set_ignore_time_scale(true).set_parallel(true)
+	_death_tween.tween_property(Engine, "time_scale", clampf(slowmo_time_scale, 0.08, 1.0), 0.35) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_death_tween.tween_property(self, "base_yaw", target_yaw, maxf(0.4, duration)) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_death_tween.tween_property(self, "base_pitch", target_pitch, maxf(0.4, duration)) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+	if is_instance_valid(camera_3d):
+		if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+			var target_size: float = maxf(2.5, camera_3d.size * clampf(zoom_factor, 0.3, 0.95))
+			_death_tween.tween_property(camera_3d, "size", target_size, maxf(0.4, duration)) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		else:
+			var target_z: float = maxf(2.0, camera_3d.position.z * clampf(zoom_factor, 0.35, 0.95))
+			_death_tween.tween_property(camera_3d, "position:z", target_z, maxf(0.4, duration)) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func set_input_enabled(enabled: bool) -> void:

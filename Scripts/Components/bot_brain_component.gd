@@ -8,23 +8,30 @@ enum BotState {
 	ROAM
 }
 
-@export var decision_interval: float = 0.22
-@export var bot_awareness_range: float = 24.0
-@export var neutral_search_range: float = 28.0
-@export var evade_power_ratio: float = 1.85
-@export var engage_power_ratio: float = 0.55
-@export var early_farm_duration: float = 8.0
+@export var decision_interval: float = 0.14
+@export var bot_awareness_range: float = 36.0
+@export var neutral_search_range: float = 38.0
+## Sadece açık ara ezici güç karşısında kaçışa geçer (daha agresif).
+@export var evade_power_ratio: float = 2.65
+## Eşit veya biraz güçlü rakiplere bile saldırmaya istekli olur.
+@export var engage_power_ratio: float = 0.35
+@export var early_farm_duration: float = 3.0
 @export var wall_probe_distance: float = 2.4
 
 @export_group("Rakip Lider Avantajları")
-@export var rival_leader_hp_multiplier: float = 1.25
-@export var rival_leader_damage_multiplier: float = 1.10
-@export var rival_leader_block_bonus: float = 0.12
+@export var rival_leader_hp_multiplier: float = 1.55
+@export var rival_leader_damage_multiplier: float = 1.30
+@export var rival_leader_speed_multiplier: float = 1.12
+@export var rival_leader_block_bonus: float = 0.18
 
 @export_group("Akıllı Karar ve Sürü Koordinasyonu")
-@export var isolated_prey_check_radius: float = 4.8
-@export var local_threat_radius: float = 6.5
-@export var squad_rally_radius: float = 5.5
+@export var isolated_prey_check_radius: float = 4.2
+@export var local_threat_radius: float = 6.2
+@export var squad_rally_radius: float = 7.5
+## Grup kurmadan önce hızlıca toplanacak hedef takipçi sayısı.
+@export var initial_squad_target: int = 3
+## Yakında kolay tarafsız varsa yürürken hemen safına katma mesafesi.
+@export var opportunistic_neutral_range: float = 6.0
 
 var current_bot_state: BotState = BotState.ROAM
 var active_target: Node3D = null
@@ -46,7 +53,7 @@ var _evade_centroid: Vector3 = Vector3.ZERO
 func setup(owner_unit: Unit, health_component: HealthComponent) -> void:
 	_owner_unit = owner_unit
 	_health = health_component
-	_decision_timer = randf_range(0.05, decision_interval)
+	_decision_timer = randf_range(0.02, decision_interval)
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	_has_roam_point = false
 
@@ -89,7 +96,6 @@ func compute_leader_velocity(delta: float) -> Vector3:
 			if not _is_target_valid_hostile(active_target):
 				active_target = null
 				SquadManager.release_attack_slot(_owner_unit)
-				# Hedef öldüğü veya saf değiştirdiği an beklemeden en yakın yeni hedefe geç.
 				_decision_timer = decision_interval
 				_evaluate_tactics()
 				return _dispatch_state_velocity(delta, move_speed, attack_range)
@@ -118,14 +124,12 @@ func _evaluate_tactics() -> void:
 	var my_size: int = SquadManager.get_faction_size(my_faction)
 	var follower_count: int = SquadManager.get_faction_follower_count(my_faction)
 	var my_hp_ratio: float = _health.get_health_ratio()
-	var is_skinny: bool = _owner_unit.get_class_type() == UnitClassProfile.UnitClassType.SMALL
-	var flee_threshold: float = _owner_unit.get_flee_hp_ratio()
 	var is_early_match: bool = SquadManager.match_elapsed_time < early_farm_duration
 
 	_has_evade_centroid = false
 
-	# Yerel sayısal üstünlük / kalabalık tehdit hesabı (tek başınayken 2-3 düşmanın içine dalmayı engeller)
-	var local_threat: Dictionary = _evaluate_local_crowd_threat(my_faction, my_pos, my_size, my_power)
+	# Yalnızca gerçekten ezici bir kalabalık içinde ve düşük candayken geri çekil.
+	var local_threat: Dictionary = _evaluate_local_crowd_threat(my_faction, my_pos, my_size, my_power, my_hp_ratio)
 	if bool(local_threat["should_evade"]):
 		evade_threat = local_threat["nearest_threat"] as Node3D
 		_evade_centroid = local_threat["centroid"] as Vector3
@@ -140,6 +144,7 @@ func _evaluate_tactics() -> void:
 
 	var best_rival: Node3D = null
 	var best_rival_score: float = -INF
+	var best_rival_dist: float = INF
 
 	var rival_factions: Array[int] = SquadManager.get_active_leader_factions(my_faction)
 	for rival_fid: int in rival_factions:
@@ -159,44 +164,45 @@ func _evaluate_tactics() -> void:
 		var rival_size: int = SquadManager.get_faction_size(rival_fid)
 		var rival_hp_ratio: float = _get_target_hp_ratio(rival_leader)
 
-		# Kaçış tehdidi değerlendirmesi (daha agresif: yalnızca bariz ezici güçte kaç)
-		var overpowered: bool = rival_power > my_power * evade_power_ratio
-		var skinny_low_hp: bool = is_skinny and my_hp_ratio <= flee_threshold and dist_sq < 64.0
-		var solo_outnumbered: bool = follower_count == 0 and rival_size >= 3 and rival_power > my_power * 1.65 and dist_sq < 81.0
-		if overpowered or skinny_low_hp or solo_outnumbered:
+		# Sadece bariz ezici güçte ve yakındayken kaç (böylece sürekli çatışma içinde kalır)
+		var overpowered: bool = rival_power > my_power * evade_power_ratio and dist_sq < 81.0
+		var critical_solo: bool = follower_count == 0 and my_hp_ratio <= 0.22 and rival_size >= 3 and dist_sq < 64.0
+		if overpowered or critical_solo:
 			if dist_sq < strongest_threat_dist_sq:
 				strongest_threat_dist_sq = dist_sq
 				strongest_threat = rival_leader
 			continue
 
-		# Avlanılabilir rakip değerlendirmesi
 		var can_engage: bool = (
 			my_power >= rival_power * engage_power_ratio
 			or rival_fid != SquadManager.PLAYER_FACTION_ID
-			or (rival_size <= 1 and follower_count >= 1)
-			or rival_hp_ratio <= 0.55
+			or follower_count >= 1
+			or rival_hp_ratio <= 0.65
 		)
 		if not can_engage:
 			continue
 
 		var dist: float = sqrt(dist_sq)
-		var score: float = 28.0 - dist
-		if my_power > rival_power:
-			score += 7.0
-		if rival_hp_ratio <= 0.50:
-			score += 8.0
-		# Rakip botlar birbirleriyle daha agresif kapışıp büyük ordular kursun.
+		var score: float = 42.0 - dist * 1.1
+		if my_power >= rival_power * 0.9:
+			score += 10.0
+		if rival_hp_ratio <= 0.55:
+			score += 11.0
+		# Grup oluşturduysa tüm rakiplere (oyuncu dahil) çok agresif saldırır.
+		if follower_count >= initial_squad_target:
+			score += 12.0
+		# Diğer rakip botlarla erken çatışıp ordularını yutsun.
 		if rival_fid != SquadManager.PLAYER_FACTION_ID:
-			score += 9.0
-		# İlk birkaç saniyede botlar oyuncuya yüklenmek yerine kendi aralarında kapışsın.
+			score += 6.0
 		if is_early_match and rival_fid == SquadManager.PLAYER_FACTION_ID:
-			score -= 14.0
+			score -= 10.0
 
 		if score > best_rival_score:
 			best_rival_score = score
+			best_rival_dist = dist
 			best_rival = _pick_closest_member_or_leader(rival_fid, my_pos, rival_leader)
 
-	# 1. Öncelik: Güçlü tehditten kaç / kite yap
+	# 1. Öncelik: Gerçekten ezici tehditten sıyrıl
 	if strongest_threat != null:
 		evade_threat = strongest_threat
 		active_target = null
@@ -206,34 +212,31 @@ func _evaluate_tactics() -> void:
 
 	evade_threat = null
 
-	# 2. Öncelik: Yakındaki izole tarafsızları toplayıp orduyu büyüt (tek başınayken izole 1v1 öncelikli)
+	# 2. Öncelik: Tarafsızları toplayıp oyuncu gibi grup kur, ama yakında rakip varsa direkt dal!
 	var best_neutral: Node3D = _find_best_neutral(my_pos, follower_count == 0)
 	var neutral_dist: float = INF
 	if best_neutral != null:
 		neutral_dist = _horizontal_delta(my_pos, best_neutral.global_position).length()
 
-	var prefer_farming: bool = (
-		best_neutral != null
-		and (
-			(follower_count < 2 and neutral_dist <= 18.0)
-			or (my_size < 6 and neutral_dist <= 14.0)
-			or (is_early_match and neutral_dist <= 16.0)
-			or best_rival == null
-		)
-	)
-	if prefer_farming:
+	# Çok yakında (yol üstünde) tarafsız varsa hemen safına kat (kartopu etkisi)
+	var grab_close_neutral: bool = best_neutral != null and neutral_dist <= opportunistic_neutral_range and (best_rival == null or neutral_dist < best_rival_dist * 0.75)
+	# Henüz küçük bir grupsa hızlıca adam topla, ancak dibinde rakip varsa ona saldır
+	var build_initial_squad: bool = best_neutral != null and follower_count < initial_squad_target and neutral_dist <= 20.0 and best_rival_dist > 7.0
+	var no_rival_available: bool = best_neutral != null and best_rival == null
+
+	if grab_close_neutral or build_initial_squad or no_rival_available:
 		active_target = best_neutral
 		current_bot_state = BotState.FARM_NEUTRALS
 		SquadManager.release_attack_slot(_owner_unit)
 		return
 
-	# 3. Öncelik: Uygun rakip lidere/orduya saldır
+	# 3. Öncelik: Bulduğu her rakibe (diğer botlar ve oyuncu) agresifçe saldır!
 	if best_rival != null:
 		active_target = best_rival
 		current_bot_state = BotState.HUNT_RIVAL
 		return
 
-	# 4. Öncelik: Haritada geçerli bloklarda devriye gez
+	# 4. Öncelik: Haritada aktif devriye gezerek yeni kurban ara
 	active_target = null
 	current_bot_state = BotState.ROAM
 	SquadManager.release_attack_slot(_owner_unit)
@@ -255,7 +258,6 @@ func _compute_evade_velocity(move_speed: float) -> Vector3:
 
 	var steer_dir: Vector3 = away
 
-	# Duvar / harita sınırı engelleme + harita merkezine kavisli yönelim (raycast seyreltildi)
 	var near_edge: bool = SquadManager.is_near_map_edge(my_pos, 2.8)
 	if _wall_probe_timer <= 0.0:
 		_wall_probe_timer = 0.14
@@ -288,15 +290,13 @@ func _compute_engage_velocity(target: Node3D, move_speed: float, attack_range: f
 	if dist < 0.001:
 		return Vector3.ZERO
 
-	# Sürü koordinasyonu: En az 1 takipçi varsa ve rakip gruba giriliyorsa,
-	# geride kalmış takipçileri bekle/topla ki orduyla birlikte saldırılsın.
-	if current_bot_state == BotState.HUNT_RIVAL and dist > 3.8:
+	# Sadece hedef çok uzaktayken ve takipçilerin büyük kısmı geride kaldıysa kısa süre toparlan.
+	if current_bot_state == BotState.HUNT_RIVAL and dist > 8.5:
 		var regroup_vel: Vector3 = _compute_squad_regroup_velocity(my_pos, move_speed)
 		if regroup_vel != Vector3.ZERO:
 			SquadManager.release_attack_slot(_owner_unit)
 			return regroup_vel
 
-	# Tüm liderler (Oyuncu + Rakip Bot liderleri) için evrensel anti-dogpile slot kuralı.
 	if SquadManager.is_faction_leader_node(target):
 		if not SquadManager.request_attack_slot(_owner_unit, target):
 			var alt_target: Node3D = _find_free_alternative_target(target, my_pos)
@@ -321,7 +321,7 @@ func _compute_engage_velocity(target: Node3D, move_speed: float, attack_range: f
 
 func _compute_standoff_orbit(to_target: Vector3, dist: float, move_speed: float) -> Vector3:
 	var dir_to: Vector3 = to_target / maxf(0.001, dist)
-	var desired_radius: float = 3.4
+	var desired_radius: float = 3.2
 	var tangent: Vector3 = dir_to.cross(Vector3.UP).normalized() * _strafe_sign
 	var radial: Vector3 = Vector3.ZERO
 
@@ -333,7 +333,7 @@ func _compute_standoff_orbit(to_target: Vector3, dist: float, move_speed: float)
 	var orbit_dir: Vector3 = radial + tangent * 0.65
 	if orbit_dir.length_squared() < 0.001:
 		return Vector3.ZERO
-	return orbit_dir.normalized() * (move_speed * 0.72)
+	return orbit_dir.normalized() * (move_speed * 0.82)
 
 
 func _compute_roam_velocity(delta: float, move_speed: float) -> Vector3:
@@ -355,13 +355,13 @@ func _compute_roam_velocity(delta: float, move_speed: float) -> Vector3:
 			_pick_new_roam_point(my_pos)
 			return Vector3.ZERO
 
-	return move_dir * (move_speed * 0.78)
+	return move_dir * (move_speed * 0.95)
 
 
 func _pick_new_roam_point(my_pos: Vector3) -> void:
-	_roam_point = SquadManager.get_random_walkable_point(my_pos, 5.5)
+	_roam_point = SquadManager.get_random_walkable_point(my_pos, 6.5)
 	_has_roam_point = true
-	_roam_timeout = randf_range(3.5, 6.0)
+	_roam_timeout = randf_range(3.0, 5.0)
 
 
 func _find_best_neutral(origin: Vector3, prefer_isolated: bool) -> Node3D:
@@ -384,7 +384,7 @@ func _find_best_neutral(origin: Vector3, prefer_isolated: bool) -> Node3D:
 			continue
 
 		var dist: float = sqrt(dist_sq)
-		var score: float = 30.0 - dist * 1.15
+		var score: float = 36.0 - dist * 1.15
 
 		if prefer_isolated:
 			var nearby_hostiles: int = 0
@@ -396,7 +396,7 @@ func _find_best_neutral(origin: Vector3, prefer_isolated: bool) -> Node3D:
 					continue
 				if _horizontal_delta(unit.global_position, other.global_position).length_squared() <= crowd_sq:
 					nearby_hostiles += 1
-			score -= float(nearby_hostiles) * 8.5
+			score -= float(nearby_hostiles) * 5.0
 
 		if score > best_score:
 			best_score = score
@@ -409,7 +409,8 @@ func _evaluate_local_crowd_threat(
 	my_faction: int,
 	my_pos: Vector3,
 	my_size: int,
-	my_power: float
+	my_power: float,
+	my_hp_ratio: float
 ) -> Dictionary:
 	var result: Dictionary = {
 		"should_evade": false,
@@ -449,8 +450,8 @@ func _evaluate_local_crowd_threat(
 	if hostile_count == 0 or nearest == null:
 		return result
 
-	var outnumbered_solo: bool = my_size <= 1 and hostile_count >= 2
-	var overwhelmed: bool = hostile_power > my_power * evade_power_ratio and hostile_count > my_size
+	var outnumbered_solo: bool = my_size <= 1 and hostile_count >= 4 and my_hp_ratio < 0.55
+	var overwhelmed: bool = hostile_power > my_power * evade_power_ratio and hostile_count >= my_size + 2
 	if outnumbered_solo or overwhelmed:
 		result["should_evade"] = true
 		result["nearest_threat"] = nearest
@@ -478,22 +479,21 @@ func _compute_squad_regroup_velocity(my_pos: Vector3, move_speed: float) -> Vect
 			lagging_centroid += m.global_position
 			lagging_count += 1
 
-	if alive_count < 1 or lagging_count == 0:
+	if alive_count < 2 or lagging_count == 0:
 		return Vector3.ZERO
 
-	# En az yarıdan fazlası menzilde değilse lider kısa süreli yavaşlayıp ekibini toplar.
-	if float(nearby_count) / float(alive_count) >= 0.55:
+	if float(nearby_count) / float(alive_count) >= 0.35:
 		return Vector3.ZERO
 
 	var center: Vector3 = lagging_centroid / float(lagging_count)
 	var to_squad: Vector3 = _horizontal_delta(my_pos, center)
 	if to_squad.length_squared() < 0.25:
 		return Vector3.ZERO
-	return to_squad.normalized() * (move_speed * 0.55)
+	return to_squad.normalized() * (move_speed * 0.68)
 
 
 func _find_free_alternative_target(blocked_leader: Node3D, origin: Vector3) -> Node3D:
-	var max_dist_sq: float = 100.0
+	var max_dist_sq: float = 120.0
 	var best: Node3D = null
 	var best_dist_sq: float = max_dist_sq
 	for cand: Node3D in SquadManager.get_all_combatants_cached():

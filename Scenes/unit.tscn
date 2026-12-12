@@ -35,7 +35,6 @@ radius = 7.0
 [node name="Unit" type="CharacterBody3D" unique_id=1177663843]
 collision_layer = 2
 script = ExtResource("1_unit")
-enemy_outline_color = Color(0, 0.047095828, 0.37130845, 1)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=542978378]
 shape = SubResource("CapsuleShape3D_unit")

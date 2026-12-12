@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 2
+value = 14.0
+is_nerf = false
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 12
+value = 14.0
+is_nerf = false
+
+[sub_resource type="Resource" id="Effect_3"]
+script = ExtResource("2_effect")
+effect_type = 10
+value = -10.0
+is_nerf = true
+
+[resource]
+script = ExtResource("1_card")
+id = "general_forced_march"
+title = "Hızlı İntikal"
+tag = "GENEL • TEMPO & RİSK"
+description = "Sen ve ordun çok daha hızlı hareket edersiniz ama askerlerin canı azalır."
+accent_color = Color(0.28, 0.84, 1, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2"), SubResource("Effect_3")])

@@ -163,7 +163,7 @@ func _apply_player_mutation_multipliers() -> void:
 	ProgressionManager.apply_player_mutations_to_stats(stats)
 
 
-## Yeni mutasyon kartı seçildiğinde (örn. Mutasyon Odası başlangıcı) can oranını koruyarak yeniden hesaplar.
+## Yeni kart / mutasyon seçildiğinde can oranını koruyarak tüm istatistik ve savaş bonuslarını yeniler.
 func refresh_mutation_stats() -> void:
 	if stats == null or not is_instance_valid(health_component):
 		return
@@ -174,6 +174,10 @@ func refresh_mutation_stats() -> void:
 	health_component.current_hp = clampf(new_max * ratio, 0.1, new_max)
 	health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
 	if is_instance_valid(melee_combat_component):
+		if starting_class_profile != null:
+			melee_combat_component.apply_class_profile(starting_class_profile, class_level)
+		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_player_combat_bonuses"):
+			ProgressionManager.call("apply_player_combat_bonuses", melee_combat_component, starting_class_profile, class_level)
 		melee_combat_component.sync_detection_radius()
 
 
@@ -182,6 +186,8 @@ func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int 
 		return
 	if is_instance_valid(melee_combat_component):
 		melee_combat_component.apply_class_profile(profile, p_class_level)
+		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_player_combat_bonuses"):
+			ProgressionManager.call("apply_player_combat_bonuses", melee_combat_component, profile, p_class_level)
 	if is_instance_valid(bounce_animator):
 		bounce_animator.apply_class_profile(profile)
 	if is_instance_valid(step_dust):
@@ -610,5 +616,8 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 	health_bar_3d.visible = false
 	facing_indicator.visible = false
 	body_visual.set_game_over_visual()
+	var rig: CameraRig = camera_pivot_y as CameraRig
+	if rig != null:
+		rig.play_death_camera_sequence()
 	print("GAME OVER")
 	game_over.emit()

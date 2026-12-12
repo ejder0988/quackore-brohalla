@@ -32,14 +32,17 @@ signal dynamic_unit_spawned(unit: Unit, is_rival_leader: bool)
 @export_range(2.0, 30.0, 0.5, "suffix:m") var min_spawn_distance_from_player: float = 9.0
 @export_range(0.0, 2.0, 0.05, "suffix:sn") var respawn_invulnerability_time: float = 0.4
 
-@export_group("Rakip Bot Renkleri")
+@export_group("Rakip Bot Renkleri (Kırmızısız Rastgele Palet)")
+## Hasar yeme efekti kırmızı olduğu için kırmızı/pembe tonları hariç yüksek kontrastlı palet.
 @export var rival_bot_colors: Array[Color] = [
-	Color(0.95, 0.28, 0.24, 1.0),
-	Color(0.98, 0.78, 0.16, 1.0),
-	Color(0.72, 0.34, 0.96, 1.0),
-	Color(0.98, 0.50, 0.14, 1.0),
-	Color(0.28, 0.90, 0.42, 1.0),
-	Color(0.96, 0.32, 0.68, 1.0)
+	Color(1.00, 0.80, 0.16, 1.0),
+	Color(0.68, 0.36, 1.00, 1.0),
+	Color(0.28, 0.92, 0.42, 1.0),
+	Color(1.00, 0.58, 0.14, 1.0),
+	Color(0.18, 0.90, 0.72, 1.0),
+	Color(0.46, 0.54, 1.00, 1.0),
+	Color(0.76, 0.96, 0.22, 1.0),
+	Color(0.86, 0.54, 1.00, 1.0)
 ]
 
 var has_spawned: bool = false
@@ -57,6 +60,7 @@ var _rival_serial: int = 0
 var _active_room_modifier: int = 0
 var _room_enemy_hp_mult: float = 1.0
 var _room_enemy_damage_mult: float = 1.0
+var _shuffled_rival_colors: Array[Color] = []
 
 
 func _ready() -> void:
@@ -101,6 +105,7 @@ func spawn_match_actors() -> Array[Unit]:
 	_neutral_serial = 0
 	_rival_serial = 0
 	_next_rival_faction_id = SquadManager.PLAYER_FACTION_ID + 1
+	_rebuild_shuffled_rival_colors()
 	_apply_active_room_modifier()
 
 	SquadManager.set_max_simultaneous_attackers_on_player(max_simultaneous_attackers_on_player)
@@ -329,8 +334,7 @@ func _spawn_dynamic_rival_leader() -> Unit:
 		_next_rival_faction_id += 1
 
 	_rival_serial += 1
-	var color_idx: int = maxi(0, faction_id - (SquadManager.PLAYER_FACTION_ID + 1))
-	var bot_color: Color = _resolve_bot_color(color_idx, faction_id)
+	var bot_color: Color = _pick_random_unused_rival_color()
 	var bot_profile: UnitClassProfile = _pick_profile_for_room(registry)
 
 	var bot_unit: Unit = _instantiate_unit(
@@ -545,9 +549,61 @@ func _resolve_class_registry() -> UnitClassRegistry:
 	return _cached_registry
 
 
+func _rebuild_shuffled_rival_colors() -> void:
+	_shuffled_rival_colors.clear()
+	for col: Color in rival_bot_colors:
+		if not _is_red_or_player_color(col):
+			_shuffled_rival_colors.append(col)
+	if _shuffled_rival_colors.is_empty():
+		_shuffled_rival_colors = [
+			Color(1.00, 0.80, 0.16, 1.0),
+			Color(0.68, 0.36, 1.00, 1.0),
+			Color(0.28, 0.92, 0.42, 1.0),
+			Color(1.00, 0.58, 0.14, 1.0),
+			Color(0.18, 0.90, 0.72, 1.0),
+			Color(0.46, 0.54, 1.00, 1.0),
+			Color(0.76, 0.96, 0.22, 1.0),
+			Color(0.86, 0.54, 1.00, 1.0)
+		]
+	_shuffled_rival_colors.shuffle()
+
+
+func _is_red_or_player_color(col: Color) -> bool:
+	var h: float = col.h
+	var s: float = col.s
+	# Kırmızı ve kırmızıya yakın pembe/bordo tonlarını dışla (hasar flaşıyla karışmasın)
+	if s > 0.25 and (h < 0.075 or h > 0.87):
+		return true
+	return false
+
+
+func _pick_random_unused_rival_color() -> Color:
+	if _shuffled_rival_colors.is_empty():
+		_rebuild_shuffled_rival_colors()
+	var used: Array[Color] = []
+	for active_fid: int in SquadManager.get_active_rival_factions():
+		used.append(SquadManager.get_faction_color(active_fid))
+
+	var available: Array[Color] = []
+	for col: Color in _shuffled_rival_colors:
+		var is_taken: bool = false
+		for u: Color in used:
+			if col.is_equal_approx(u):
+				is_taken = true
+				break
+		if not is_taken:
+			available.append(col)
+
+	if not available.is_empty():
+		return available[randi() % available.size()]
+	return _shuffled_rival_colors[randi() % _shuffled_rival_colors.size()]
+
+
 func _resolve_bot_color(index: int, faction_id: int) -> Color:
-	if not rival_bot_colors.is_empty():
-		return rival_bot_colors[index % rival_bot_colors.size()]
+	if _shuffled_rival_colors.is_empty():
+		_rebuild_shuffled_rival_colors()
+	if not _shuffled_rival_colors.is_empty():
+		return _shuffled_rival_colors[index % _shuffled_rival_colors.size()]
 	return SquadManager.get_faction_color(faction_id)
 
 

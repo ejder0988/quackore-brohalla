@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://druv7xeasnuj3"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 3
+value = 22.0
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = -15.0
+is_nerf = true
+
+[resource]
+script = ExtResource("1_card")
+id = "small_rapid_flurry"
+title = "Seri Yumruk"
+tag = "SMALL • TEMPO"
+description = "Yumrukların fırtına gibi iner ama maksimum canın azalır."
+accent_color = Color(0.45, 0.92, 0.62, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

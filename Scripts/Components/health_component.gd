@@ -64,6 +64,17 @@ func take_damage(amount: float, attacker: Node3D, attacker_faction_id: int) -> v
 		died.emit(victim, attacker, attacker_faction_id)
 
 
+func heal(amount: float) -> float:
+	if is_dead or amount <= 0.0:
+		return 0.0
+	var before: float = current_hp
+	current_hp = minf(max_hp, current_hp + amount)
+	var healed: float = current_hp - before
+	if healed > 0.0001:
+		health_changed.emit(current_hp, max_hp)
+	return healed
+
+
 func reset_health() -> void:
 	is_dead = false
 	current_hp = max_hp

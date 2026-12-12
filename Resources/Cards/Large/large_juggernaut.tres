@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://c7k1hj3penogf"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 6
+value = 14.0
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = 16.0
+
+[resource]
+script = ExtResource("1_card")
+id = "large_juggernaut"
+title = "Durdurulamaz"
+tag = "LARGE • TANK"
+description = "Blok şansın ve maksimum canın aynı anda güçlenir."
+accent_color = Color(0.48, 0.78, 0.98, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://cm5fi2v46h5hg"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 9
+value = 20.0
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = -10.0
+is_nerf = true
+
+[resource]
+script = ExtResource("1_card")
+id = "special_crit_surge"
+title = "Kritik Patlama"
+tag = "SPECIAL"
+accent_color = Color(0.76, 0.78, 0.84, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

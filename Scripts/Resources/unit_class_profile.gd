@@ -9,11 +9,14 @@ enum UnitClassType {
 	SMALL,
 	MEDIUM,
 	LARGE,
-	NORMAL
+	NORMAL,
+	SPECIAL
 }
 
 @export var class_type: UnitClassType = UnitClassType.MEDIUM
 @export var display_name: String = "Medium"
+## Sınıf seçim kartında özel önizleme ikonu/portresi göstermek istersen buraya sürükle.
+@export var preview_icon: Texture2D = null
 
 @export_group("Vücut Kare İndeksleri (Sırasız)")
 @export var frame_indices: Array[int] = []
@@ -29,6 +32,11 @@ enum UnitClassType {
 @export_group("Seviye Verileri (Max 5 Seviye)")
 ## Small, Medium ve Large için 1..5 arası seviye animasyonları ve istatistikleri.
 @export var levels: Array[ClassLevelData] = []
+
+@export_group("Sınıf Geliştirme Kartları")
+## Bu sınıf seçildikten sonra her parlamada süre bitince çıkacak özel geliştirme kartları.
+## Inspector üzerinden istediğin gibi kart ekleyebilir, silebilir veya buff/nerf değerlerini değiştirebilirsin.
+@export var upgrade_cards: Array[UpgradeCardData] = []
 
 @export_group("Taban Savaş ve Hareket İstatistikleri")
 @export var max_hp: float = 3.0
@@ -248,6 +256,28 @@ static func build_default_large_levels() -> Array[ClassLevelData]:
 	return result
 
 
+static func build_default_special_levels() -> Array[ClassLevelData]:
+	var result: Array[ClassLevelData] = []
+	# 4. Sınıf (Special / Özel): Dengeli ve hızlı, kritik/hız odaklı, tamamen özelleştirilebilir.
+	var hp_curve: Array[float] = [3.0, 3.3, 3.6, 4.0, 4.4]
+	var dmg_curve: Array[float] = [1.0, 1.2, 1.45, 1.7, 2.0]
+	var cd_curve: Array[float] = [0.78, 0.72, 0.66, 0.60, 0.54]
+	var spd_curve: Array[float] = [4.7, 4.9, 5.1, 5.3, 5.5]
+	var dodge_curve: Array[float] = [0.08, 0.12, 0.16, 0.20, 0.25]
+
+	for i: int in range(MAX_CLASS_LEVEL):
+		var data := ClassLevelData.new()
+		data.level = i + 1
+		data.max_hp = hp_curve[i]
+		data.damage = dmg_curve[i]
+		data.attack_cooldown = cd_curve[i]
+		data.move_speed = spd_curve[i]
+		data.dodge_chance = dodge_curve[i]
+		data.auto_block_chance = 0.0
+		result.append(data)
+	return result
+
+
 static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 	var profile := UnitClassProfile.new()
 	profile.class_type = p_type
@@ -347,5 +377,77 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.dust_velocity = 1.4
 			profile.dust_emission_radius = 0.24
 			profile.dust_heavy_ring = false
+		UnitClassType.SPECIAL:
+			profile.display_name = "Special"
+			profile.max_hp = 3.0
+			profile.move_speed = 4.7
+			profile.damage = 1.0
+			profile.attack_cooldown = 0.78
+			profile.attack_range = 2.05
+			profile.detection_range = 8.0
+			profile.dodge_chance = 0.08
+			profile.auto_block_chance = 0.0
+			profile.knockback_resistance = 0.15
+			profile.knockback_dealt_multiplier = 1.15
+			profile.flee_hp_ratio = 0.20
+			profile.power_weight = 1.10
+			profile.walk_bounce_frequency = 2.8
+			profile.walk_hop_height = 0.21
+			profile.dust_amount = 6
+			profile.dust_scale_multiplier = 1.0
+			profile.dust_lifetime = 0.28
+			profile.dust_velocity = 1.35
+			profile.dust_emission_radius = 0.22
+			profile.dust_heavy_ring = false
+			profile.levels = build_default_special_levels()
 
 	return profile
+
+
+func get_upgrade_cards() -> Array[UpgradeCardData]:
+	var valid: Array[UpgradeCardData] = []
+	for card: UpgradeCardData in upgrade_cards:
+		if card != null:
+			valid.append(card)
+	if not valid.is_empty():
+		return valid
+	return build_default_upgrade_cards(class_type)
+
+
+static func build_default_upgrade_cards(p_type: UnitClassType) -> Array[UpgradeCardData]:
+	var paths: Array[String] = []
+	match p_type:
+		UnitClassType.SMALL:
+			paths = [
+				"res://Resources/Cards/Small/small_glass_phantom.tres",
+				"res://Resources/Cards/Small/small_wind_step.tres",
+				"res://Resources/Cards/Small/small_rapid_flurry.tres",
+				"res://Resources/Cards/Small/small_shadow_blade.tres"
+			]
+		UnitClassType.MEDIUM:
+			paths = [
+				"res://Resources/Cards/Medium/medium_berserker_blow.tres",
+				"res://Resources/Cards/Medium/medium_brawler_grit.tres",
+				"res://Resources/Cards/Medium/medium_heavy_combo.tres",
+				"res://Resources/Cards/Medium/medium_iron_reach.tres"
+			]
+		UnitClassType.LARGE:
+			paths = [
+				"res://Resources/Cards/Large/large_fortress_guard.tres",
+				"res://Resources/Cards/Large/large_titan_body.tres",
+				"res://Resources/Cards/Large/large_quake_slam.tres",
+				"res://Resources/Cards/Large/large_juggernaut.tres"
+			]
+		UnitClassType.SPECIAL:
+			paths = [
+				"res://Resources/Cards/Special/special_crit_surge.tres",
+				"res://Resources/Cards/Special/special_swift_strike.tres",
+				"res://Resources/Cards/Special/special_vital_flow.tres",
+				"res://Resources/Cards/Special/special_reckless_edge.tres"
+			]
+	var loaded: Array[UpgradeCardData] = []
+	for p: String in paths:
+		var res: UpgradeCardData = load(p) as UpgradeCardData
+		if res != null:
+			loaded.append(res)
+	return loaded

@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://bhrvlb04nl425"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 0
+value = 18.0
+
+[sub_resource type="Resource" id="Effect_2"]
+script = ExtResource("2_effect")
+effect_type = 1
+value = 12.0
+
+[resource]
+script = ExtResource("1_card")
+id = "medium_brawler_grit"
+title = "Dövüşçü Azmi"
+tag = "MEDIUM • DENGELİ"
+description = "Hem dayanıklılığın hem de yakın dövüş hasarın kalıcı olarak yükselir."
+accent_color = Color(0.98, 0.68, 0.28, 1)
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1"), SubResource("Effect_2")])

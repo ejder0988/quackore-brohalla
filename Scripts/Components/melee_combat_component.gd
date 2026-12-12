@@ -61,6 +61,12 @@ class MeleeHitData:
 @export var dodge_return_duration: float = 0.08
 @export var dodge_post_return_invuln: float = 0.45
 
+@export_group("Kritik ve Risk Ayarları")
+@export_range(0.0, 0.95, 0.01) var crit_chance: float = 0.0
+@export var crit_damage_multiplier: float = 2.0
+## 0'dan büyükse, kaçınılmayan/bloklanmayan her darbede bu ihtimalle direk tek yer.
+@export_range(0.0, 0.95, 0.01) var one_shot_vulnerability_chance: float = 0.0
+
 @export_group("Blok Ayarları")
 @export_range(0.0, 1.0) var auto_block_chance: float = 0.28
 @export var block_cooldown: float = 1.4
@@ -451,6 +457,8 @@ func apply_blocked_recoil(recoil_dir: Vector3, hitstop_duration: float) -> void:
 func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	_attack_cooldown_timer = _stats.get_effective_attack_cooldown()
 	var damage_amount: float = _stats.get_effective_damage()
+	if crit_chance > 0.0 and randf() < crit_chance:
+		damage_amount *= maxf(1.2, crit_damage_multiplier)
 
 	if is_instance_valid(_body_visual):
 		# Birden fazla vuruş klibi varsa (örn. Small'da 2 attack) her vuruşta sıradaki animasyona geç.
@@ -690,12 +698,17 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 	if _owner_node.has_method("apply_knockback_impulse"):
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
 
+	var effective_damage: float = hit_data.damage
+	if one_shot_vulnerability_chance > 0.0 and _owner_health != null and not _owner_health.is_dead and not _owner_health.is_invulnerable():
+		if randf() < one_shot_vulnerability_chance:
+			effective_damage = maxf(effective_damage, _owner_health.current_hp + 1.0)
+
 	# Öldürme/safına katma tespiti take_damage öncesinde yapılmalıdır (convert_unit canı sıfırlayıp yeniler).
 	var was_lethal: bool = (
 		_owner_health != null
 		and not _owner_health.is_dead
 		and not _owner_health.is_invulnerable()
-		and hit_data.damage >= _owner_health.current_hp
+		and effective_damage >= _owner_health.current_hp
 	)
 
 	var scene_root: Node = _get_vfx_parent()
@@ -706,13 +719,13 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 
 	var owner_max_hp: float = _owner_health.max_hp if _owner_health != null else 100.0
 
-	_owner_health.take_damage(hit_data.damage, hit_data.attacker, hit_data.attacker_faction_id)
+	_owner_health.take_damage(effective_damage, hit_data.attacker, hit_data.attacker_faction_id)
 
 	# Yalnızca Player etkileşiminde merkezi Hit Stop ve yönlü Screen Shake uygula.
 	if hit_data.attacker is Player:
 		HitFeedbackController.trigger_player_hit(was_lethal, hit_data.hit_direction)
 	elif _owner_node is Player:
-		HitFeedbackController.trigger_player_damaged(hit_data.damage, owner_max_hp, hit_data.hit_direction)
+		HitFeedbackController.trigger_player_damaged(effective_damage, owner_max_hp, hit_data.hit_direction)
 
 
 func _set_pose(pose: BodyVisualComponent.Pose) -> void:

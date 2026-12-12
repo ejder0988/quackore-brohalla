@@ -249,6 +249,7 @@ func _build_char_debug_panel(base_style: StyleBoxFlat) -> void:
 		{"label": "Small", "type": UnitClassProfile.UnitClassType.SMALL},
 		{"label": "Medium", "type": UnitClassProfile.UnitClassType.MEDIUM},
 		{"label": "Large", "type": UnitClassProfile.UnitClassType.LARGE},
+		{"label": "Special", "type": UnitClassProfile.UnitClassType.SPECIAL},
 	]
 	_class_buttons.clear()
 	for entry: Dictionary in class_entries:

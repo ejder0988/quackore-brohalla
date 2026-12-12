@@ -51,17 +51,59 @@ var _is_transitioning: bool = false
 var _fade_layer: CanvasLayer = null
 var _fade_rect: ColorRect = null
 var _fade_tween: Tween = null
+var _game_over_ui: GameOverUI = null
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_transition_overlay()
+	_build_game_over_ui()
+	if is_instance_valid(SquadManager):
+		if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):
+			SquadManager.match_state_changed.connect(_on_match_state_changed)
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		if not tree.node_added.is_connected(_on_tree_node_added):
 			tree.node_added.connect(_on_tree_node_added)
 		if tree.current_scene != null:
 			call_deferred("_initialize_biome_scene", tree.current_scene)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key_ev: InputEventKey = event as InputEventKey
+		if key_ev.pressed and not key_ev.echo and key_ev.ctrl_pressed and key_ev.keycode == KEY_R:
+			get_viewport().set_input_as_handled()
+			restart_game()
+
+
+## Oyunu tüm ilerleme ve sahne verileriyle birlikte baştan başlatır (Ctrl+R veya Yeniden Başla).
+func restart_game() -> void:
+	if _is_transitioning:
+		return
+	Engine.time_scale = 1.0
+	HitFeedbackController.reset_all()
+	if is_instance_valid(_game_over_ui):
+		_game_over_ui.hide_game_over()
+	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("reset_progression"):
+		ProgressionManager.call("reset_progression")
+	transition_to_biome(BiomeType.GRASSLAND)
+
+
+func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
+	if not is_instance_valid(_game_over_ui):
+		return
+	if new_state == SquadManager.MatchState.GAME_OVER:
+		_game_over_ui.show_game_over()
+	else:
+		_game_over_ui.hide_game_over()
+
+
+func _build_game_over_ui() -> void:
+	_game_over_ui = GameOverUI.new()
+	_game_over_ui.name = "GameOverUI"
+	_game_over_ui.restart_requested.connect(restart_game)
+	add_child(_game_over_ui)
 
 
 func get_biome_defs() -> Array[Dictionary]:
@@ -330,7 +372,7 @@ func _fade_to(target_alpha: float, duration: float, on_complete: Callable = Call
 		_fade_tween.kill()
 
 	_fade_rect.visible = true
-	_fade_tween = create_tween()
+	_fade_tween = create_tween().set_ignore_time_scale(true)
 	_fade_tween.tween_property(_fade_rect, "color:a", clampf(target_alpha, 0.0, 1.0), maxf(0.04, duration)) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	_fade_tween.tween_callback(func() -> void:

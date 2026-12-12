@@ -36,34 +36,23 @@ enum AIState {
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
 
-@export_group("Rakip Lider Avantajları")
-@export var rival_leader_hp_multiplier: float = 1.25
-@export var rival_leader_damage_multiplier: float = 1.10
-@export var rival_leader_block_bonus: float = 0.12
+@export_group("Rakip Lider ve Ordu Avantajları")
+@export var rival_leader_hp_multiplier: float = 1.55
+@export var rival_leader_damage_multiplier: float = 1.30
+@export var rival_leader_speed_multiplier: float = 1.12
+@export var rival_leader_block_bonus: float = 0.18
+@export var rival_follower_hp_multiplier: float = 1.18
+@export var rival_follower_damage_multiplier: float = 1.15
+@export var rival_follower_speed_multiplier: float = 1.06
 
 @export_group("Görsel Geri Bildirim")
 @export var show_facing_indicator: bool = true
 @export var knockback_decay: float = 15.0
 
 @export_group("Outline")
-@export var enemy_outline_color: Color = Color(0.75, 0.12, 0.12, 1.0):
+@export var uniform_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
 	set(value):
-		enemy_outline_color = value
-		if is_node_ready():
-			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
-@export var ally_outline_color: Color = Color(0.12, 0.65, 0.95, 1.0):
-	set(value):
-		ally_outline_color = value
-		if is_node_ready():
-			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
-@export var neutral_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
-	set(value):
-		neutral_outline_color = value
-		if is_node_ready():
-			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
-@export var use_faction_color_for_outline: bool = false:
-	set(value):
-		use_faction_color_for_outline = value
+		uniform_outline_color = value
 		if is_node_ready():
 			_apply_unit_outline(SquadManager.get_faction_color(faction_id))
 @export_range(0.0, 10.0, 0.1) var outline_width: float = 1.0:
@@ -334,7 +323,9 @@ func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
 	faction_id = p_faction_id
 	is_faction_leader = true
 	_ensure_bot_brain()
-	_apply_rival_leader_bonuses(true, false)
+	_apply_rival_leader_bonuses(true, true)
+	if is_instance_valid(health_component):
+		health_component.set_invulnerable(0.35)
 	faction_ring.set_leader_style(true)
 	_apply_faction_visuals(faction_color)
 	current_state = AIState.BOT_LEADER
@@ -739,6 +730,9 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 		UnitClassProfile.UnitClassType.MEDIUM:
 			base_radius = follow_stop_distance * 1.05
 			forward_bias = 0.15
+		UnitClassProfile.UnitClassType.SPECIAL:
+			base_radius = follow_stop_distance * 1.10
+			forward_bias = 0.05
 
 	var ring_tier: int = idx / 6
 	var ring_radius: float = base_radius + float(ring_tier) * 1.15
@@ -814,33 +808,27 @@ func _apply_faction_visuals(faction_color: Color) -> void:
 	faction_ring.set_faction_color(faction_color)
 	facing_indicator.set_indicator_color(faction_color)
 
+	# Outline yerine birimlerin kendi modulate (base_tint) rengi kullanılır.
 	var base_tint: Color
 	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
-		base_tint = Color(0.95, 0.90, 0.90, 1.0)
+		base_tint = Color(0.95, 0.95, 0.97, 1.0)
+	elif faction_id == SquadManager.PLAYER_FACTION_ID:
+		base_tint = Color.WHITE.lerp(faction_color, 0.52)
 	elif is_faction_leader:
-		base_tint = Color.WHITE.lerp(faction_color, 0.25)
+		base_tint = Color.WHITE.lerp(faction_color, 0.78)
 	else:
-		base_tint = Color.WHITE.lerp(faction_color, 0.36)
+		base_tint = Color.WHITE.lerp(faction_color, 0.68)
 
 	body_visual.set_base_tint(base_tint)
 	health_bar_3d.set_bar_color(faction_color)
 	_apply_unit_outline(faction_color)
 
 
-func _apply_unit_outline(faction_color: Color) -> void:
+func _apply_unit_outline(_faction_color: Color) -> void:
 	if not (sprite is SpriteOutlineSync):
 		return
 	var outline_sync: SpriteOutlineSync = sprite as SpriteOutlineSync
-	var chosen_outline: Color
-	if use_faction_color_for_outline:
-		chosen_outline = faction_color
-	elif faction_id == SquadManager.PLAYER_FACTION_ID:
-		chosen_outline = ally_outline_color
-	elif faction_id == SquadManager.NEUTRAL_FACTION_ID:
-		chosen_outline = neutral_outline_color
-	else:
-		chosen_outline = enemy_outline_color
-	outline_sync.set_outline_color(chosen_outline)
+	outline_sync.set_outline_color(uniform_outline_color)
 	outline_sync.set_outline_width(outline_width)
 	outline_sync.sync_outline()
 
@@ -864,28 +852,44 @@ func _sync_bot_brain_bonuses() -> void:
 		return
 	_bot_brain.rival_leader_hp_multiplier = rival_leader_hp_multiplier
 	_bot_brain.rival_leader_damage_multiplier = rival_leader_damage_multiplier
+	_bot_brain.rival_leader_speed_multiplier = rival_leader_speed_multiplier
 	_bot_brain.rival_leader_block_bonus = rival_leader_block_bonus
 
 
 func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void:
 	if stats == null:
 		return
-	var hp_mult: float = rival_leader_hp_multiplier if apply_bonus else 1.0
-	var dmg_mult: float = rival_leader_damage_multiplier if apply_bonus else 1.0
-	var block_bonus: float = rival_leader_block_bonus if apply_bonus else 0.0
+	var is_rival_faction: bool = faction_id > SquadManager.PLAYER_FACTION_ID
+	var hp_mult: float = 1.0
+	var dmg_mult: float = 1.0
+	var spd_mult: float = 1.0
+	var block_bonus: float = 0.0
 
-	if apply_bonus and is_instance_valid(_bot_brain):
-		hp_mult = _bot_brain.rival_leader_hp_multiplier
-		dmg_mult = _bot_brain.rival_leader_damage_multiplier
-		block_bonus = _bot_brain.rival_leader_block_bonus
+	if apply_bonus:
+		hp_mult = rival_leader_hp_multiplier
+		dmg_mult = rival_leader_damage_multiplier
+		spd_mult = rival_leader_speed_multiplier
+		block_bonus = rival_leader_block_bonus
+		if is_instance_valid(_bot_brain):
+			hp_mult = _bot_brain.rival_leader_hp_multiplier
+			dmg_mult = _bot_brain.rival_leader_damage_multiplier
+			spd_mult = _bot_brain.rival_leader_speed_multiplier
+			block_bonus = _bot_brain.rival_leader_block_bonus
+	elif is_rival_faction:
+		hp_mult = rival_follower_hp_multiplier
+		dmg_mult = rival_follower_damage_multiplier
+		spd_mult = rival_follower_speed_multiplier
 
 	stats.max_hp_multiplier = maxf(0.1, hp_mult)
 	stats.damage_multiplier = maxf(0.1, dmg_mult)
+	stats.move_speed_multiplier = maxf(0.2, spd_mult)
 
 	if faction_id == SquadManager.PLAYER_FACTION_ID:
 		if is_instance_valid(ProgressionManager):
 			stats.max_hp_multiplier *= float(ProgressionManager.get_army_hp_multiplier())
 			stats.damage_multiplier *= float(ProgressionManager.get_army_damage_multiplier())
+			if ProgressionManager.has_method("get_army_speed_multiplier"):
+				stats.move_speed_multiplier *= float(ProgressionManager.call("get_army_speed_multiplier"))
 	else:
 		stats.max_hp_multiplier = maxf(0.1, stats.max_hp_multiplier * difficulty_hp_multiplier)
 		stats.damage_multiplier = maxf(0.1, stats.damage_multiplier * difficulty_damage_multiplier)
