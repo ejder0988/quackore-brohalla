@@ -71,6 +71,8 @@ static func _get_hit_material(accent_color: Color) -> StandardMaterial3D:
 static func spawn_spawn_puff(parent: Node, world_pos: Vector3, accent_color: Color) -> void:
 	if not particles_globally_enabled or not is_instance_valid(parent):
 		return
+	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
+		return
 
 	var puff_pos: Vector3 = world_pos + Vector3(0.0, 0.12, 0.0)
 
@@ -79,6 +81,7 @@ static func spawn_spawn_puff(parent: Node, world_pos: Vector3, accent_color: Col
 	dust.mesh = _get_hit_box()
 	dust.material_override = _get_hit_material(accent_color.lerp(Color(0.92, 0.90, 0.82, 1.0), 0.55))
 	dust.one_shot = true
+	dust.emitting = false
 	dust.explosiveness = 0.92
 	dust.amount = 8
 	dust.lifetime = 0.34
@@ -132,6 +135,8 @@ static func spawn_spawn_puff(parent: Node, world_pos: Vector3, accent_color: Col
 static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vector3, accent_color: Color) -> void:
 	if not particles_globally_enabled or not is_instance_valid(parent):
 		return
+	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
+		return
 
 	var particles := CPUParticles3D.new()
 	particles.layers = 4
@@ -145,6 +150,7 @@ static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vecto
 		dir = dir.normalized()
 
 	particles.one_shot = true
+	particles.emitting = false
 	particles.explosiveness = 0.95
 	particles.amount = 9
 	particles.lifetime = 0.24
@@ -169,6 +175,8 @@ static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vecto
 static func spawn_block_clash(parent: Node, midpoint: Vector3) -> void:
 	if not particles_globally_enabled or not is_instance_valid(parent):
 		return
+	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
+		return
 
 	var clash_pos: Vector3 = midpoint + Vector3(0.0, 0.44, 0.0)
 
@@ -177,6 +185,7 @@ static func spawn_block_clash(parent: Node, midpoint: Vector3) -> void:
 	sparks.layers = 4
 	sparks.mesh = _get_spark_box()
 	sparks.one_shot = true
+	sparks.emitting = false
 	sparks.explosiveness = 1.0
 	sparks.amount = 14
 	sparks.lifetime = 0.28

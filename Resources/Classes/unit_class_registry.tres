@@ -4,12 +4,14 @@
 [ext_resource type="Resource" path="res://Resources/Classes/class_skinny.tres" id="2_skinny"]
 [ext_resource type="Resource" path="res://Resources/Classes/class_muscular.tres" id="3_muscular"]
 [ext_resource type="Resource" path="res://Resources/Classes/class_fat.tres" id="4_fat"]
+[ext_resource type="Resource" path="res://Resources/Classes/class_normal.tres" id="5_normal"]
 
 [resource]
 script = ExtResource("1_registry")
 skinny_profile = ExtResource("2_skinny")
 muscular_profile = ExtResource("3_muscular")
 fat_profile = ExtResource("4_fat")
+normal_profile = ExtResource("5_normal")
 skinny_weight = 0.4
 muscular_weight = 0.35
 fat_weight = 0.25

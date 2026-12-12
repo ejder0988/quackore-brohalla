@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Systems/progression_manager.gd" id="1_prog"]
+[ext_resource type="Resource" path="res://Resources/Classes/unit_class_registry.tres" id="2_registry"]
+
+[node name="ProgressionManager" type="Node"]
+script = ExtResource("1_prog")
+recruits_required_per_level = Array[int]([1, 3, 6, 10, 15])
+extra_recruits_per_level_after_array = 5
+class_registry = ExtResource("2_registry")

@@ -4,7 +4,8 @@ extends Resource
 enum UnitClassType {
 	SKINNY,
 	MUSCULAR,
-	FAT
+	FAT,
+	NORMAL
 }
 
 @export var class_type: UnitClassType = UnitClassType.MUSCULAR
@@ -131,5 +132,26 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.dust_velocity = 1.9
 			profile.dust_emission_radius = 0.38
 			profile.dust_heavy_ring = true
+		UnitClassType.NORMAL:
+			profile.display_name = "Normal"
+			profile.max_hp = 120.0
+			profile.move_speed = 4.6
+			profile.damage = 16.0
+			profile.attack_cooldown = 0.85
+			profile.attack_range = 1.95
+			profile.detection_range = 7.5
+			profile.auto_block_chance = 0.22
+			profile.knockback_resistance = 0.15
+			profile.knockback_dealt_multiplier = 1.0
+			profile.flee_hp_ratio = 0.15
+			profile.power_weight = 1.1
+			profile.walk_bounce_frequency = 2.6
+			profile.walk_hop_height = 0.20
+			profile.dust_amount = 6
+			profile.dust_scale_multiplier = 1.0
+			profile.dust_lifetime = 0.30
+			profile.dust_velocity = 1.4
+			profile.dust_emission_radius = 0.24
+			profile.dust_heavy_ring = false
 
 	return profile

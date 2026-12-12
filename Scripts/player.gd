@@ -38,27 +38,29 @@ var _knockback_velocity: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
-	if starting_class_profile != null:
-		if stats == null:
-			stats = starting_class_profile.create_unit_stats()
+	var active_profile: UnitClassProfile = starting_class_profile
+	if is_instance_valid(ProgressionManager):
+		var prog_profile: UnitClassProfile = ProgressionManager.get_active_player_class_profile()
+		if prog_profile != null:
+			active_profile = prog_profile
+	if active_profile == null:
+		active_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
+
+	starting_class_profile = active_profile
+	stats = active_profile.create_unit_stats()
+	speed = active_profile.move_speed
+
+	if active_profile.class_type == UnitClassProfile.UnitClassType.NORMAL:
+		if not active_profile.frame_indices.is_empty():
+			if body_index < 0 or not active_profile.frame_indices.has(body_index):
+				body_index = active_profile.pick_random_body_index(body_visual.body_count)
 		else:
-			stats = stats.duplicate_for_runtime()
-		speed = maxf(4.8, starting_class_profile.move_speed)
-		if body_index < 0 or (
-			not starting_class_profile.frame_indices.is_empty()
-			and not starting_class_profile.frame_indices.has(body_index)
-		):
-			body_index = starting_class_profile.pick_random_body_index(body_visual.body_count)
-	elif stats == null:
-		stats = UnitStats.new()
-		stats.max_hp = 135.0
-		stats.damage = 24.0
-		stats.attack_cooldown = 0.68
-		stats.attack_range = 2.05
-		stats.detection_range = 7.5
-		stats.move_speed = speed
+			body_index = maxi(0, body_index)
 	else:
-		stats = stats.duplicate_for_runtime()
+		if not active_profile.frame_indices.is_empty():
+			body_index = active_profile.pick_random_body_index(body_visual.body_count)
+		elif body_index < 0:
+			body_index = 0
 
 	body_visual.set_body_index(maxi(0, body_index))
 	facing_indicator.show_indicator = show_facing_indicator
@@ -71,12 +73,7 @@ func _ready() -> void:
 	health_component.died.connect(_on_died)
 
 	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
-	if starting_class_profile != null:
-		melee_combat_component.apply_class_profile(starting_class_profile)
-		if is_instance_valid(bounce_animator):
-			bounce_animator.apply_class_profile(starting_class_profile)
-		if is_instance_valid(step_dust):
-			step_dust.apply_class_profile(starting_class_profile)
+	_apply_profile_to_components(active_profile)
 	if is_instance_valid(bounce_animator) and is_instance_valid(step_dust):
 		if not bounce_animator.step_landed.is_connected(step_dust.trigger_dust):
 			bounce_animator.step_landed.connect(step_dust.trigger_dust)
@@ -88,6 +85,32 @@ func _ready() -> void:
 	facing_indicator.set_indicator_color(faction_color)
 	health_bar_3d.set_bar_color(faction_color)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+
+
+func apply_class_profile(profile: UnitClassProfile) -> void:
+	if profile == null:
+		return
+	starting_class_profile = profile
+	stats = profile.create_unit_stats()
+	speed = profile.move_speed
+	if not profile.frame_indices.is_empty():
+		set_body_index(profile.pick_random_body_index(body_visual.body_count))
+	health_component.initialize(stats.get_effective_max_hp(), faction_id)
+	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
+	_apply_profile_to_components(profile)
+	melee_combat_component.pre_attack_windup = 0.0
+	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+
+
+func _apply_profile_to_components(profile: UnitClassProfile) -> void:
+	if profile == null:
+		return
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.apply_class_profile(profile)
+	if is_instance_valid(bounce_animator):
+		bounce_animator.apply_class_profile(profile)
+	if is_instance_valid(step_dust):
+		step_dust.apply_class_profile(profile)
 
 
 func _exit_tree() -> void:

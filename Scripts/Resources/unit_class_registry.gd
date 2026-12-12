@@ -4,6 +4,7 @@ extends Resource
 @export var skinny_profile: UnitClassProfile = null
 @export var muscular_profile: UnitClassProfile = null
 @export var fat_profile: UnitClassProfile = null
+@export var normal_profile: UnitClassProfile = null
 
 @export_group("Spawn Olasılık Ağırlıkları")
 @export var skinny_weight: float = 0.40
@@ -25,6 +26,10 @@ func get_profile(class_type: UnitClassProfile.UnitClassType) -> UnitClassProfile
 			if fat_profile != null:
 				return fat_profile
 			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.FAT)
+		UnitClassProfile.UnitClassType.NORMAL:
+			if normal_profile != null:
+				return normal_profile
+			return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
 	return UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
 
 
@@ -58,4 +63,5 @@ static func create_default() -> UnitClassRegistry:
 	registry.skinny_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.SKINNY)
 	registry.muscular_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MUSCULAR)
 	registry.fat_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.FAT)
+	registry.normal_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.NORMAL)
 	return registry

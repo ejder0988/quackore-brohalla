@@ -19,6 +19,8 @@ signal dynamic_unit_spawned(unit: Unit, is_rival_leader: bool)
 
 @export_group("Erken Oyun Dengesi")
 @export var max_simultaneous_attackers_on_player: int = 2
+@export var solo_rival_max_attackers: int = 1
+@export var max_rival_attackers: int = 4
 
 @export_group("Dinamik Yenileme (Respawn)")
 @export var enable_dynamic_respawn: bool = true
@@ -98,6 +100,7 @@ func spawn_match_actors() -> Array[Unit]:
 	_next_rival_faction_id = SquadManager.PLAYER_FACTION_ID + 1
 
 	SquadManager.set_max_simultaneous_attackers_on_player(max_simultaneous_attackers_on_player)
+	SquadManager.set_rival_attack_slot_limits(solo_rival_max_attackers, max_rival_attackers)
 
 	var grid_map: GridMap = _resolve_grid_map()
 	if grid_map == null:

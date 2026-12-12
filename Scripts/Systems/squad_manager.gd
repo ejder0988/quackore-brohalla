@@ -3,6 +3,7 @@ extends Node
 enum MatchState {
 	INTRO,
 	PLAYING,
+	LEVEL_UP,
 	GAME_OVER
 }
 
@@ -34,9 +35,13 @@ class FactionData:
 		color = p_color
 
 
+@export_group("Evrensel Saldırı Slotu (Anti-Dogpile)")
+@export var max_simultaneous_attackers_on_player: int = 2
+@export var solo_rival_max_attackers: int = 1
+@export var max_rival_attackers: int = 4
+
 var match_state: MatchState = MatchState.PLAYING
 var match_elapsed_time: float = 0.0
-var max_simultaneous_attackers_on_player: int = 2
 
 var map_center: Vector3 = Vector3.ZERO
 var map_bounds_min: Vector3 = Vector3(-12.0, 0.0, -12.0)
@@ -45,8 +50,9 @@ var valid_walkable_points: Array[Vector3] = []
 
 var _factions: Dictionary = {}
 var _opening_grace_timer: float = 0.0
-var _player_attack_slots: Array[Node3D] = []
-var _player_attack_waiters: Array[Node3D] = []
+var _leader_attack_slots: Dictionary = {}
+var _leader_attack_waiters: Dictionary = {}
+var _attacker_slot_target: Dictionary = {}
 var _combatants_cache: Array[Node3D] = []
 var _combatants_cache_frame: int = -1
 var _combatants_dirty: bool = true
@@ -71,8 +77,9 @@ func _physics_process(delta: float) -> void:
 func reset_match_runtime() -> void:
 	match_elapsed_time = 0.0
 	_opening_grace_timer = 0.0
-	_player_attack_slots.clear()
-	_player_attack_waiters.clear()
+	_leader_attack_slots.clear()
+	_leader_attack_waiters.clear()
+	_attacker_slot_target.clear()
 	_combatants_cache.clear()
 	_combatants_cache_frame = -1
 	_combatants_dirty = true
@@ -80,14 +87,24 @@ func reset_match_runtime() -> void:
 	_combat_cache.clear()
 
 
+func reset_for_scene_change() -> void:
+	reset_match_runtime()
+	_factions.clear()
+	_get_or_create_faction(NEUTRAL_FACTION_ID)
+	_get_or_create_faction(PLAYER_FACTION_ID)
+	valid_walkable_points.clear()
+
+
 func set_match_state(new_state: MatchState) -> void:
 	if match_state == new_state:
 		return
 	match_state = new_state
-	if new_state == MatchState.INTRO:
-		match_elapsed_time = 0.0
-		_player_attack_slots.clear()
-		_player_attack_waiters.clear()
+	if new_state == MatchState.INTRO or new_state == MatchState.LEVEL_UP:
+		if new_state == MatchState.INTRO:
+			match_elapsed_time = 0.0
+		_leader_attack_slots.clear()
+		_leader_attack_waiters.clear()
+		_attacker_slot_target.clear()
 	match_state_changed.emit(new_state)
 
 
@@ -105,6 +122,11 @@ func is_player_protected_by_grace() -> bool:
 
 func set_max_simultaneous_attackers_on_player(count: int) -> void:
 	max_simultaneous_attackers_on_player = maxi(1, count)
+
+
+func set_rival_attack_slot_limits(solo_max: int, max_total: int) -> void:
+	solo_rival_max_attackers = maxi(1, solo_max)
+	max_rival_attackers = maxi(solo_rival_max_attackers, max_total)
 
 
 func register_map_layout(
@@ -175,6 +197,7 @@ func unregister_leader(faction_id: int, leader_node: Node3D) -> void:
 		var uid: int = leader_node.get_instance_id()
 		_health_cache.erase(uid)
 		_combat_cache.erase(uid)
+		_clear_slots_for_target(uid)
 	_combatants_dirty = true
 	release_attack_slot(leader_node)
 
@@ -320,6 +343,43 @@ func get_faction_size(faction_id: int) -> int:
 		if _is_unit_alive(member):
 			count += 1
 	return count
+
+
+func get_faction_follower_count(faction_id: int) -> int:
+	if not _factions.has(faction_id):
+		return 0
+	var data: FactionData = _factions[faction_id] as FactionData
+	_prune_invalid_members(data)
+	var count: int = 0
+	for member: Node3D in data.members:
+		if _is_unit_alive(member):
+			count += 1
+	return count
+
+
+func is_faction_leader_node(node: Node3D) -> bool:
+	if not is_instance_valid(node) or node.is_queued_for_deletion():
+		return false
+	var fid: int = _resolve_unit_faction(node)
+	if fid <= NEUTRAL_FACTION_ID:
+		return false
+	return get_faction_leader(fid) == node
+
+
+func get_allowed_attackers_for_leader(leader: Node3D) -> int:
+	if not is_instance_valid(leader):
+		return 1
+	var fid: int = _resolve_unit_faction(leader)
+	if fid == PLAYER_FACTION_ID:
+		return maxi(1, max_simultaneous_attackers_on_player)
+	if fid > PLAYER_FACTION_ID:
+		var follower_count: int = get_faction_follower_count(fid)
+		return clampi(
+			solo_rival_max_attackers + follower_count,
+			1,
+			maxi(solo_rival_max_attackers, max_rival_attackers)
+		)
+	return 99
 
 
 func get_faction_power(faction_id: int) -> float:
@@ -473,50 +533,79 @@ func get_nearest_squad_member(faction_id: int, origin: Vector3, exclude: Node3D 
 	return nearest
 
 
+func has_free_attack_slot(target: Node3D, attacker: Node3D = null) -> bool:
+	if not is_instance_valid(target) or target.is_queued_for_deletion():
+		return false
+	if not is_faction_leader_node(target):
+		return true
+
+	var target_id: int = target.get_instance_id()
+	_prune_leader_attack_slots(target_id, target)
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	if attacker != null and slots.has(attacker):
+		return true
+	return slots.size() < get_allowed_attackers_for_leader(target)
+
+
 func request_attack_slot(attacker: Node3D, target: Node3D) -> bool:
 	if not is_instance_valid(attacker) or attacker.is_queued_for_deletion() or not is_instance_valid(target):
 		return false
 
-	var player_leader: Node3D = get_faction_leader(PLAYER_FACTION_ID)
-	if target != player_leader:
+	if not is_faction_leader_node(target):
 		release_attack_slot(attacker)
 		return true
 
-	_prune_player_attack_slots(player_leader)
+	var attacker_id: int = attacker.get_instance_id()
+	var target_id: int = target.get_instance_id()
 
-	if _player_attack_slots.has(attacker):
+	# Başka bir liderde tuttuğu eski slot varsa önce onu bırak.
+	if _attacker_slot_target.has(attacker_id):
+		var prev_target_id: int = int(_attacker_slot_target[attacker_id])
+		if prev_target_id != target_id:
+			release_attack_slot(attacker)
+
+	_prune_leader_attack_slots(target_id, target)
+
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	var waiters: Array[Node3D] = _get_waiters_for_target(target_id)
+
+	if slots.has(attacker):
+		_attacker_slot_target[attacker_id] = target_id
 		return true
 
-	var max_slots: int = get_effective_player_attack_slots()
-	if _player_attack_slots.size() < max_slots:
-		_assign_player_attack_slot(attacker)
+	var max_slots: int = get_allowed_attackers_for_leader(target)
+	if slots.size() < max_slots:
+		_assign_leader_attack_slot(target_id, attacker)
 		return true
 
-	# Eğer saldıran kişi oyuncuya mevcut slottaki birinden belirgin şekilde yakınsa yer değiştir.
-	var attacker_dist_sq: float = _horizontal_dist_sq(attacker.global_position, player_leader.global_position)
+	# Saldıran kişi hedef lidere mevcut slottaki birinden belirgin şekilde yakınsa yer değiştir.
+	var attacker_dist_sq: float = _horizontal_dist_sq(attacker.global_position, target.global_position)
 	var farthest_idx: int = -1
 	var farthest_dist_sq: float = attacker_dist_sq + 2.25
 
-	for i: int in range(_player_attack_slots.size()):
-		var holder: Node3D = _player_attack_slots[i]
-		var holder_dist_sq: float = _horizontal_dist_sq(holder.global_position, player_leader.global_position)
+	for i: int in range(slots.size()):
+		var holder: Node3D = slots[i]
+		var holder_dist_sq: float = _horizontal_dist_sq(holder.global_position, target.global_position)
 		if holder_dist_sq > farthest_dist_sq:
 			farthest_dist_sq = holder_dist_sq
 			farthest_idx = i
 
 	if farthest_idx != -1:
-		var displaced: Node3D = _player_attack_slots[farthest_idx]
-		_player_attack_slots[farthest_idx] = attacker
-		_player_attack_waiters.erase(attacker)
+		var displaced: Node3D = slots[farthest_idx]
+		slots[farthest_idx] = attacker
+		waiters.erase(attacker)
+		_attacker_slot_target[attacker_id] = target_id
 		_connect_slot_lifecycle_signals(attacker)
-		if is_instance_valid(displaced) and not displaced.is_queued_for_deletion() and not _player_attack_waiters.has(displaced):
-			_player_attack_waiters.append(displaced)
+		if is_instance_valid(displaced) and not displaced.is_queued_for_deletion():
+			if not waiters.has(displaced):
+				waiters.append(displaced)
+			_attacker_slot_target[displaced.get_instance_id()] = target_id
 		attack_slot_assigned.emit(attacker)
 		return true
 
-	# Slota giremeyen birimi bekleme kuyruğuna al (yer boşaldığı an devralması için).
-	if not _player_attack_waiters.has(attacker):
-		_player_attack_waiters.append(attacker)
+	if not waiters.has(attacker):
+		waiters.append(attacker)
+		_attacker_slot_target[attacker_id] = target_id
 		_connect_slot_lifecycle_signals(attacker)
 
 	return false
@@ -527,26 +616,80 @@ func release_slot(attacker: Node3D) -> void:
 
 
 func release_attack_slot(attacker: Node3D) -> void:
-	if attacker != null:
-		_player_attack_waiters.erase(attacker)
-
-	var idx: int = _player_attack_slots.find(attacker)
-	if idx == -1:
+	if attacker == null:
 		return
 
-	_player_attack_slots.remove_at(idx)
-	attack_slot_released.emit(attacker)
-	_promote_nearest_waiting_attacker()
+	var attacker_id: int = attacker.get_instance_id()
+	if _attacker_slot_target.has(attacker_id):
+		var target_id: int = int(_attacker_slot_target[attacker_id])
+		_attacker_slot_target.erase(attacker_id)
+		_remove_attacker_from_target(target_id, attacker)
+		return
+
+	# Güvenli fallback: haritada kayıtlı herhangi bir lider listesindeyse temizle.
+	for tid_key: Variant in _leader_attack_slots.keys():
+		var tid: int = int(tid_key)
+		var slots: Array[Node3D] = _leader_attack_slots[tid] as Array[Node3D]
+		var waiters: Array[Node3D] = _get_waiters_for_target(tid)
+		if slots.has(attacker) or waiters.has(attacker):
+			_remove_attacker_from_target(tid, attacker)
+			return
 
 
 func get_effective_player_attack_slots() -> int:
 	return maxi(1, max_simultaneous_attackers_on_player)
 
 
-func _assign_player_attack_slot(attacker: Node3D) -> void:
-	_player_attack_waiters.erase(attacker)
-	if not _player_attack_slots.has(attacker):
-		_player_attack_slots.append(attacker)
+func _get_slots_for_target(target_id: int) -> Array[Node3D]:
+	if not _leader_attack_slots.has(target_id):
+		var arr: Array[Node3D] = []
+		_leader_attack_slots[target_id] = arr
+	return _leader_attack_slots[target_id] as Array[Node3D]
+
+
+func _get_waiters_for_target(target_id: int) -> Array[Node3D]:
+	if not _leader_attack_waiters.has(target_id):
+		var arr: Array[Node3D] = []
+		_leader_attack_waiters[target_id] = arr
+	return _leader_attack_waiters[target_id] as Array[Node3D]
+
+
+func _clear_slots_for_target(target_id: int) -> void:
+	if _leader_attack_slots.has(target_id):
+		var slots: Array[Node3D] = _leader_attack_slots[target_id] as Array[Node3D]
+		for u: Node3D in slots:
+			if u != null:
+				_attacker_slot_target.erase(u.get_instance_id())
+		_leader_attack_slots.erase(target_id)
+	if _leader_attack_waiters.has(target_id):
+		var waiters: Array[Node3D] = _leader_attack_waiters[target_id] as Array[Node3D]
+		for u: Node3D in waiters:
+			if u != null:
+				_attacker_slot_target.erase(u.get_instance_id())
+		_leader_attack_waiters.erase(target_id)
+
+
+func _remove_attacker_from_target(target_id: int, attacker: Node3D) -> void:
+	var waiters: Array[Node3D] = _get_waiters_for_target(target_id)
+	waiters.erase(attacker)
+
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	var idx: int = slots.find(attacker)
+	if idx == -1:
+		return
+
+	slots.remove_at(idx)
+	attack_slot_released.emit(attacker)
+	_promote_nearest_waiting_attacker_for_target(target_id)
+
+
+func _assign_leader_attack_slot(target_id: int, attacker: Node3D) -> void:
+	var waiters: Array[Node3D] = _get_waiters_for_target(target_id)
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	waiters.erase(attacker)
+	if not slots.has(attacker):
+		slots.append(attacker)
+		_attacker_slot_target[attacker.get_instance_id()] = target_id
 		_connect_slot_lifecycle_signals(attacker)
 		attack_slot_assigned.emit(attacker)
 
@@ -572,82 +715,110 @@ func _on_slot_unit_died(victim: Node3D, _killer: Node3D, _killer_faction_id: int
 	release_attack_slot(victim)
 
 
-func _promote_nearest_waiting_attacker() -> void:
-	var player_leader: Node3D = get_faction_leader(PLAYER_FACTION_ID)
-	if not is_instance_valid(player_leader) or not _is_unit_alive(player_leader):
+func _resolve_leader_by_instance_id(target_id: int) -> Node3D:
+	for key: Variant in _factions.keys():
+		var data: FactionData = _factions[key] as FactionData
+		if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion():
+			if data.leader.get_instance_id() == target_id:
+				return data.leader
+	return null
+
+
+func _promote_nearest_waiting_attacker_for_target(target_id: int) -> void:
+	var target_leader: Node3D = _resolve_leader_by_instance_id(target_id)
+	if not is_instance_valid(target_leader) or not _is_unit_alive(target_leader):
+		_clear_slots_for_target(target_id)
 		return
 
-	_prune_player_attack_slots(player_leader)
-	var max_slots: int = get_effective_player_attack_slots()
-	if _player_attack_slots.size() >= max_slots:
+	_prune_leader_attack_slots(target_id, target_leader)
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	var waiters: Array[Node3D] = _get_waiters_for_target(target_id)
+	var max_slots: int = get_allowed_attackers_for_leader(target_leader)
+	if slots.size() >= max_slots:
 		return
 
-	while _player_attack_slots.size() < max_slots and not _player_attack_waiters.is_empty():
+	var target_fid: int = _resolve_unit_faction(target_leader)
+	while slots.size() < max_slots and not waiters.is_empty():
 		var best_waiter: Node3D = null
-		var best_dist_sq: float = 100.0 # 10m içindeki bekleyenler öncelikli
-		for i: int in range(_player_attack_waiters.size() - 1, -1, -1):
-			var waiter: Node3D = _player_attack_waiters[i]
-			if not _is_valid_player_attacker(waiter, player_leader):
-				_player_attack_waiters.remove_at(i)
+		var best_dist_sq: float = 100.0
+		for i: int in range(waiters.size() - 1, -1, -1):
+			var waiter: Node3D = waiters[i]
+			if not _is_valid_leader_attacker(waiter, target_leader, target_fid, slots):
+				waiters.remove_at(i)
+				if waiter != null:
+					_attacker_slot_target.erase(waiter.get_instance_id())
 				continue
-			var dist_sq: float = _horizontal_dist_sq(waiter.global_position, player_leader.global_position)
+			var dist_sq: float = _horizontal_dist_sq(waiter.global_position, target_leader.global_position)
 			if dist_sq < best_dist_sq:
 				best_dist_sq = dist_sq
 				best_waiter = waiter
 
 		if best_waiter == null:
 			break
-		_assign_player_attack_slot(best_waiter)
+		_assign_leader_attack_slot(target_id, best_waiter)
 
 
-func _is_valid_player_attacker(unit: Node3D, player_leader: Node3D) -> bool:
+func _is_valid_leader_attacker(
+	unit: Node3D,
+	target_leader: Node3D,
+	target_fid: int,
+	slots: Array[Node3D]
+) -> bool:
 	if not is_instance_valid(unit) or unit.is_queued_for_deletion() or not _is_unit_alive(unit):
 		return false
-	if unit == player_leader:
+	if unit == target_leader:
 		return false
-	if _resolve_unit_faction(unit) == PLAYER_FACTION_ID:
+	var attacker_fid: int = _resolve_unit_faction(unit)
+	if not is_hostile(attacker_fid, target_fid):
 		return false
-	if _player_attack_slots.has(unit):
+	if slots.has(unit):
 		return false
-	if is_instance_valid(player_leader):
-		if _horizontal_dist_sq(unit.global_position, player_leader.global_position) > 100.0:
-			return false
+	if _horizontal_dist_sq(unit.global_position, target_leader.global_position) > 100.0:
+		return false
 	return true
 
 
-func _prune_player_attack_slots(player_leader: Node3D) -> void:
+func _prune_leader_attack_slots(target_id: int, target_leader: Node3D) -> void:
+	var slots: Array[Node3D] = _get_slots_for_target(target_id)
+	var waiters: Array[Node3D] = _get_waiters_for_target(target_id)
+	var target_fid: int = _resolve_unit_faction(target_leader)
 	var removed_any: bool = false
-	for i: int in range(_player_attack_slots.size() - 1, -1, -1):
-		var holder: Node3D = _player_attack_slots[i]
-		if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not _is_unit_alive(holder):
-			_player_attack_slots.remove_at(i)
-			removed_any = true
-			continue
-		if _resolve_unit_faction(holder) == PLAYER_FACTION_ID:
-			_player_attack_slots.remove_at(i)
-			removed_any = true
-			continue
-		if is_instance_valid(player_leader):
-			if _horizontal_dist_sq(holder.global_position, player_leader.global_position) > 36.0:
-				_player_attack_slots.remove_at(i)
-				removed_any = true
 
-	if removed_any and _player_attack_slots.size() < get_effective_player_attack_slots():
-		# Bir slot temizlendiyse sıradaki en yakın bekleyeni anında içeri al.
-		if is_instance_valid(player_leader) and _is_unit_alive(player_leader):
+	for i: int in range(slots.size() - 1, -1, -1):
+		var holder: Node3D = slots[i]
+		if not is_instance_valid(holder) or holder.is_queued_for_deletion() or not _is_unit_alive(holder):
+			slots.remove_at(i)
+			if holder != null:
+				_attacker_slot_target.erase(holder.get_instance_id())
+			removed_any = true
+			continue
+		if not is_hostile(_resolve_unit_faction(holder), target_fid):
+			slots.remove_at(i)
+			_attacker_slot_target.erase(holder.get_instance_id())
+			removed_any = true
+			continue
+		if _horizontal_dist_sq(holder.global_position, target_leader.global_position) > 36.0:
+			slots.remove_at(i)
+			_attacker_slot_target.erase(holder.get_instance_id())
+			removed_any = true
+
+	if removed_any and slots.size() < get_allowed_attackers_for_leader(target_leader):
+		if is_instance_valid(target_leader) and _is_unit_alive(target_leader):
 			var best_waiter: Node3D = null
 			var best_dist_sq: float = 100.0
-			for i: int in range(_player_attack_waiters.size() - 1, -1, -1):
-				var waiter: Node3D = _player_attack_waiters[i]
-				if not _is_valid_player_attacker(waiter, player_leader):
-					_player_attack_waiters.remove_at(i)
+			for i: int in range(waiters.size() - 1, -1, -1):
+				var waiter: Node3D = waiters[i]
+				if not _is_valid_leader_attacker(waiter, target_leader, target_fid, slots):
+					waiters.remove_at(i)
+					if waiter != null:
+						_attacker_slot_target.erase(waiter.get_instance_id())
 					continue
-				var dist_sq: float = _horizontal_dist_sq(waiter.global_position, player_leader.global_position)
+				var dist_sq: float = _horizontal_dist_sq(waiter.global_position, target_leader.global_position)
 				if dist_sq < best_dist_sq:
 					best_dist_sq = dist_sq
 					best_waiter = waiter
 			if best_waiter != null:
-				_assign_player_attack_slot(best_waiter)
+				_assign_leader_attack_slot(target_id, best_waiter)
 
 
 func _get_or_create_faction(faction_id: int) -> FactionData:

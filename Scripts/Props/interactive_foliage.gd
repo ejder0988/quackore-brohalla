@@ -110,9 +110,11 @@ func _on_body_entered(body: Node3D) -> void:
 	set_process(true)
 
 	if emit_rustle_particles and _rustle_cooldown <= 0.0 and _rustle_particles != null:
-		_rustle_cooldown = 0.45
-		_rustle_particles.restart()
-		_rustle_particles.emitting = true
+		if not is_instance_valid(SquadManager) or SquadManager.is_gameplay_active():
+			_rustle_cooldown = 0.45
+			_rustle_particles.visible = true
+			_rustle_particles.restart()
+			_rustle_particles.emitting = true
 
 
 func _on_body_exited(body: Node3D) -> void:
@@ -196,6 +198,7 @@ func _build_rustle_particles() -> void:
 	_rustle_particles.one_shot = true
 	_rustle_particles.explosiveness = 0.88
 	_rustle_particles.emitting = false
+	_rustle_particles.visible = false
 	_rustle_particles.amount = 5
 	_rustle_particles.lifetime = 0.55
 	_rustle_particles.direction = Vector3(0.0, 1.0, 0.0)
@@ -216,8 +219,14 @@ func _build_rustle_particles() -> void:
 		Color(foliage_color.r, foliage_color.g, foliage_color.b, 0.0)
 	])
 	_rustle_particles.color_ramp = grad
+	_rustle_particles.finished.connect(_on_rustle_particles_finished)
 
 	add_child(_rustle_particles)
+
+
+func _on_rustle_particles_finished() -> void:
+	if is_instance_valid(_rustle_particles) and not _rustle_particles.emitting:
+		_rustle_particles.visible = false
 
 
 func _get_or_create_bush_mesh() -> ArrayMesh:

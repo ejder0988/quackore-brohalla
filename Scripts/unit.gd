@@ -9,7 +9,7 @@ enum AIState {
 	ATTACK,
 	ORBIT_WAIT,
 	KITE_RETREAT,
-	RETURN_TO_LEADER,
+	FORCE_RETURN,
 	BOT_LEADER
 }
 
@@ -22,8 +22,10 @@ enum AIState {
 
 @export_group("AI Ayarları")
 @export var follow_stop_distance: float = 2.1
-@export var leash_distance: float = 11.0
-@export var leash_resume_distance: float = 4.2
+@export var hard_leash_distance: float = 6.0
+@export var reengage_distance: float = 3.5
+@export var max_target_distance_from_leader: float = 5.5
+@export var catchup_speed_multiplier: float = 1.30
 @export var separation_radius: float = 1.2
 @export var separation_weight: float = 2.2
 @export var wander_radius: float = 3.2
@@ -32,6 +34,11 @@ enum AIState {
 @export var move_acceleration: float = 18.0
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
+
+@export_group("Rakip Lider Avantajları")
+@export var rival_leader_hp_multiplier: float = 1.25
+@export var rival_leader_damage_multiplier: float = 1.10
+@export var rival_leader_block_bonus: float = 0.12
 
 @export_group("Görsel Geri Bildirim")
 @export var show_facing_indicator: bool = true
@@ -111,10 +118,12 @@ func _ready() -> void:
 		)
 		SquadManager.register_leader(faction_id, self, chosen_color)
 		_ensure_bot_brain()
+		_apply_rival_leader_bonuses(true, true)
 		faction_ring.set_leader_style(true)
 		current_state = AIState.BOT_LEADER
 	else:
 		is_faction_leader = false
+		_apply_rival_leader_bonuses(false, false)
 		SquadManager.register_unit(faction_id, self)
 		faction_ring.set_leader_style(false)
 		current_state = AIState.IDLE if faction_id == SquadManager.NEUTRAL_FACTION_ID else AIState.FOLLOW
@@ -207,6 +216,7 @@ func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
 	faction_id = p_faction_id
 	is_faction_leader = true
 	_ensure_bot_brain()
+	_apply_rival_leader_bonuses(true, false)
 	faction_ring.set_leader_style(true)
 	_apply_faction_visuals(faction_color)
 	current_state = AIState.BOT_LEADER
@@ -220,10 +230,12 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 
 	is_faction_leader = false
 	_remove_bot_brain()
+	_apply_rival_leader_bonuses(false, false)
 	faction_ring.set_leader_style(false)
 
 	faction_id = new_faction_id
 	health_component.set_faction_id(new_faction_id)
+	health_component.max_hp = stats.get_effective_max_hp()
 	health_component.reset_health()
 	health_component.set_invulnerable(0.30)
 	melee_combat_component.set_faction_id(new_faction_id)
@@ -338,7 +350,7 @@ func _compute_neutral_ai(delta: float) -> Vector3:
 
 	if enemy != null:
 		_current_target = enemy
-		var engage_vel: Vector3 = _compute_target_engagement(enemy, move_speed, attack_range, true)
+		var engage_vel: Vector3 = _compute_target_engagement(enemy, move_speed, attack_range, null)
 		return engage_vel
 
 	SquadManager.release_attack_slot(self)
@@ -376,28 +388,40 @@ func _compute_follower_ai() -> Vector3:
 		to_leader = _horizontal_delta(global_position, leader.global_position)
 		dist_to_leader = to_leader.length()
 
-		# Leash kuralı: Liderden çok uzaklaştıysa savaşı bırak ve hızla dön.
-		if dist_to_leader > leash_distance:
-			current_state = AIState.RETURN_TO_LEADER
+		# İki eşikli (histerezisli) zorunlu dönüş (FORCE_RETURN):
+		# Liderden hard_leash_distance aşıldığı AN dövüşü derhal kes ve formasyona dön.
+		if dist_to_leader > hard_leash_distance:
+			current_state = AIState.FORCE_RETURN
 			_current_target = null
+			melee_combat_component.current_target = null
 			melee_combat_component.enabled = false
 			SquadManager.release_attack_slot(self)
 
-		if current_state == AIState.RETURN_TO_LEADER:
-			if dist_to_leader <= leash_resume_distance:
+		if current_state == AIState.FORCE_RETURN:
+			if dist_to_leader <= reengage_distance:
 				current_state = AIState.FOLLOW
 				melee_combat_component.enabled = true
 			else:
-				return to_leader.normalized() * (move_speed * 1.25)
+				_current_target = null
+				melee_combat_component.current_target = null
+				melee_combat_component.enabled = false
+				SquadManager.release_attack_slot(self)
+				var return_slot: Vector3 = _compute_formation_slot_position(leader)
+				var to_return: Vector3 = _horizontal_delta(global_position, return_slot)
+				if to_return.length_squared() < 0.04:
+					to_return = to_leader
+				if to_return.length_squared() > 0.0001:
+					return to_return.normalized() * (move_speed * catchup_speed_multiplier)
+				return Vector3.ZERO
 
 	if not melee_combat_component.enabled:
 		melee_combat_component.enabled = true
 
-	var enemy: Node3D = melee_combat_component.find_nearest_enemy()
+	var enemy: Node3D = _find_nearest_enemy_for_follower(leader if has_leader else null)
 	if enemy == null and has_leader and leader.has_method("get_bot_rally_target"):
 		var rally: Node3D = leader.call("get_bot_rally_target") as Node3D
 		if is_instance_valid(rally) and _is_valid_hostile_target(rally):
-			if _horizontal_delta(global_position, rally.global_position).length_squared() <= 144.0:
+			if _is_target_within_leader_range(rally, leader):
 				enemy = rally
 
 	if enemy != null:
@@ -413,7 +437,7 @@ func _compute_follower_ai() -> Vector3:
 				retreat_dir = (retreat_dir * 0.65 + to_leader.normalized() * 0.55).normalized()
 			return retreat_dir * move_speed
 
-		return _compute_target_engagement(enemy, move_speed, attack_range, faction_id != SquadManager.PLAYER_FACTION_ID)
+		return _compute_target_engagement(enemy, move_speed, attack_range, leader if has_leader else null)
 
 	SquadManager.release_attack_slot(self)
 	_current_target = null
@@ -424,7 +448,7 @@ func _compute_follower_ai() -> Vector3:
 		var to_slot: Vector3 = _horizontal_delta(global_position, slot_pos)
 		var slot_dist: float = to_slot.length()
 		if slot_dist > 0.65:
-			var speed_factor: float = 1.15 if dist_to_leader > follow_stop_distance * 2.2 else 1.0
+			var speed_factor: float = catchup_speed_multiplier if dist_to_leader > follow_stop_distance * 2.0 else 1.0
 			return to_slot.normalized() * (move_speed * speed_factor)
 
 	return Vector3.ZERO
@@ -434,31 +458,104 @@ func _compute_target_engagement(
 	enemy: Node3D,
 	move_speed: float,
 	attack_range: float,
-	respect_player_slots: bool
+	leader_for_leash: Node3D
 ) -> Vector3:
-	var to_enemy: Vector3 = _horizontal_delta(global_position, enemy.global_position)
+	var active_enemy: Node3D = enemy
+
+	# Evrensel lider saldırı slotu kontrolü (Oyuncu + tüm Rival Bot liderleri)
+	if SquadManager.is_faction_leader_node(active_enemy):
+		if not SquadManager.request_attack_slot(self, active_enemy):
+			# Slot doluysa yakındaki serbest başka bir hedefe (takipçi veya tarafsız) geçmeyi dene.
+			var alt_enemy: Node3D = _find_alternative_free_target(active_enemy, leader_for_leash)
+			if alt_enemy != null:
+				active_enemy = alt_enemy
+				_current_target = alt_enemy
+				if not SquadManager.is_faction_leader_node(active_enemy):
+					SquadManager.release_attack_slot(self)
+			else:
+				var to_blocked: Vector3 = _horizontal_delta(global_position, active_enemy.global_position)
+				current_state = AIState.ORBIT_WAIT
+				return _compute_orbit_wait_velocity(to_blocked, to_blocked.length(), move_speed)
+	else:
+		SquadManager.release_attack_slot(self)
+
+	var to_enemy: Vector3 = _horizontal_delta(global_position, active_enemy.global_position)
 	var dist: float = to_enemy.length()
 	if dist < 0.001:
 		current_state = AIState.ATTACK
 		return Vector3.ZERO
 
-	# Oyuncuya karşı eşzamanlı saldırgan limiti (Anti-Dogpile)
-	if respect_player_slots:
-		var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-		if enemy == player_leader:
-			if not SquadManager.request_attack_slot(self, player_leader):
-				current_state = AIState.ORBIT_WAIT
-				return _compute_orbit_wait_velocity(to_enemy, dist, move_speed)
-		else:
-			SquadManager.release_attack_slot(self)
-
-	# Tarafsız/zayıf birimlerin oyuncuya yapışmasını önlemek için makul yaklaşma
 	if dist <= attack_range * 0.85:
 		current_state = AIState.ATTACK
 		return Vector3.ZERO
 
 	current_state = AIState.CHASE
 	return (to_enemy / dist) * move_speed
+
+
+func _is_target_within_leader_range(target: Node3D, leader: Node3D) -> bool:
+	if not is_instance_valid(leader) or not is_instance_valid(target):
+		return true
+	var max_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
+	return _horizontal_delta(leader.global_position, target.global_position).length_squared() <= max_sq
+
+
+func _find_nearest_enemy_for_follower(leader: Node3D) -> Node3D:
+	var search_range: float = stats.get_effective_detection_range()
+	var search_range_sq: float = search_range * search_range
+	var max_leader_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
+	var has_leader: bool = is_instance_valid(leader)
+	var leader_pos: Vector3 = leader.global_position if has_leader else global_position
+	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+
+	var best: Node3D = null
+	var best_dist_sq: float = search_range_sq
+
+	for cand: Node3D in candidates:
+		if not _is_valid_hostile_target(cand):
+			continue
+		if absf(cand.global_position.y - global_position.y) > melee_combat_component.max_vertical_attack_delta:
+			continue
+		if has_leader:
+			if _horizontal_delta(leader_pos, cand.global_position).length_squared() > max_leader_sq:
+				continue
+		var dist_sq: float = _horizontal_delta(global_position, cand.global_position).length_squared()
+		if dist_sq < best_dist_sq:
+			best_dist_sq = dist_sq
+			best = cand
+
+	return best
+
+
+func _find_alternative_free_target(excluded_leader: Node3D, leader_for_leash: Node3D) -> Node3D:
+	var search_range: float = stats.get_effective_detection_range()
+	var search_range_sq: float = search_range * search_range
+	var max_leader_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
+	var has_leash_leader: bool = is_instance_valid(leader_for_leash)
+	var leader_pos: Vector3 = leader_for_leash.global_position if has_leash_leader else global_position
+	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+
+	var best: Node3D = null
+	var best_dist_sq: float = search_range_sq
+
+	for cand: Node3D in candidates:
+		if cand == excluded_leader:
+			continue
+		if not _is_valid_hostile_target(cand):
+			continue
+		if absf(cand.global_position.y - global_position.y) > melee_combat_component.max_vertical_attack_delta:
+			continue
+		if has_leash_leader:
+			if _horizontal_delta(leader_pos, cand.global_position).length_squared() > max_leader_sq:
+				continue
+		if SquadManager.is_faction_leader_node(cand) and not SquadManager.has_free_attack_slot(cand, self):
+			continue
+		var dist_sq: float = _horizontal_delta(global_position, cand.global_position).length_squared()
+		if dist_sq < best_dist_sq:
+			best_dist_sq = dist_sq
+			best = cand
+
+	return best
 
 
 func _compute_orbit_wait_velocity(to_enemy: Vector3, dist: float, move_speed: float) -> Vector3:
@@ -591,6 +688,7 @@ func _apply_faction_visuals(faction_color: Color) -> void:
 
 func _ensure_bot_brain() -> void:
 	if is_instance_valid(_bot_brain):
+		_sync_bot_brain_bonuses()
 		_bot_brain.setup(self, health_component)
 		return
 	_bot_brain = get_node_or_null("BotBrainComponent") as BotBrainComponent
@@ -598,7 +696,45 @@ func _ensure_bot_brain() -> void:
 		_bot_brain = BotBrainComponent.new()
 		_bot_brain.name = "BotBrainComponent"
 		add_child(_bot_brain)
+	_sync_bot_brain_bonuses()
 	_bot_brain.setup(self, health_component)
+
+
+func _sync_bot_brain_bonuses() -> void:
+	if not is_instance_valid(_bot_brain):
+		return
+	_bot_brain.rival_leader_hp_multiplier = rival_leader_hp_multiplier
+	_bot_brain.rival_leader_damage_multiplier = rival_leader_damage_multiplier
+	_bot_brain.rival_leader_block_bonus = rival_leader_block_bonus
+
+
+func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void:
+	if stats == null:
+		return
+	var hp_mult: float = rival_leader_hp_multiplier if apply_bonus else 1.0
+	var dmg_mult: float = rival_leader_damage_multiplier if apply_bonus else 1.0
+	var block_bonus: float = rival_leader_block_bonus if apply_bonus else 0.0
+
+	if apply_bonus and is_instance_valid(_bot_brain):
+		hp_mult = _bot_brain.rival_leader_hp_multiplier
+		dmg_mult = _bot_brain.rival_leader_damage_multiplier
+		block_bonus = _bot_brain.rival_leader_block_bonus
+
+	stats.max_hp_multiplier = maxf(0.1, hp_mult)
+	stats.damage_multiplier = maxf(0.1, dmg_mult)
+
+	if is_instance_valid(melee_combat_component) and class_profile != null:
+		melee_combat_component.auto_block_chance = clampf(class_profile.auto_block_chance + block_bonus, 0.0, 0.85)
+
+	if is_instance_valid(health_component):
+		var new_max: float = stats.get_effective_max_hp()
+		if reset_full_hp:
+			health_component.initialize(new_max, faction_id)
+		else:
+			var ratio: float = health_component.get_health_ratio()
+			health_component.max_hp = new_max
+			health_component.current_hp = clampf(new_max * ratio, 1.0, new_max)
+			health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
 
 
 func _remove_bot_brain() -> void:

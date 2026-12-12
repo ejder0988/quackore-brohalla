@@ -79,15 +79,34 @@ func _ready() -> void:
 	if enable_heavy_ring and heavy_ring_active:
 		_build_heavy_ring()
 	_sync_emitter_settings()
+	_stop_all_effects()
+	if is_instance_valid(SquadManager):
+		if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):
+			SquadManager.match_state_changed.connect(_on_match_state_changed)
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(SquadManager):
+		if SquadManager.match_state_changed.is_connected(_on_match_state_changed):
+			SquadManager.match_state_changed.disconnect(_on_match_state_changed)
+	_stop_all_effects()
+
+
+func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
+	if new_state != SquadManager.MatchState.PLAYING:
+		_stop_all_effects()
+
+
+func _stop_all_effects() -> void:
 	if _heavy_ring_tween != null and _heavy_ring_tween.is_valid():
 		_heavy_ring_tween.kill()
 		_heavy_ring_tween = null
+	if is_instance_valid(_heavy_ring_mesh):
+		_heavy_ring_mesh.visible = false
 	for emitter: CPUParticles3D in _emitters:
 		if is_instance_valid(emitter):
 			emitter.emitting = false
+			emitter.visible = false
 
 
 func apply_class_profile(profile: UnitClassProfile) -> void:
@@ -108,6 +127,8 @@ func apply_class_profile(profile: UnitClassProfile) -> void:
 func trigger_dust(strength: float = 1.0) -> void:
 	if not particles_globally_enabled or not is_inside_tree() or not visible or _emitters.is_empty():
 		return
+	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
+		return
 
 	var clamped_strength: float = clampf(strength, 0.35, 2.0)
 	var emitter: CPUParticles3D = _emitters[_next_emitter_index]
@@ -120,6 +141,7 @@ func trigger_dust(strength: float = 1.0) -> void:
 		var scale_base: float = scale_multiplier * lerpf(0.8, 1.0, minf(1.0, clamped_strength))
 		emitter.scale_amount_min = scale_base * 0.72
 		emitter.scale_amount_max = scale_base * 1.18
+		emitter.visible = true
 		emitter.restart()
 		emitter.emitting = true
 
@@ -208,6 +230,7 @@ func _build_ping_pong_emitters() -> void:
 		emitter.one_shot = true
 		emitter.explosiveness = 0.9
 		emitter.emitting = false
+		emitter.visible = false
 		emitter.mesh = p_mesh
 		emitter.color_ramp = grad
 		emitter.scale_amount_curve = curve
@@ -219,8 +242,14 @@ func _build_ping_pong_emitters() -> void:
 		emitter.damping_min = 2.2
 		emitter.damping_max = 3.6
 		emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		emitter.finished.connect(_on_emitter_finished.bind(emitter))
 		add_child(emitter)
 		_emitters.append(emitter)
+
+
+func _on_emitter_finished(emitter: CPUParticles3D) -> void:
+	if is_instance_valid(emitter) and not emitter.emitting:
+		emitter.visible = false
 
 
 func _build_heavy_ring() -> void:
