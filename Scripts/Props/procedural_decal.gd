@@ -80,6 +80,9 @@ static var _texture_cache: Dictionary = {}
 func _ready() -> void:
 	# Sadece Render Layer 1 (Terrain & Static) yüzeylerini etkilesin; karakterlere yansımasın.
 	cull_mask = 1
+	distance_fade_enabled = true
+	distance_fade_begin = 26.0
+	distance_fade_length = 8.0
 	_rebuild_textures()
 
 

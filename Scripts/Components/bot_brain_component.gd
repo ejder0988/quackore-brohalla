@@ -15,7 +15,7 @@ enum BotState {
 @export var evade_power_ratio: float = 2.65
 ## Eşit veya biraz güçlü rakiplere bile saldırmaya istekli olur.
 @export var engage_power_ratio: float = 0.35
-@export var early_farm_duration: float = 3.0
+@export var early_farm_duration: float = 8.0
 @export var wall_probe_distance: float = 2.4
 
 @export_group("Rakip Lider Avantajları (Fallback)")
@@ -173,6 +173,11 @@ func _evaluate_tactics() -> void:
 				strongest_threat = rival_leader
 			continue
 
+		var dist: float = sqrt(dist_sq)
+		# Kendi grubunu kurmadan (initial_squad_target'a ulaşmadan) oyuncuya saldırma; önce tarafsız topla
+		if rival_fid == SquadManager.PLAYER_FACTION_ID and follower_count < initial_squad_target and dist > 3.5:
+			continue
+
 		var can_engage: bool = (
 			my_power >= rival_power * engage_power_ratio
 			or rival_fid != SquadManager.PLAYER_FACTION_ID
@@ -182,7 +187,6 @@ func _evaluate_tactics() -> void:
 		if not can_engage:
 			continue
 
-		var dist: float = sqrt(dist_sq)
 		var score: float = 42.0 - dist * 1.1
 		if my_power >= rival_power * 0.9:
 			score += 10.0
@@ -221,7 +225,7 @@ func _evaluate_tactics() -> void:
 	# Çok yakında (yol üstünde) tarafsız varsa hemen safına kat (kartopu etkisi)
 	var grab_close_neutral: bool = best_neutral != null and neutral_dist <= opportunistic_neutral_range and (best_rival == null or neutral_dist < best_rival_dist * 0.75)
 	# Henüz küçük bir grupsa hızlıca adam topla, ancak dibinde rakip varsa ona saldır
-	var build_initial_squad: bool = best_neutral != null and follower_count < initial_squad_target and neutral_dist <= 20.0 and best_rival_dist > 7.0
+	var build_initial_squad: bool = best_neutral != null and follower_count < initial_squad_target and neutral_dist <= 28.0 and best_rival_dist > 5.0
 	var no_rival_available: bool = best_neutral != null and best_rival == null
 
 	if grab_close_neutral or build_initial_squad or no_rival_available:
@@ -509,14 +513,17 @@ func _find_free_alternative_target(blocked_leader: Node3D, origin: Vector3) -> N
 
 
 func _pick_closest_member_or_leader(rival_fid: int, origin: Vector3, rival_leader: Node3D) -> Node3D:
-	var best: Node3D = rival_leader
-	var best_dist_sq: float = _horizontal_delta(origin, rival_leader.global_position).length_squared()
+	var best: Node3D = null
+	var best_dist_sq: float = INF
+	if is_instance_valid(rival_leader) and not SquadManager.is_non_combatant_pivot(rival_leader):
+		best = rival_leader
+		best_dist_sq = _horizontal_delta(origin, rival_leader.global_position).length_squared()
 
 	for member: Node3D in SquadManager.get_faction_members_raw(rival_fid):
 		if not _is_target_alive(member):
 			continue
 		var dist_sq: float = _horizontal_delta(origin, member.global_position).length_squared()
-		if dist_sq + 2.0 < best_dist_sq:
+		if best == null or dist_sq + 2.0 < best_dist_sq:
 			best_dist_sq = dist_sq
 			best = member
 
@@ -557,6 +564,8 @@ func _is_target_alive(node: Variant) -> bool:
 		return false
 	var target_node: Node3D = node as Node3D
 	if target_node.is_queued_for_deletion():
+		return false
+	if SquadManager.is_non_combatant_pivot(target_node):
 		return false
 	var health_node: HealthComponent = SquadManager.get_unit_health(target_node)
 	if health_node != null:

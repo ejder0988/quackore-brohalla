@@ -2,6 +2,7 @@ class_name FactionRing
 extends MeshInstance3D
 
 static var _shared_ring_meshes: Dictionary = {}
+static var _shared_ring_materials: Dictionary = {}
 
 @export var inner_radius: float = 0.34
 @export var outer_radius: float = 0.46
@@ -9,11 +10,11 @@ static var _shared_ring_meshes: Dictionary = {}
 @export var leader_outer_radius: float = 0.66
 @export var ring_alpha: float = 0.85
 
-var _material: StandardMaterial3D = null
 var _pulse_tween: Tween = null
 var _base_scale: Vector3 = Vector3.ONE
 var _base_color: Color = Color.WHITE
 var _is_leader_style: bool = false
+var _initialized: bool = false
 
 
 func _ready() -> void:
@@ -22,25 +23,17 @@ func _ready() -> void:
 
 func _setup_ring() -> void:
 	_rebuild_mesh()
-
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_base_scale = Vector3.ONE
 	scale = _base_scale
-
-	if _material == null:
-		_material = StandardMaterial3D.new()
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		material_override = _material
-
+	_initialized = true
 	_apply_material_color()
 
 
 func set_leader_style(is_leader: bool) -> void:
 	_is_leader_style = is_leader
 	_rebuild_mesh()
-	if _material == null:
+	if not _initialized:
 		_setup_ring()
 	else:
 		_apply_material_color()
@@ -48,7 +41,7 @@ func set_leader_style(is_leader: bool) -> void:
 
 func set_faction_color(color: Color) -> void:
 	_base_color = color
-	if _material == null:
+	if not _initialized:
 		_setup_ring()
 	else:
 		_apply_material_color()
@@ -107,11 +100,24 @@ static func _get_or_create_flat_ring(r_in: float, r_out: float, segments: int) -
 
 
 func _apply_material_color() -> void:
-	if _material == null:
-		return
+	var final_col: Color
 	if _is_leader_style:
 		var bright: Color = _base_color.lerp(Color.WHITE, 0.22) * 1.35
 		bright.a = minf(0.96, ring_alpha + 0.1)
-		_material.albedo_color = bright
+		final_col = bright
 	else:
-		_material.albedo_color = Color(_base_color.r, _base_color.g, _base_color.b, ring_alpha)
+		final_col = Color(_base_color.r, _base_color.g, _base_color.b, ring_alpha)
+	material_override = _get_shared_material(final_col)
+
+
+static func _get_shared_material(col: Color) -> StandardMaterial3D:
+	var key: String = "%.3f_%.3f_%.3f_%.3f" % [col.r, col.g, col.b, col.a]
+	if _shared_ring_materials.has(key):
+		return _shared_ring_materials[key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = col
+	_shared_ring_materials[key] = mat
+	return mat

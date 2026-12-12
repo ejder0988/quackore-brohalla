@@ -26,6 +26,7 @@ enum UnitClassType {
 @export var idle_animation: SpriteAnimationClip = null
 @export var punch_animation: SpriteAnimationClip = null
 @export var block_animation: SpriteAnimationClip = null
+@export var recruit_animation: SpriteAnimationClip = null
 
 @export_group("Seviye Verileri (Max 5 Seviye)")
 ## Small, Medium, Large ve King için 1..5 arası seviye animasyonları ve istatistikleri.
@@ -151,6 +152,22 @@ func get_block_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
 	return null
 
 
+func get_instant_death_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null and lvl.instant_death_animation != null and lvl.instant_death_animation.is_valid_clip():
+		return lvl.instant_death_animation
+	return null
+
+
+func get_recruit_clip_for_level(class_level: int = 1) -> SpriteAnimationClip:
+	var lvl: ClassLevelData = get_level_data(class_level)
+	if lvl != null and lvl.recruit_animation != null and lvl.recruit_animation.is_valid_clip():
+		return lvl.recruit_animation
+	if recruit_animation != null and recruit_animation.is_valid_clip():
+		return recruit_animation
+	return null
+
+
 func pick_random_body_index(body_count: int) -> int:
 	var max_idx: int = maxi(0, body_count - 1)
 	var valid_indices: Array[int] = []
@@ -210,6 +227,7 @@ static func build_default_small_levels() -> Array[ClassLevelData]:
 			var atk1: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(sheet, Vector2i(384, y), cell, 2, 14.0, false, true)
 			var atk2: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(sheet, Vector2i(480, y), cell, 2, 14.0, false, true)
 			data.attack_animations = [atk1, atk2]
+			data.recruit_animation = SpriteAnimationClip.create_region_clip(sheet, Vector2i(576, y), cell, 1, 10.0, false, true)
 		result.append(data)
 	return result
 
@@ -305,6 +323,7 @@ static func build_default_king_levels() -> Array[ClassLevelData]:
 			var atk1: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(sheet, Vector2i(384, y), cell, 2, 14.0, false, true)
 			var atk2: SpriteAnimationClip = SpriteAnimationClip.create_region_clip(sheet, Vector2i(480, y), cell, 2, 14.0, false, true)
 			data.attack_animations = [atk1, atk2]
+			data.recruit_animation = SpriteAnimationClip.create_region_clip(sheet, Vector2i(576, y), cell, 1, 10.0, false, true)
 		result.append(data)
 	return result
 

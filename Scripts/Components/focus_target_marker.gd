@@ -27,6 +27,7 @@ func _ready() -> void:
 	visible = false
 	_build_visuals()
 	_build_lock_audio()
+	set_process(false)
 
 
 func _process(delta: float) -> void:
@@ -34,12 +35,14 @@ func _process(delta: float) -> void:
 		if visible:
 			visible = false
 		_target = null
+		set_process(false)
 		return
 
 	var health: HealthComponent = SquadManager.get_unit_health(_target)
 	if health != null and (health.is_dead or health.faction_id == SquadManager.PLAYER_FACTION_ID):
 		visible = false
 		_target = null
+		set_process(false)
 		return
 
 	global_position = _target.global_position
@@ -73,10 +76,12 @@ func set_target(new_target: Node3D) -> void:
 	if not is_instance_valid(_target):
 		_target = null
 		visible = false
+		set_process(false)
 		return
 
 	global_position = _target.global_position
 	visible = true
+	set_process(true)
 	_play_lock_feedback()
 
 

@@ -4,7 +4,8 @@ extends Node
 enum Pose {
 	IDLE,
 	PUNCH,
-	BLOCK
+	BLOCK,
+	RECRUIT
 }
 
 @export var sprite_path: NodePath = NodePath("../Sprite3D")
@@ -68,6 +69,13 @@ enum Pose {
 			_restart_pose_animation_state()
 			_refresh_sprite_frame()
 
+@export var recruit_animation: SpriteAnimationClip = null:
+	set(value):
+		recruit_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
 @export var punch_animations: Array[SpriteAnimationClip] = []:
 	set(value):
 		punch_animations = value
@@ -122,18 +130,23 @@ enum Pose {
 
 var current_pose: Pose = Pose.IDLE
 var facing_dir: Vector3 = Vector3.RIGHT
+var instant_death_animation: SpriteAnimationClip = null
+var _use_instant_death_punch: bool = false
+
+static var _cached_cam_frame: int = -1
+static var _cached_cam_right: Vector3 = Vector3.RIGHT
+static var _cached_cam_valid: bool = false
 
 var _sprite: Sprite3D = null
+var _health_bar: HealthBar3D = null
 var _fallback_texture: Texture2D = null
 var _normal_override_material: StandardMaterial3D = null
 var _base_sprite_position: Vector3 = Vector3.ZERO
-var _base_sprite_scale: Vector3 = Vector3.ONE
 var _base_tint: Color = Color.WHITE
 
 var _lunge_offset: Vector3 = Vector3.ZERO
 var _shake_offset: Vector3 = Vector3.ZERO
 var _bounce_offset: Vector3 = Vector3.ZERO
-var _bounce_scale_mult: Vector3 = Vector3.ONE
 var _shake_timer: float = 0.0
 var _shake_intensity: float = 0.0
 
@@ -146,16 +159,15 @@ var _next_punch_clip_index: int = 0
 
 var _lunge_tween: Tween = null
 var _flash_tween: Tween = null
-var _scale_tween: Tween = null
 var _resume_tween: Tween = null
 
 
 func _ready() -> void:
 	_resolve_sprite()
 	if _sprite != null:
+		_health_bar = _sprite.get_node_or_null("HealthBar3D") as HealthBar3D
 		_fallback_texture = _sprite.texture
 		_base_sprite_position = _sprite.position
-		_base_sprite_scale = _sprite.scale
 		_base_tint = _sprite.modulate
 		_enforce_pixel_billboard()
 		_refresh_sprite_frame()
@@ -182,14 +194,6 @@ func _process(delta: float) -> void:
 	var target_pos: Vector3 = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset
 	if not _sprite.position.is_equal_approx(target_pos):
 		_sprite.position = target_pos
-	if _scale_tween == null or not _scale_tween.is_valid():
-		var target_scale := Vector3(
-			_base_sprite_scale.x * _bounce_scale_mult.x,
-			_base_sprite_scale.y * _bounce_scale_mult.y,
-			_base_sprite_scale.z * _bounce_scale_mult.z
-		)
-		if not _sprite.scale.is_equal_approx(target_scale):
-			_sprite.scale = target_scale
 
 
 func get_sprite() -> Sprite3D:
@@ -248,6 +252,9 @@ func apply_class_animations(profile: UnitClassProfile, class_level: int = 1) -> 
 	punch_animations = atk_clips
 	punch_animation = atk_clips[0] if not atk_clips.is_empty() else profile.punch_animation
 	block_animation = profile.get_block_clip_for_level(class_level)
+	recruit_animation = profile.get_recruit_clip_for_level(class_level)
+	instant_death_animation = profile.get_instant_death_clip_for_level(class_level)
+	_use_instant_death_punch = false
 	_active_punch_clip_index = 0
 	_next_punch_clip_index = 0
 	_restart_pose_animation_state()
@@ -255,6 +262,10 @@ func apply_class_animations(profile: UnitClassProfile, class_level: int = 1) -> 
 
 
 ## Birden fazla vuruş animasyonu varsa (örn. Small'ın 2 ayrı saldırısı) sıradaki klibi seçer.
+func set_instant_death_punch(active: bool) -> void:
+	_use_instant_death_punch = active
+
+
 func advance_punch_animation() -> void:
 	if punch_animations.is_empty():
 		return
@@ -305,34 +316,20 @@ func play_punch_lunge(local_dir: Vector3, distance: float = 0.38, out_time: floa
 	_lunge_tween.tween_property(self, "_lunge_offset", Vector3.ZERO, return_time) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.22, _base_sprite_scale.y * 0.90, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, out_time + return_time) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
 
 func play_hit_flash(duration: float = 0.15) -> void:
 	if not is_instance_valid(_sprite):
 		return
 
 	if _sprite is SpriteOutlineSync:
-		(_sprite as SpriteOutlineSync).trigger_hit_flash(duration, Color(1.0, 0.15, 0.15, 1.0))
+		(_sprite as SpriteOutlineSync).trigger_hit_flash(duration, Color.WHITE)
 	else:
 		if _flash_tween != null and _flash_tween.is_valid():
 			_flash_tween.kill()
-		_sprite.modulate = Color(2.4, 0.35, 0.35, 1.0)
+		_sprite.modulate = Color(2.6, 2.6, 2.6, 1.0)
 		_flash_tween = create_tween()
 		_flash_tween.tween_property(_sprite, "modulate", _base_tint, duration) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.20, _base_sprite_scale.y * 0.82, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.14) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	_shake_timer = 0.12
 	_shake_intensity = 0.08
@@ -351,13 +348,6 @@ func play_guard_flash() -> void:
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.18) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.24, _base_sprite_scale.y * 0.76, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.22) \
-		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-
 	_shake_timer = 0.08
 	_shake_intensity = 0.05
 
@@ -366,7 +356,7 @@ func play_dodge_feedback(_away_dir_local: Vector3 = Vector3.ZERO) -> void:
 	if not is_instance_valid(_sprite):
 		return
 
-	# Dodge animasyonu olmadan net hissedilen parıltı + hayalet fazı + hız gerilmesi + mikro sıçrama
+	# Dodge animasyonu olmadan net hissedilen parıltı + hayalet fazı + mikro sıçrama
 	if _sprite is SpriteOutlineSync:
 		(_sprite as SpriteOutlineSync).trigger_hit_flash(0.22, Color(0.62, 0.96, 1.0, 1.0))
 
@@ -378,15 +368,6 @@ func play_dodge_feedback(_away_dir_local: Vector3 = Vector3.ZERO) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.16) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.36, _base_sprite_scale.y * 0.78, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", Vector3(_base_sprite_scale.x * 0.90, _base_sprite_scale.y * 1.12, _base_sprite_scale.z), 0.08) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.13) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	if _lunge_tween != null and _lunge_tween.is_valid():
 		_lunge_tween.kill()
@@ -426,13 +407,6 @@ func play_conversion_pop(faction_color: Color) -> void:
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.25) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.38, _base_sprite_scale.y * 1.38, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.28) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
 
 func play_spawn_pop(accent_color: Color, duration: float = 0.28) -> void:
 	if not is_instance_valid(_sprite):
@@ -446,13 +420,6 @@ func play_spawn_pop(accent_color: Color, duration: float = 0.28) -> void:
 	_flash_tween = create_tween()
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, maxf(0.10, duration)) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(0.01, 0.01, 0.01)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, maxf(0.12, duration)) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func play_transfer_pop(faction_color: Color) -> void:
@@ -468,30 +435,19 @@ func play_transfer_pop(faction_color: Color) -> void:
 	_flash_tween.tween_property(_sprite, "modulate", _base_tint, 0.30) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
-	_sprite.scale = Vector3(_base_sprite_scale.x * 1.42, _base_sprite_scale.y * 1.42, _base_sprite_scale.z)
-	_scale_tween = create_tween()
-	_scale_tween.tween_property(_sprite, "scale", _base_sprite_scale, 0.30) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-
-func set_bounce_transform(offset: Vector3, scale_mult: Vector3) -> void:
+func set_bounce_transform(offset: Vector3, _scale_mult: Vector3) -> void:
 	_bounce_offset = offset
-	_bounce_scale_mult = scale_mult
 
 
 func reset_bounce_transform() -> void:
 	_bounce_offset = Vector3.ZERO
-	_bounce_scale_mult = Vector3.ONE
 
 
 func is_action_override_active() -> bool:
 	if current_pose != Pose.IDLE:
 		return true
 	if _lunge_tween != null and _lunge_tween.is_valid():
-		return true
-	if _scale_tween != null and _scale_tween.is_valid():
 		return true
 	return false
 
@@ -501,7 +457,6 @@ func set_game_over_visual() -> void:
 	reset_bounce_transform()
 	set_pose(Pose.IDLE)
 	if is_instance_valid(_sprite):
-		_sprite.scale = _base_sprite_scale
 		_sprite.modulate = Color(0.45, 0.45, 0.5, 0.75)
 
 
@@ -518,9 +473,7 @@ func play_death_fade(on_finished: Callable) -> void:
 		_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var death_tween: Tween = create_tween().set_parallel(true)
-	death_tween.tween_property(_sprite, "scale", Vector3(0.1, 0.1, 1.0), 0.16) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var death_tween: Tween = create_tween()
 	death_tween.tween_property(_sprite, "modulate:a", 0.0, 0.16)
 	if on_finished.is_valid():
 		death_tween.chain().tween_callback(on_finished)
@@ -538,8 +491,6 @@ func _kill_visual_tweens() -> void:
 		_lunge_tween.kill()
 	if _flash_tween != null and _flash_tween.is_valid():
 		_flash_tween.kill()
-	if _scale_tween != null and _scale_tween.is_valid():
-		_scale_tween.kill()
 	_lunge_offset = Vector3.ZERO
 	_shake_offset = Vector3.ZERO
 	_shake_timer = 0.0
@@ -610,13 +561,18 @@ func _resolve_clip_for_pose(pose: Pose) -> SpriteAnimationClip:
 		Pose.IDLE:
 			clip = idle_animation
 		Pose.PUNCH:
-			if not punch_animations.is_empty():
-				var idx: int = clampi(_active_punch_clip_index, 0, punch_animations.size() - 1)
-				clip = punch_animations[idx]
-			if clip == null or not clip.is_valid_clip():
-				clip = punch_animation
+			if _use_instant_death_punch and instant_death_animation != null and instant_death_animation.is_valid_clip():
+				clip = instant_death_animation
+			else:
+				if not punch_animations.is_empty():
+					var idx: int = clampi(_active_punch_clip_index, 0, punch_animations.size() - 1)
+					clip = punch_animations[idx]
+				if clip == null or not clip.is_valid_clip():
+					clip = punch_animation
 		Pose.BLOCK:
 			clip = block_animation
+		Pose.RECRUIT:
+			clip = recruit_animation
 	if clip != null and clip.is_valid_clip():
 		return clip
 	return null
@@ -728,21 +684,33 @@ func _update_camera_relative_flip() -> void:
 	if not is_instance_valid(_sprite):
 		return
 
-	var viewport: Viewport = get_viewport()
-	var cam: Camera3D = viewport.get_camera_3d() if viewport != null else null
-	if cam != null:
-		var cam_right: Vector3 = cam.global_transform.basis.x
-		cam_right.y = 0.0
-		var len_sq: float = cam_right.length_squared()
-		if len_sq > 0.0001:
-			var dot_right: float = facing_dir.dot(cam_right) / sqrt(len_sq)
-			if absf(dot_right) > 0.08:
-				var should_flip: bool = dot_right < 0.0
-				if _sprite.flip_h != should_flip:
-					_sprite.flip_h = should_flip
-			return
+	var frame_id: int = Engine.get_process_frames()
+	if _cached_cam_frame != frame_id:
+		_cached_cam_frame = frame_id
+		_cached_cam_valid = false
+		var viewport: Viewport = get_viewport()
+		var cam: Camera3D = viewport.get_camera_3d() if viewport != null else null
+		if cam != null:
+			var cam_right: Vector3 = cam.global_transform.basis.x
+			cam_right.y = 0.0
+			var len_sq: float = cam_right.length_squared()
+			if len_sq > 0.0001:
+				_cached_cam_right = cam_right / sqrt(len_sq)
+				_cached_cam_valid = true
+
+	if _cached_cam_valid:
+		var dot_right: float = facing_dir.dot(_cached_cam_right)
+		if absf(dot_right) > 0.08:
+			var should_flip: bool = dot_right < 0.0
+			if _sprite.flip_h != should_flip:
+				_sprite.flip_h = should_flip
+				if is_instance_valid(_health_bar):
+					_health_bar.notify_flip_changed()
+		return
 
 	if absf(facing_dir.x) > 0.08:
 		var should_flip_x: bool = facing_dir.x < 0.0
 		if _sprite.flip_h != should_flip_x:
 			_sprite.flip_h = should_flip_x
+			if is_instance_valid(_health_bar):
+				_health_bar.notify_flip_changed()

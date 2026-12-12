@@ -23,6 +23,7 @@ const DEFAULT_MAX_HEART_TEXTURE: Texture2D = preload("res://Resources/Icons/icon
 static var _sprite_center_cache: Dictionary = {}
 
 var _heart_sprites: Array[Sprite3D] = []
+var _parent_sprite: Sprite3D = null
 var _last_heart_count: int = -1
 var _last_top_frac: float = -1.0
 var _last_applied_offset_x_px: float = INF
@@ -33,9 +34,22 @@ func _ready() -> void:
 		heart_texture = DEFAULT_HEART_TEXTURE
 	if max_heart_texture == null:
 		max_heart_texture = DEFAULT_MAX_HEART_TEXTURE
+	_parent_sprite = get_parent() as Sprite3D
+	if _parent_sprite != null:
+		if not _parent_sprite.frame_changed.is_connected(_on_parent_sprite_changed):
+			_parent_sprite.frame_changed.connect(_on_parent_sprite_changed)
+		if not _parent_sprite.texture_changed.is_connected(_on_parent_sprite_changed):
+			_parent_sprite.texture_changed.connect(_on_parent_sprite_changed)
+	set_process(false)
 
 
-func _process(_delta: float) -> void:
+func notify_flip_changed() -> void:
+	if not visible or _heart_sprites.is_empty():
+		return
+	_sync_horizontal_alignment()
+
+
+func _on_parent_sprite_changed() -> void:
 	if not visible or _heart_sprites.is_empty():
 		return
 	_sync_horizontal_alignment()
@@ -102,8 +116,9 @@ func update_health(current_hp: float, max_hp: float) -> void:
 
 func _sync_horizontal_alignment() -> void:
 	var offset_x_px: float = 0.0
-	var parent_sprite: Sprite3D = get_parent() as Sprite3D
+	var parent_sprite: Sprite3D = _parent_sprite if is_instance_valid(_parent_sprite) else (get_parent() as Sprite3D)
 	if parent_sprite != null:
+		_parent_sprite = parent_sprite
 		var flip_sign: float = -1.0 if parent_sprite.flip_h else 1.0
 		var world_x: float = facing_x_offset_adjust * flip_sign
 		if auto_center_to_parent_sprite:

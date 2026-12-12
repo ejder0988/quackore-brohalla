@@ -2,6 +2,7 @@ class_name FacingIndicator
 extends MeshInstance3D
 
 static var _shared_arrow_meshes: Dictionary = {}
+static var _shared_arrow_materials: Dictionary = {}
 
 @export var show_indicator: bool = true:
 	set(value):
@@ -13,8 +14,6 @@ static var _shared_arrow_meshes: Dictionary = {}
 @export var arrow_width: float = 0.24
 @export var indicator_alpha: float = 0.88
 
-var _material: StandardMaterial3D = null
-
 
 func _ready() -> void:
 	_setup_arrow_mesh()
@@ -24,14 +23,8 @@ func _ready() -> void:
 func _setup_arrow_mesh() -> void:
 	mesh = _get_or_create_arrow_mesh(radius_offset, arrow_length, arrow_width)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	if _material == null:
-		_material = StandardMaterial3D.new()
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_material.albedo_color = Color(1.0, 1.0, 1.0, indicator_alpha)
-		material_override = _material
+	if material_override == null:
+		material_override = _get_shared_material(Color(1.0, 1.0, 1.0, indicator_alpha))
 
 
 static func _get_or_create_arrow_mesh(p_radius_offset: float, p_length: float, p_width: float) -> ArrayMesh:
@@ -66,10 +59,23 @@ static func _get_or_create_arrow_mesh(p_radius_offset: float, p_length: float, p
 
 
 func set_indicator_color(color: Color) -> void:
-	if _material == null:
+	if mesh == null:
 		_setup_arrow_mesh()
 	var bright: Color = color.lerp(Color.WHITE, 0.3)
-	_material.albedo_color = Color(bright.r, bright.g, bright.b, indicator_alpha)
+	material_override = _get_shared_material(Color(bright.r, bright.g, bright.b, indicator_alpha))
+
+
+static func _get_shared_material(col: Color) -> StandardMaterial3D:
+	var key: String = "%.3f_%.3f_%.3f_%.3f" % [col.r, col.g, col.b, col.a]
+	if _shared_arrow_materials.has(key):
+		return _shared_arrow_materials[key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = col
+	_shared_arrow_materials[key] = mat
+	return mat
 
 
 func set_facing_direction(dir_xz: Vector3) -> void:

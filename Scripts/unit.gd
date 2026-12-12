@@ -36,14 +36,28 @@ enum AIState {
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
 
+@export_group("Yol Bulma (Engelden Kaçınma)")
+## Takipçiler hedefe düz çizgi kapalıysa ızgara A* yoluyla engellerin etrafından dolaşır.
+@export var use_grid_navigation: bool = true
+## Bu mesafeden yakın hedeflere yol bulma yapılmadan doğrudan gidilir.
+@export var nav_direct_distance: float = 1.1
+## Yol yeniden hesaplama aralığı (saniye).
+@export var nav_repath_interval: float = 0.45
+## Ara noktaya bu kadar yaklaşınca sonrakine geçilir.
+@export var nav_waypoint_reach_distance: float = 0.45
+## İstenen hızın bu oranından az ilerleyen birim 'takıldı' sayılır.
+@export_range(0.05, 0.9, 0.05) var stuck_progress_ratio: float = 0.3
+## Takılma algılandıktan sonra düz çizgi kontrolü yok sayılıp yol izlenen süre.
+@export var stuck_force_path_duration: float = 1.6
+
 @export_group("Rakip Lider ve Ordu Avantajları (Fallback)")
-@export var rival_leader_hp_multiplier: float = 1.15
-@export var rival_leader_damage_multiplier: float = 1.05
-@export var rival_leader_speed_multiplier: float = 1.02
-@export var rival_leader_block_bonus: float = 0.08
-@export var rival_follower_hp_multiplier: float = 1.00
-@export var rival_follower_damage_multiplier: float = 1.00
-@export var rival_follower_speed_multiplier: float = 1.00
+@export var rival_leader_hp_multiplier: float = 1.35
+@export var rival_leader_damage_multiplier: float = 1.28
+@export var rival_leader_speed_multiplier: float = 1.05
+@export var rival_leader_block_bonus: float = 0.10
+@export var rival_follower_hp_multiplier: float = 1.08
+@export var rival_follower_damage_multiplier: float = 1.08
+@export var rival_follower_speed_multiplier: float = 1.02
 
 @export_group("Görsel Geri Bildirim")
 @export var show_facing_indicator: bool = true
@@ -98,6 +112,28 @@ var _is_dying: bool = false
 var _orbit_sign: float = 1.0
 var _orbit_radius: float = 3.3
 var _bot_brain: BotBrainComponent = null
+var _target_scan_timer: float = 0.0
+var _cached_scan_enemy: Node3D = null
+const TARGET_SCAN_INTERVAL_SEC: float = 0.10
+
+const NAV_LOS_INTERVAL_SEC: float = 0.2
+const NAV_SMOOTH_INTERVAL_SEC: float = 0.1
+const STUCK_SAMPLE_INTERVAL_SEC: float = 0.35
+const ORBIT_FLIP_COOLDOWN_SEC: float = 0.6
+
+var _nav_path: PackedVector3Array = PackedVector3Array()
+var _nav_path_index: int = 0
+var _nav_path_goal: Vector3 = Vector3.ZERO
+var _nav_repath_timer: float = 0.0
+var _nav_los_goal: Vector3 = Vector3.ZERO
+var _nav_los_timer: float = 0.0
+var _nav_direct_clear: bool = true
+var _nav_smooth_timer: float = 0.0
+var _nav_force_path_timer: float = 0.0
+var _stuck_sample_pos: Vector3 = Vector3.ZERO
+var _stuck_sample_timer: float = 0.0
+var _stuck_expected_dist: float = 0.0
+var _orbit_flip_cooldown: float = 0.0
 
 
 func _ready() -> void:
@@ -115,6 +151,7 @@ func _ready() -> void:
 
 	_home_position = global_position
 	_state_timer = randf_range(0.4, wander_pause_max)
+	_target_scan_timer = randf_range(0.0, TARGET_SCAN_INTERVAL_SEC)
 	_orbit_sign = 1.0 if randf() < 0.5 else -1.0
 	_orbit_radius = randf_range(orbit_standoff_min, orbit_standoff_max)
 
@@ -349,7 +386,8 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 	_apply_rival_leader_bonuses(false, false)
 	health_component.set_faction_id(new_faction_id)
 	health_component.max_hp = stats.get_effective_max_hp()
-	health_component.reset_health()
+	var revived_hp: float = maxf(1.0, ceilf(health_component.max_hp * 0.5))
+	health_component.reset_health(revived_hp)
 	health_component.set_invulnerable(0.30)
 	melee_combat_component.set_faction_id(new_faction_id)
 	melee_combat_component.enabled = true
@@ -423,6 +461,8 @@ func _physics_process(delta: float) -> void:
 	var separation_xz: Vector3 = Vector3.ZERO
 
 	if not melee_combat_component.is_in_hitstop():
+		_target_scan_timer = maxf(0.0, _target_scan_timer - delta)
+		_tick_nav_timers(delta)
 		desired_move_xz = _compute_ai_velocity(delta)
 		separation_xz = _compute_separation_force()
 		_update_ai_facing(desired_move_xz)
@@ -433,6 +473,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, target_xz.z, step)
 
 	move_and_slide()
+	_update_stuck_detection(delta, desired_move_xz)
 
 
 func _compute_ai_velocity(delta: float) -> Vector3:
@@ -462,8 +503,11 @@ func _compute_neutral_ai(delta: float) -> Vector3:
 			_provoked_timer = 0.0
 
 	if enemy == null:
-		# Tarafsız birimler sadece yakın çevrelerindeki hedeflere bulaşır.
-		enemy = melee_combat_component.find_nearest_enemy(stats.get_effective_detection_range() * 0.62)
+		# Tarafsız birimler sadece yakın çevrelerindeki hedeflere bulaşır (karelere bölünmüş tarama).
+		if _target_scan_timer <= 0.0 or (_cached_scan_enemy != null and not _is_valid_hostile_target(_cached_scan_enemy)):
+			_target_scan_timer = TARGET_SCAN_INTERVAL_SEC
+			_cached_scan_enemy = melee_combat_component.find_nearest_enemy(stats.get_effective_detection_range() * 0.62)
+		enemy = _cached_scan_enemy
 
 	if enemy != null:
 		_current_target = enemy
@@ -534,10 +578,8 @@ func _compute_follower_ai() -> Vector3:
 				var return_slot: Vector3 = _compute_formation_slot_position(leader)
 				var to_return: Vector3 = _horizontal_delta(global_position, return_slot)
 				if to_return.length_squared() < 0.04:
-					to_return = to_leader
-				if to_return.length_squared() > 0.0001:
-					return to_return.normalized() * (move_speed * catchup_speed_multiplier)
-				return Vector3.ZERO
+					return_slot = leader.global_position
+				return _navigate_velocity(return_slot, move_speed * catchup_speed_multiplier)
 
 	if not melee_combat_component.enabled:
 		melee_combat_component.enabled = true
@@ -547,7 +589,15 @@ func _compute_follower_ai() -> Vector3:
 		if not has_leader or _is_target_within_leader_range(focus, leader, leash_bonus):
 			enemy = focus
 	if enemy == null:
-		enemy = _find_nearest_enemy_for_follower(leader if has_leader else null)
+		if (
+			_target_scan_timer <= 0.0
+			or _cached_scan_enemy == null
+			or not _is_valid_hostile_target(_cached_scan_enemy)
+			or (has_leader and not _is_target_within_leader_range(_cached_scan_enemy, leader))
+		):
+			_target_scan_timer = TARGET_SCAN_INTERVAL_SEC
+			_cached_scan_enemy = _find_nearest_enemy_for_follower(leader if has_leader else null)
+		enemy = _cached_scan_enemy
 	if enemy == null and has_leader and leader.has_method("get_bot_rally_target"):
 		var rally: Node3D = leader.call("get_bot_rally_target") as Node3D
 		if is_instance_valid(rally) and _is_valid_hostile_target(rally):
@@ -565,6 +615,13 @@ func _compute_follower_ai() -> Vector3:
 			var retreat_dir: Vector3 = away.normalized() if away.length_squared() > 0.001 else Vector3.RIGHT
 			if has_leader and dist_to_leader > 2.5:
 				retreat_dir = (retreat_dir * 0.65 + to_leader.normalized() * 0.55).normalized()
+			# Geri çekilme yönü bir engele dayanıyorsa duvara sürtünmek yerine lidere doğru yol bularak kaç.
+			var nav: GridNavigator = _get_navigator()
+			if nav != null and has_leader:
+				var retreat_goal: Vector3 = global_position + retreat_dir * 2.5
+				var reachable: Vector3 = nav.clip_line(global_position, retreat_goal)
+				if _horizontal_delta(global_position, reachable).length() < 0.8:
+					return _navigate_velocity(leader.global_position, move_speed)
 			return retreat_dir * move_speed
 
 		return _compute_target_engagement(enemy, move_speed, attack_range, leader if has_leader else null)
@@ -579,8 +636,9 @@ func _compute_follower_ai() -> Vector3:
 		var slot_dist: float = to_slot.length()
 		if slot_dist > 0.65:
 			var speed_factor: float = catchup_speed_multiplier if dist_to_leader > follow_stop_distance * 2.0 else 1.0
-			return to_slot.normalized() * (move_speed * speed_factor)
+			return _navigate_velocity(slot_pos, move_speed * speed_factor)
 
+	_clear_nav_path()
 	return Vector3.ZERO
 
 
@@ -620,7 +678,8 @@ func _compute_target_engagement(
 		return Vector3.ZERO
 
 	current_state = AIState.CHASE
-	return (to_enemy / dist) * move_speed
+	# Tarafsızlarda yol bulucu kapalıdır; _navigate_velocity onlar için doğrudan yön döndürür.
+	return _navigate_velocity(active_enemy.global_position, move_speed)
 
 
 func _is_target_within_leader_range(target: Node3D, leader: Node3D, extra_range: float = 0.0) -> bool:
@@ -702,6 +761,20 @@ func _compute_orbit_wait_velocity(to_enemy: Vector3, dist: float, move_speed: fl
 	var orbit_vec: Vector3 = radial + tangent * 0.65
 	if orbit_vec.length_squared() < 0.001:
 		return Vector3.ZERO
+
+	# Yörüngede bir engele dayanırsa dönüş yönünü tersine çevir (duvara sürtünüp beklemesin).
+	if _orbit_flip_cooldown <= 0.0:
+		var nav: GridNavigator = _get_navigator()
+		if nav != null:
+			var probe_end: Vector3 = global_position + orbit_vec.normalized() * 0.9
+			if not nav.has_clear_line(global_position, probe_end):
+				_orbit_sign = -_orbit_sign
+				_orbit_flip_cooldown = ORBIT_FLIP_COOLDOWN_SEC
+				tangent = -tangent
+				orbit_vec = radial + tangent * 0.65
+				if orbit_vec.length_squared() < 0.001:
+					return Vector3.ZERO
+
 	return orbit_vec.normalized() * (move_speed * 0.72)
 
 
@@ -717,6 +790,10 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 		var lf: Vector3 = leader.get("facing_dir") as Vector3
 		if lf.length_squared() > 0.001:
 			leader_forward = lf.normalized()
+
+	var is_pivot_leader: bool = SquadManager.is_non_combatant_pivot(leader)
+	if is_pivot_leader and count == 1:
+		return leader.global_position
 
 	var base_radius: float = follow_stop_distance
 	var forward_bias: float = 0.0
@@ -734,11 +811,137 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 			base_radius = follow_stop_distance * 1.15
 			forward_bias = -0.15
 
+	if is_pivot_leader:
+		base_radius *= 0.78
+
 	var ring_tier: int = idx / 6
 	var ring_radius: float = base_radius + float(ring_tier) * 1.15
 	var angle: float = (TAU * float(idx % 6) / float(mini(6, count))) + float(ring_tier) * 0.55
 	var offset: Vector3 = Vector3(cos(angle) * ring_radius, 0.0, sin(angle) * ring_radius)
-	return leader.global_position + offset + leader_forward * forward_bias
+	var slot: Vector3 = leader.global_position + offset + leader_forward * forward_bias
+	# Slot bir engelin içine / arkasına düşüyorsa liderden görünen en uzak güvenli noktaya çek.
+	var nav: GridNavigator = _get_navigator()
+	if nav != null:
+		slot = nav.clip_line(leader.global_position, slot)
+	return slot
+
+
+func _get_navigator() -> GridNavigator:
+	if not use_grid_navigation or faction_id == SquadManager.NEUTRAL_FACTION_ID:
+		return null
+	return SquadManager.get_navigator(get_world_3d())
+
+
+func _tick_nav_timers(delta: float) -> void:
+	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
+	_nav_los_timer = maxf(0.0, _nav_los_timer - delta)
+	_nav_smooth_timer = maxf(0.0, _nav_smooth_timer - delta)
+	_nav_force_path_timer = maxf(0.0, _nav_force_path_timer - delta)
+	_orbit_flip_cooldown = maxf(0.0, _orbit_flip_cooldown - delta)
+
+
+func _clear_nav_path() -> void:
+	if not _nav_path.is_empty():
+		_nav_path = PackedVector3Array()
+	_nav_path_index = 0
+
+
+## goal noktasına giden hız vektörü: düz çizgi açıksa doğrudan, kapalıysa A* ara noktalarını izleyerek.
+func _navigate_velocity(goal: Vector3, speed: float) -> Vector3:
+	var to_goal: Vector3 = _horizontal_delta(global_position, goal)
+	var dist: float = to_goal.length()
+	if dist < 0.001:
+		_clear_nav_path()
+		return Vector3.ZERO
+	var direct: Vector3 = (to_goal / dist) * speed
+
+	var nav: GridNavigator = _get_navigator()
+	if nav == null or (dist <= nav_direct_distance and _nav_force_path_timer <= 0.0):
+		_clear_nav_path()
+		return direct
+
+	# Düz çizgi kontrolü (kısıtlı sıklıkta veya hedef belirgin şekilde yer değiştirince).
+	if _nav_los_timer <= 0.0 or _horizontal_delta(_nav_los_goal, goal).length_squared() > 0.5625:
+		_nav_los_timer = NAV_LOS_INTERVAL_SEC + randf() * 0.05
+		_nav_los_goal = goal
+		_nav_direct_clear = _nav_force_path_timer <= 0.0 and nav.has_clear_line(global_position, goal)
+
+	if _nav_direct_clear:
+		_clear_nav_path()
+		return direct
+
+	if (
+		_nav_path.is_empty()
+		or _nav_path_index >= _nav_path.size()
+		or _nav_repath_timer <= 0.0
+		or _horizontal_delta(_nav_path_goal, goal).length_squared() > 1.0
+	):
+		_nav_path = nav.find_path(global_position, goal)
+		_nav_path_index = 0
+		_nav_path_goal = goal
+		_nav_repath_timer = nav_repath_interval + randf() * 0.15
+		_nav_smooth_timer = 0.0
+		if _nav_path.is_empty():
+			return direct
+
+	# Ulaşılan ara noktaları atla.
+	var reach_sq: float = nav_waypoint_reach_distance * nav_waypoint_reach_distance
+	while (
+		_nav_path_index < _nav_path.size() - 1
+		and _horizontal_delta(global_position, _nav_path[_nav_path_index]).length_squared() <= reach_sq
+	):
+		_nav_path_index += 1
+
+	# Yol düzleştirme: görünür olan bir sonraki ara noktaya doğrudan yönel (zikzak yapmasın).
+	if _nav_smooth_timer <= 0.0:
+		_nav_smooth_timer = NAV_SMOOTH_INTERVAL_SEC
+		var checks: int = 0
+		while (
+			checks < 3
+			and _nav_path_index < _nav_path.size() - 1
+			and nav.has_clear_line(global_position, _nav_path[_nav_path_index + 1])
+		):
+			_nav_path_index += 1
+			checks += 1
+
+	var waypoint: Vector3 = _nav_path[_nav_path_index]
+	if _nav_path_index == _nav_path.size() - 1 and _horizontal_delta(waypoint, goal).length_squared() < 1.0:
+		waypoint = goal
+	var to_wp: Vector3 = _horizontal_delta(global_position, waypoint)
+	if to_wp.length_squared() < 0.0001:
+		return direct
+	return to_wp.normalized() * speed
+
+
+## İstenen yönde hareket ettiği halde ilerleyemeyen takipçiyi algılar ve bir süre yol izlemeye zorlar.
+func _update_stuck_detection(delta: float, desired_move_xz: Vector3) -> void:
+	if faction_id == SquadManager.NEUTRAL_FACTION_ID or is_faction_leader or not use_grid_navigation:
+		return
+	var desired_speed: float = desired_move_xz.length()
+	if desired_speed < 0.5:
+		_stuck_sample_timer = 0.0
+		_stuck_expected_dist = 0.0
+		_stuck_sample_pos = global_position
+		return
+
+	if _stuck_sample_timer <= 0.0:
+		_stuck_sample_pos = global_position
+	_stuck_sample_timer += delta
+	_stuck_expected_dist += desired_speed * delta
+	if _stuck_sample_timer < STUCK_SAMPLE_INTERVAL_SEC:
+		return
+
+	var moved: float = _horizontal_delta(_stuck_sample_pos, global_position).length()
+	if moved < _stuck_expected_dist * stuck_progress_ratio:
+		_nav_force_path_timer = stuck_force_path_duration
+		_nav_los_timer = 0.0
+		_nav_repath_timer = 0.0
+		_nav_direct_clear = false
+		# Yol üzerinde de takıldıysa (ör. köşe), yörünge yönünü değiştir ki çember beklemede de sıkışmasın.
+		_orbit_sign = -_orbit_sign
+	_stuck_sample_timer = 0.0
+	_stuck_expected_dist = 0.0
+	_stuck_sample_pos = global_position
 
 
 func _update_ai_facing(desired_move_xz: Vector3) -> void:
@@ -768,7 +971,7 @@ func _compute_separation_force() -> Vector3:
 	var push: Vector3 = Vector3.ZERO
 	var radius_sq: float = separation_radius * separation_radius
 
-	if leader != null and leader != self:
+	if leader != null and leader != self and not SquadManager.is_non_combatant_pivot(leader):
 		push += _accumulate_separation_from(leader, radius_sq)
 
 	for ally: Node3D in members:
@@ -808,19 +1011,18 @@ func _apply_faction_visuals(faction_color: Color) -> void:
 	faction_ring.set_faction_color(faction_color)
 	facing_indicator.set_indicator_color(faction_color)
 
-	# Outline yerine birimlerin kendi modulate (base_tint) rengi kullanılır:
-	# - Rival olmayan tarafsızlar: hafif açık mavi
-	# - Oyuncu safına geçenler: direk beyaz
-	# - Rival bot liderleri ve askerleri: kırmızısız rastgele fraksiyon rengi
+	# - Tarafsız düşmanlar: kırmızı
+	# - Oyuncu safına geçenler: beyaz
+	# - Rakip bot liderleri ve safına kattığı askerler: kendi farklı fraksiyon renkleri
 	var base_tint: Color
 	if faction_id == SquadManager.NEUTRAL_FACTION_ID:
-		base_tint = Color(0.42, 0.78, 1.0, 1.0)
+		base_tint = Color(1.0, 0.22, 0.22, 1.0)
 	elif faction_id == SquadManager.PLAYER_FACTION_ID:
 		base_tint = Color.WHITE
 	elif is_faction_leader:
-		base_tint = Color.WHITE.lerp(faction_color, 0.78)
+		base_tint = Color.WHITE.lerp(faction_color, 0.82)
 	else:
-		base_tint = Color.WHITE.lerp(faction_color, 0.68)
+		base_tint = Color.WHITE.lerp(faction_color, 0.70)
 
 	body_visual.set_base_tint(base_tint)
 	health_bar_3d.set_bar_color(faction_color)
@@ -901,11 +1103,15 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 				stats.move_speed_multiplier *= float(ProgressionManager.call("get_army_speed_multiplier"))
 	else:
 		# Oyun başında düşmanlar 1-2 canla başlar, oyun ilerledikçe can ve hasarları artar.
+		# Rakip bot liderleri ve askerleri ekstra can çarpanlarını (hp_mult) korur.
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_scaled_enemy_max_hp"):
 			var ctype: UnitClassProfile.UnitClassType = get_class_type()
 			var scaled_hp: float = float(ProgressionManager.call("get_scaled_enemy_max_hp", ctype, is_faction_leader))
 			stats.max_hp = scaled_hp
-			stats.max_hp_multiplier = maxf(0.1, difficulty_hp_multiplier)
+			if is_rival_faction:
+				stats.max_hp_multiplier = maxf(0.1, hp_mult * difficulty_hp_multiplier)
+			else:
+				stats.max_hp_multiplier = maxf(0.1, difficulty_hp_multiplier)
 		else:
 			stats.max_hp_multiplier = maxf(0.1, stats.max_hp_multiplier * difficulty_hp_multiplier)
 
@@ -947,6 +1153,8 @@ func _remove_bot_brain() -> void:
 
 func _is_valid_hostile_target(node: Node3D) -> bool:
 	if not is_instance_valid(node) or node.is_queued_for_deletion() or node == self:
+		return false
+	if SquadManager.is_non_combatant_pivot(node):
 		return false
 	var h: HealthComponent = SquadManager.get_unit_health(node)
 	if h == null or h.is_dead:

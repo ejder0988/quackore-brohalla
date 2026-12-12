@@ -195,23 +195,35 @@ func _generate_boundary_walls() -> void:
 			Vector2i(-1, 1), Vector2i(-1, -1)
 		])
 
-	# 4. Sınır hücrelerini Z satırlarına göre grupla ve ardışık X hücrelerini tek BoxShape3D olarak birleştir
-	var rows_by_z: Dictionary = {}
-	var added_walls: Dictionary = {}
+	# 4. Sınır hücrelerini 2B açgözlü dikdörtgen birleştirme (X + Z) ile minimum BoxShape3D sayısına indir
+	var wall_cells: Dictionary = {}
+	var z_coords: Array[int] = []
+	var z_seen: Dictionary = {}
 	for col_xz: Vector2i in occupied_columns:
 		for dir: Vector2i in directions:
 			var neighbor_xz: Vector2i = col_xz + dir
-			if occupied_columns.has(neighbor_xz) or added_walls.has(neighbor_xz):
+			if occupied_columns.has(neighbor_xz) or wall_cells.has(neighbor_xz):
 				continue
-			added_walls[neighbor_xz] = true
-			if not rows_by_z.has(neighbor_xz.y):
-				rows_by_z[neighbor_xz.y] = []
-			(rows_by_z[neighbor_xz.y] as Array).append(neighbor_xz.x)
+			wall_cells[neighbor_xz] = true
+			if not z_seen.has(neighbor_xz.y):
+				z_seen[neighbor_xz.y] = true
+				z_coords.append(neighbor_xz.y)
 
-	var run_shape_cache: Dictionary = {}
-	for z_coord: int in rows_by_z.keys():
+	z_coords.sort()
+	var rows_by_z: Dictionary = {}
+	for cell_xz: Vector2i in wall_cells.keys():
+		if not rows_by_z.has(cell_xz.y):
+			rows_by_z[cell_xz.y] = []
+		(rows_by_z[cell_xz.y] as Array).append(cell_xz.x)
+
+	# Önce her Z satırındaki ardışık X şeritlerini çıkar, ardından ardışık Z'lerdeki aynı [x0, x1] şeritleri dikeyde birleştir
+	var active_rects: Dictionary = {} # String "x0_x1" -> {x0, x1, z0, z1}
+	var finished_rects: Array[Dictionary] = []
+
+	for z_coord: int in z_coords:
 		var x_list: Array = rows_by_z[z_coord] as Array
 		x_list.sort()
+		var row_keys: Dictionary = {}
 		var idx: int = 0
 		while idx < x_list.size():
 			var run_start: int = int(x_list[idx])
@@ -220,17 +232,46 @@ func _generate_boundary_walls() -> void:
 				idx += 1
 				run_end = int(x_list[idx])
 
-			var run_len: int = run_end - run_start + 1
-			var shape: BoxShape3D = run_shape_cache.get(run_len) as BoxShape3D
-			if shape == null:
-				shape = BoxShape3D.new()
-				shape.size = Vector3(cell_size.x * float(run_len), total_height, cell_size.z)
-				run_shape_cache[run_len] = shape
-
-			var start_local: Vector3 = map_to_local(Vector3i(run_start, 0, z_coord))
-			var end_local: Vector3 = map_to_local(Vector3i(run_end, 0, z_coord))
-			var col := CollisionShape3D.new()
-			col.shape = shape
-			col.position = Vector3((start_local.x + end_local.x) * 0.5, center_y, start_local.z)
-			wall_body.add_child(col)
+			var rkey: String = "%d_%d" % [run_start, run_end]
+			row_keys[rkey] = true
+			if active_rects.has(rkey) and int((active_rects[rkey] as Dictionary)["z1"]) == z_coord - 1:
+				(active_rects[rkey] as Dictionary)["z1"] = z_coord
+			else:
+				if active_rects.has(rkey):
+					finished_rects.append(active_rects[rkey] as Dictionary)
+				active_rects[rkey] = {"x0": run_start, "x1": run_end, "z0": z_coord, "z1": z_coord}
 			idx += 1
+
+		var to_close: Array[String] = []
+		for k: Variant in active_rects.keys():
+			var ks: String = String(k)
+			if not row_keys.has(ks):
+				finished_rects.append(active_rects[ks] as Dictionary)
+				to_close.append(ks)
+		for ks: String in to_close:
+			active_rects.erase(ks)
+
+	for k: Variant in active_rects.keys():
+		finished_rects.append(active_rects[k] as Dictionary)
+
+	var rect_shape_cache: Dictionary = {}
+	for rect: Dictionary in finished_rects:
+		var x0: int = int(rect["x0"])
+		var x1: int = int(rect["x1"])
+		var z0: int = int(rect["z0"])
+		var z1: int = int(rect["z1"])
+		var len_x: int = x1 - x0 + 1
+		var len_z: int = z1 - z0 + 1
+		var skey: String = "%d_%d" % [len_x, len_z]
+		var shape: BoxShape3D = rect_shape_cache.get(skey) as BoxShape3D
+		if shape == null:
+			shape = BoxShape3D.new()
+			shape.size = Vector3(cell_size.x * float(len_x), total_height, cell_size.z * float(len_z))
+			rect_shape_cache[skey] = shape
+
+		var start_local: Vector3 = map_to_local(Vector3i(x0, 0, z0))
+		var end_local: Vector3 = map_to_local(Vector3i(x1, 0, z1))
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position = Vector3((start_local.x + end_local.x) * 0.5, center_y, (start_local.z + end_local.z) * 0.5)
+		wall_body.add_child(col)

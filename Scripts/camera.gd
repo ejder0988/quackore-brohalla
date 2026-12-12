@@ -79,9 +79,13 @@ func play_death_camera_sequence(
 	var target_yaw: float = base_yaw + yaw_delta_deg
 	var target_pitch: float = clampf(base_pitch + pitch_delta_deg, -89.0, -14.0)
 
+	var target_slowmo: float = clampf(slowmo_time_scale, 0.08, 1.0)
+	# Patlama başladığı anda hemen ağır çekime geç, ardından yumuşakça akmaya devam etsin
+	Engine.time_scale = minf(0.14, target_slowmo)
+
 	_death_tween = create_tween().set_ignore_time_scale(true).set_parallel(true)
-	_death_tween.tween_property(Engine, "time_scale", clampf(slowmo_time_scale, 0.08, 1.0), 0.35) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_death_tween.tween_property(Engine, "time_scale", target_slowmo, 0.9) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_death_tween.tween_property(self, "base_yaw", target_yaw, maxf(0.4, duration)) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_death_tween.tween_property(self, "base_pitch", target_pitch, maxf(0.4, duration)) \

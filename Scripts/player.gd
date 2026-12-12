@@ -1,8 +1,16 @@
 class_name Player
 extends CharacterBody3D
 
+enum ControlMode {
+	INDIVIDUAL,
+	PIVOT
+}
+
+const DEFAULT_UNIT_SCENE: PackedScene = preload("res://Scenes/unit.tscn")
+
 signal game_over()
 signal leader_transferred(new_position: Vector3, remaining_members: int)
+signal control_mode_changed(is_pivot: bool)
 
 @export var speed: float = 5.2
 @export var jump_velocity: float = 4.5
@@ -53,6 +61,12 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export var focus_leash_bonus: float = 3.0
 @export var focus_max_distance_from_player: float = 18.0
 
+@export_group("Kontrol Modu (Pivot / Bireysel)")
+@export var unit_scene: PackedScene = null
+@export_range(0.15, 1.0, 0.05, "suffix:sn") var mode_switch_hold_duration: float = 0.32
+@export_range(0.0, 0.5, 0.02, "suffix:sn") var camera_swap_glide_duration: float = 0.18
+@export var pivot_move_speed_multiplier: float = 1.0
+
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var camera_pivot_y: Node3D = $CameraPivotY
 @onready var camera_3d: Camera3D = $CameraPivotY/CameraPivotX/Camera3D
@@ -68,6 +82,15 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 var is_game_over: bool = false
 var facing_dir: Vector3 = Vector3.RIGHT
+var control_mode: ControlMode = ControlMode.INDIVIDUAL
+
+var _default_collision_layer: int = 2
+var _q_held: bool = false
+var _q_hold_timer: float = 0.0
+var _q_hold_triggered: bool = false
+var _is_switching_control: bool = false
+var _recent_swap_unit_ids: Array[int] = []
+var _camera_glide_tween: Tween = null
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
 var _dodge_phase: int = 0  # 0: yok, 1: geri atılım, 2: bekleme, 3: eski konuma dönüş
@@ -140,6 +163,14 @@ func _ready() -> void:
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
 	_apply_player_outline()
 
+	_default_collision_layer = collision_layer
+	if is_instance_valid(SquadManager):
+		if not SquadManager.enemy_killed.is_connected(_on_squad_enemy_killed):
+			SquadManager.enemy_killed.connect(_on_squad_enemy_killed)
+		if not SquadManager.unit_unregistered.is_connected(_on_squad_unit_unregistered):
+			SquadManager.unit_unregistered.connect(_on_squad_unit_unregistered)
+		if not SquadManager.unit_converted.is_connected(_on_squad_unit_converted):
+			SquadManager.unit_converted.connect(_on_squad_unit_converted)
 	_setup_focus_command()
 
 
@@ -175,6 +206,8 @@ func apply_class_profile(profile: UnitClassProfile, p_class_level: int = -1) -> 
 	melee_combat_component.pre_attack_windup = 0.0
 	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+	if is_pivot_mode():
+		_apply_pivot_visual_and_combat_state()
 
 
 func get_class_level() -> int:
@@ -208,6 +241,10 @@ func refresh_mutation_stats(fill_gained_max_hp: bool = false) -> void:
 func set_evolution_glow(active: bool, glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)) -> void:
 	_is_evolution_glowing = active
 	_evolution_glow_color = glow_color
+	if is_pivot_mode():
+		if not active:
+			_evolution_glow_time = 0.0
+		return
 	if active:
 		if is_instance_valid(faction_ring):
 			faction_ring.play_pulse()
@@ -232,10 +269,19 @@ func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int 
 
 
 func _exit_tree() -> void:
+	if _camera_glide_tween != null and _camera_glide_tween.is_valid():
+		_camera_glide_tween.kill()
+		_camera_glide_tween = null
 	if is_instance_valid(_focus_marker):
 		_focus_marker.queue_free()
 		_focus_marker = null
 	if is_instance_valid(SquadManager):
+		if SquadManager.enemy_killed.is_connected(_on_squad_enemy_killed):
+			SquadManager.enemy_killed.disconnect(_on_squad_enemy_killed)
+		if SquadManager.unit_unregistered.is_connected(_on_squad_unit_unregistered):
+			SquadManager.unit_unregistered.disconnect(_on_squad_unit_unregistered)
+		if SquadManager.unit_converted.is_connected(_on_squad_unit_converted):
+			SquadManager.unit_converted.disconnect(_on_squad_unit_converted)
 		if SquadManager.focused_target_changed.is_connected(_on_focused_target_changed):
 			SquadManager.focused_target_changed.disconnect(_on_focused_target_changed)
 		if SquadManager.match_state_changed.is_connected(_on_focus_match_state_changed):
@@ -262,7 +308,24 @@ func _setup_focus_command() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not enable_mouse_focus_command or is_game_over or not SquadManager.is_gameplay_active():
+	if is_game_over or _is_transferring_leader or not SquadManager.is_gameplay_active():
+		return
+
+	if _is_switch_control_event(event):
+		if event.is_echo():
+			return
+		if event.is_pressed():
+			_q_held = true
+			_q_hold_timer = 0.0
+			_q_hold_triggered = false
+		else:
+			_handle_q_released()
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+		return
+
+	if not enable_mouse_focus_command:
 		return
 	if not (event is InputEventMouseButton):
 		return
@@ -282,7 +345,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_evolution_glowing and not is_game_over:
+	_tick_switch_control_hold(delta)
+
+	if _is_evolution_glowing and not is_game_over and not is_pivot_mode():
 		_evolution_glow_time += delta * 6.0
 		var pulse: float = 0.5 + 0.5 * sin(_evolution_glow_time)
 		if sprite is SpriteOutlineSync:
@@ -421,6 +486,16 @@ func _is_valid_focus_enemy(node: Node3D) -> bool:
 	return h.faction_id != faction_id
 
 
+func _on_squad_enemy_killed(_victim: Node3D, old_faction_id: int, killer_faction_id: int, _was_recruited: bool) -> void:
+	if is_game_over or killer_faction_id != faction_id or old_faction_id == faction_id:
+		return
+	if starting_class_profile != null and starting_class_profile.class_type == UnitClassProfile.UnitClassType.KING:
+		if is_instance_valid(melee_combat_component):
+			melee_combat_component.play_recruit_pose(0.45)
+		if is_instance_valid(faction_ring):
+			faction_ring.play_pulse()
+
+
 func _on_focused_target_changed(changed_faction_id: int, new_target: Node3D) -> void:
 	if changed_faction_id != faction_id:
 		return
@@ -432,6 +507,10 @@ func _on_focus_match_state_changed(new_state: SquadManager.MatchState) -> void:
 	if new_state != SquadManager.MatchState.PLAYING:
 		_is_focus_drag_held = false
 		SquadManager.clear_focused_target(faction_id)
+
+
+func is_pivot_mode() -> bool:
+	return control_mode == ControlMode.PIVOT
 
 
 func get_faction_id() -> int:
@@ -573,16 +652,29 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = jump_velocity
 
-	# İsteğe bağlı manuel blok (Shift)
-	var manual_block_held: bool = InputMap.has_action("block") and Input.is_action_pressed("block")
-	melee_combat_component.set_manual_blocking(manual_block_held)
-
 	# Girdi alma (WASD)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 	# Hareket yönünü kameranın yatay (Y) açısına göre çevir
 	var direction: Vector3 = (camera_pivot_y.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 	direction.y = 0.0
+
+	if is_pivot_mode():
+		melee_combat_component.set_manual_blocking(false)
+		var pivot_speed: float = speed * stats.move_speed_multiplier * pivot_move_speed_multiplier
+		if direction != Vector3.ZERO:
+			set_facing_dir(direction)
+			velocity.x = direction.x * pivot_speed
+			velocity.z = direction.z * pivot_speed
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, pivot_speed)
+			velocity.z = move_toward(velocity.z, 0.0, pivot_speed)
+		move_and_slide()
+		return
+
+	# İsteğe bağlı manuel blok (Shift)
+	var manual_block_held: bool = InputMap.has_action("block") and Input.is_action_pressed("block")
+	melee_combat_component.set_manual_blocking(manual_block_held)
 
 	var effective_speed: float = speed * stats.move_speed_multiplier
 	if melee_combat_component.is_manual_blocking:
@@ -608,6 +700,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_damaged(_amount: float, _current_hp: float, _max_hp: float) -> void:
+	if is_pivot_mode():
+		return
 	if melee_combat_component.last_melee_feedback_frame != Engine.get_physics_frames():
 		body_visual.play_hit_flash()
 
@@ -616,8 +710,8 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 	health_bar_3d.update_health(current_hp, max_hp)
 
 
-func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void:
-	if _is_transferring_leader:
+func _on_died(_victim: Node3D, killer: Node3D, _killer_faction_id: int) -> void:
+	if _is_transferring_leader or is_pivot_mode():
 		return
 
 	# Oyuncunun safına kattığı başka adamları varsa kontrol en yakın askere smooth animasyonla geçer.
@@ -626,9 +720,18 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 		_start_leader_transfer(successor)
 		return
 
+	_trigger_game_over(killer)
+
+
+func _trigger_game_over(killer: Node3D = null) -> void:
+	if is_game_over:
+		return
 	# Hiç asker kalmadıysa Game Over -> yeniden başlatıldığında Small Lv.1'den en baştan başlar.
 	set_evolution_glow(false)
 	is_game_over = true
+	_q_held = false
+	_q_hold_timer = 0.0
+	_q_hold_triggered = false
 	SquadManager.set_match_state(SquadManager.MatchState.GAME_OVER)
 	HitFeedbackController.reset_all()
 	melee_combat_component.enabled = false
@@ -639,7 +742,29 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 	_knockback_velocity = Vector3.ZERO
 	health_bar_3d.visible = false
 	facing_indicator.visible = false
-	body_visual.set_game_over_visual()
+	if not is_pivot_mode():
+		var hit_dir: Vector3 = Vector3.ZERO
+		if is_instance_valid(killer):
+			hit_dir = global_position - killer.global_position
+			hit_dir.y = 0.0
+		var scene_root: Node = get_tree().current_scene if get_tree() != null else get_parent()
+		var did_explode: bool = false
+		if scene_root != null and is_instance_valid(body_visual):
+			did_explode = CombatEffects.spawn_enemy_dismemberment(
+				scene_root,
+				body_visual.get_sprite(),
+				hit_dir,
+				body_visual.get_base_tint(),
+				14.0,
+				1.8
+			)
+		if did_explode:
+			if is_instance_valid(body_visual):
+				var visual_sprite: Sprite3D = body_visual.get_sprite()
+				if is_instance_valid(visual_sprite):
+					visual_sprite.visible = false
+		else:
+			body_visual.set_game_over_visual()
 	if is_instance_valid(AudioManager) and AudioManager.has_method("play_player_death"):
 		AudioManager.call("play_player_death")
 	var rig: CameraRig = camera_pivot_y as CameraRig
@@ -772,3 +897,339 @@ func _spawn_transfer_orb() -> void:
 	add_child(orb)
 	orb.position = Vector3(0.0, 0.65, 0.0)
 	_transfer_orb = orb
+
+
+# --- Kontrol Modu (Pivot <-> Bireysel) ve Q ile Asker Değiştirme --------------
+
+func _is_switch_control_event(event: InputEvent) -> bool:
+	if InputMap.has_action("switch_control") and event.is_action("switch_control"):
+		return true
+	if event is InputEventKey:
+		var key_ev: InputEventKey = event as InputEventKey
+		return key_ev.physical_keycode == KEY_Q or key_ev.keycode == KEY_Q
+	return false
+
+
+func _is_switch_control_pressed() -> bool:
+	if InputMap.has_action("switch_control") and Input.is_action_pressed("switch_control"):
+		return true
+	return Input.is_key_pressed(KEY_Q)
+
+
+func _tick_switch_control_hold(delta: float) -> void:
+	if is_game_over or _is_transferring_leader or not SquadManager.is_gameplay_active():
+		_q_held = false
+		_q_hold_timer = 0.0
+		_q_hold_triggered = false
+		return
+
+	if not _q_held:
+		return
+
+	if not _is_switch_control_pressed():
+		_handle_q_released()
+		return
+
+	if not _q_hold_triggered:
+		_q_hold_timer += delta
+		if _q_hold_timer >= mode_switch_hold_duration:
+			_q_hold_triggered = true
+			_toggle_control_mode()
+
+
+func _handle_q_released() -> void:
+	var should_tap_swap: bool = _q_held and not _q_hold_triggered and control_mode == ControlMode.INDIVIDUAL
+	_q_held = false
+	_q_hold_timer = 0.0
+	_q_hold_triggered = false
+	if should_tap_swap and not is_game_over and not _is_transferring_leader and SquadManager.is_gameplay_active():
+		_try_swap_to_next_squad_member()
+
+
+func _toggle_control_mode() -> void:
+	if control_mode == ControlMode.INDIVIDUAL:
+		_enter_pivot_mode()
+	else:
+		_exit_pivot_mode()
+
+
+func _enter_pivot_mode() -> void:
+	if is_pivot_mode() or is_game_over or _is_transferring_leader:
+		return
+
+	_is_switching_control = true
+	_spawn_follower_from_current_body()
+
+	control_mode = ControlMode.PIVOT
+	_dodge_phase = 0
+	_knockback_velocity = Vector3.ZERO
+	_recent_swap_unit_ids.clear()
+	_apply_pivot_visual_and_combat_state()
+
+	SquadManager.clear_attack_slots_targeting(self)
+	SquadManager.mark_combatants_dirty()
+	_is_switching_control = false
+	control_mode_changed.emit(true)
+
+
+func _apply_pivot_visual_and_combat_state() -> void:
+	collision_layer = 0
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.enabled = false
+		melee_combat_component.set_manual_blocking(false)
+	if is_instance_valid(bounce_animator):
+		bounce_animator.set_enabled(false)
+		bounce_animator.reset_state()
+	if is_instance_valid(sprite):
+		sprite.visible = false
+	if is_instance_valid(faction_ring):
+		faction_ring.visible = false
+	if is_instance_valid(facing_indicator):
+		facing_indicator.visible = false
+	if is_instance_valid(health_bar_3d):
+		health_bar_3d.visible = false
+
+
+func _exit_pivot_mode() -> void:
+	if not is_pivot_mode() or is_game_over or _is_transferring_leader:
+		return
+
+	var target_unit: Node3D = SquadManager.get_nearest_squad_member(faction_id, global_position, self)
+	if not is_instance_valid(target_unit):
+		return
+
+	_is_switching_control = true
+	var old_cam_pos: Vector3 = camera_pivot_y.global_position if is_instance_valid(camera_pivot_y) else global_position
+
+	control_mode = ControlMode.INDIVIDUAL
+	_adopt_unit_as_player(target_unit)
+
+	collision_layer = _default_collision_layer
+	if is_instance_valid(sprite):
+		sprite.visible = true
+	if is_instance_valid(faction_ring):
+		faction_ring.visible = true
+	if is_instance_valid(facing_indicator):
+		facing_indicator.visible = show_facing_indicator
+	if is_instance_valid(health_bar_3d):
+		health_bar_3d.visible = true
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.enabled = true
+	if is_instance_valid(bounce_animator):
+		bounce_animator.set_enabled(true)
+		bounce_animator.reset_state()
+
+	SquadManager.mark_combatants_dirty()
+	_start_camera_glide(old_cam_pos)
+	body_visual.play_transfer_pop(faction_color)
+	faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.1)
+
+	_is_switching_control = false
+	control_mode_changed.emit(false)
+
+
+func _try_swap_to_next_squad_member() -> void:
+	if is_pivot_mode() or is_game_over or _is_transferring_leader:
+		return
+
+	var target_unit: Node3D = _pick_next_swap_target()
+	if not is_instance_valid(target_unit):
+		return
+
+	_is_switching_control = true
+	var old_cam_pos: Vector3 = camera_pivot_y.global_position if is_instance_valid(camera_pivot_y) else global_position
+
+	var spawned_old_self: Unit = _spawn_follower_from_current_body()
+	if is_instance_valid(spawned_old_self):
+		_recent_swap_unit_ids.append(spawned_old_self.get_instance_id())
+
+	_adopt_unit_as_player(target_unit)
+	SquadManager.clear_attack_slots_targeting(self)
+	SquadManager.mark_combatants_dirty()
+
+	_start_camera_glide(old_cam_pos)
+	body_visual.play_transfer_pop(faction_color)
+	faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.1)
+
+	_is_switching_control = false
+
+
+func _pick_next_swap_target() -> Node3D:
+	var members: Array[Node3D] = SquadManager.get_faction_members(faction_id)
+	var alive_members: Array[Node3D] = []
+	for member: Node3D in members:
+		if not is_instance_valid(member) or member.is_queued_for_deletion() or member == self:
+			continue
+		var h: HealthComponent = SquadManager.get_unit_health(member)
+		if h != null and h.is_dead:
+			continue
+		alive_members.append(member)
+
+	if alive_members.is_empty():
+		_recent_swap_unit_ids.clear()
+		return null
+
+	var unvisited: Array[Node3D] = []
+	for member: Node3D in alive_members:
+		if not _recent_swap_unit_ids.has(member.get_instance_id()):
+			unvisited.append(member)
+
+	var pool: Array[Node3D] = unvisited
+	if pool.is_empty():
+		var last_id: int = _recent_swap_unit_ids[-1] if not _recent_swap_unit_ids.is_empty() else -1
+		_recent_swap_unit_ids.clear()
+		for member: Node3D in alive_members:
+			if alive_members.size() > 1 and member.get_instance_id() == last_id:
+				continue
+			pool.append(member)
+		if pool.is_empty():
+			pool = alive_members
+
+	var best: Node3D = null
+	var best_dist_sq: float = INF
+	for cand: Node3D in pool:
+		var diff: Vector3 = cand.global_position - global_position
+		diff.y = 0.0
+		var dist_sq: float = diff.length_squared()
+		if dist_sq < best_dist_sq:
+			best_dist_sq = dist_sq
+			best = cand
+
+	return best
+
+
+func _spawn_follower_from_current_body() -> Unit:
+	var scene_to_spawn: PackedScene = unit_scene if unit_scene != null else DEFAULT_UNIT_SCENE
+	if scene_to_spawn == null:
+		return null
+
+	var spawned: Unit = scene_to_spawn.instantiate() as Unit
+	if spawned == null:
+		return null
+
+	spawned.faction_id = faction_id
+	spawned.is_faction_leader = false
+	spawned.class_profile = starting_class_profile
+	spawned.class_level = class_level
+	spawned.body_index = get_body_index()
+
+	var parent_node: Node = get_parent()
+	if parent_node == null:
+		spawned.queue_free()
+		return null
+
+	var preserved_hp_ratio: float = health_component.get_health_ratio() if is_instance_valid(health_component) else 1.0
+	var spawn_pos: Vector3 = global_position
+	var spawn_facing: Vector3 = facing_dir
+
+	parent_node.add_child(spawned)
+	spawned.global_position = spawn_pos
+	spawned.set_facing_dir(spawn_facing)
+
+	if is_instance_valid(spawned.health_component):
+		var preserved_hp: float = clampf(spawned.health_component.max_hp * preserved_hp_ratio, 0.1, spawned.health_component.max_hp)
+		spawned.health_component.current_hp = preserved_hp
+		spawned.health_component.health_changed.emit(preserved_hp, spawned.health_component.max_hp)
+		spawned.health_component.set_invulnerable(0.25)
+
+	return spawned
+
+
+func _adopt_unit_as_player(target_unit: Node3D) -> void:
+	var target_pos: Vector3 = target_unit.global_position
+	var target_facing: Vector3 = facing_dir
+	if target_unit.get("facing_dir") is Vector3:
+		var tf: Vector3 = target_unit.get("facing_dir") as Vector3
+		if tf.length_squared() > 0.001:
+			target_facing = tf.normalized()
+
+	var target_profile: UnitClassProfile = starting_class_profile
+	if target_unit.has_method("get_class_profile"):
+		var p: UnitClassProfile = target_unit.call("get_class_profile") as UnitClassProfile
+		if p != null:
+			target_profile = p
+
+	var target_level: int = class_level
+	if target_unit.has_method("get_class_level"):
+		target_level = int(target_unit.call("get_class_level"))
+
+	var target_body_idx: int = get_body_index()
+	if target_unit.has_method("get_body_index"):
+		target_body_idx = int(target_unit.call("get_body_index"))
+
+	var target_hp_ratio: float = 1.0
+	var target_health: HealthComponent = SquadManager.get_unit_health(target_unit)
+	if is_instance_valid(target_health):
+		target_hp_ratio = target_health.get_health_ratio()
+
+	if target_unit.has_method("deactivate_for_transfer"):
+		target_unit.call("deactivate_for_transfer")
+	else:
+		SquadManager.unregister_unit(faction_id, target_unit)
+		target_unit.queue_free()
+
+	global_position = target_pos
+	velocity = Vector3.ZERO
+	_knockback_velocity = Vector3.ZERO
+	_dodge_phase = 0
+
+	if target_profile != null:
+		starting_class_profile = target_profile
+		class_level = clampi(target_level, 1, target_profile.get_max_level())
+		stats = target_profile.create_unit_stats(class_level)
+		_apply_player_mutation_multipliers()
+		speed = stats.move_speed
+		set_body_index(maxi(0, target_body_idx))
+		body_visual.apply_class_animations(target_profile, class_level)
+		health_component.initialize(stats.get_effective_max_hp(), faction_id)
+		melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
+		_apply_profile_to_components(target_profile, class_level)
+		melee_combat_component.pre_attack_windup = 0.0
+
+	var new_hp: float = clampf(health_component.max_hp * target_hp_ratio, 0.1, health_component.max_hp)
+	health_component.current_hp = new_hp
+	health_component.health_changed.emit(new_hp, health_component.max_hp)
+	health_component.set_invulnerable(0.25)
+
+	set_facing_dir(target_facing)
+	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
+	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+	_apply_player_outline()
+
+
+func _start_camera_glide(old_cam_global_pos: Vector3) -> void:
+	if not is_instance_valid(camera_pivot_y):
+		return
+	if _camera_glide_tween != null and _camera_glide_tween.is_valid():
+		_camera_glide_tween.kill()
+		_camera_glide_tween = null
+	if camera_swap_glide_duration <= 0.001:
+		camera_pivot_y.position = Vector3.ZERO
+		return
+	camera_pivot_y.position = to_local(old_cam_global_pos)
+	_camera_glide_tween = create_tween()
+	_camera_glide_tween.tween_property(camera_pivot_y, "position", Vector3.ZERO, camera_swap_glide_duration) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _on_squad_unit_unregistered(unreg_faction_id: int, _unit: Node3D) -> void:
+	if unreg_faction_id != faction_id:
+		return
+	_check_pivot_army_wiped()
+
+
+func _on_squad_unit_converted(_unit: Node3D, old_faction_id: int, _new_faction_id: int) -> void:
+	if old_faction_id != faction_id:
+		return
+	_check_pivot_army_wiped()
+
+
+func _check_pivot_army_wiped() -> void:
+	if not is_pivot_mode() or _is_switching_control or is_game_over or not SquadManager.is_gameplay_active():
+		return
+	if SquadManager.get_faction_follower_count(faction_id) <= 0:
+		_trigger_game_over()

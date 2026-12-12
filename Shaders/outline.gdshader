@@ -2,18 +2,18 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 uniform sampler2D sprite_texture : source_color, filter_nearest;
-uniform vec4 outline_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
-uniform float outline_width : hint_range(0.0, 10.0) = 1.0;
 uniform float alpha_threshold : hint_range(0.0, 1.0) = 0.1;
-uniform vec4 flash_color : source_color = vec4(1.0, 0.15, 0.15, 1.0);
-uniform float flash_modifier : hint_range(0.0, 1.0) = 0.0;
-
-// Sprite sheet (hframes / vframes) kullanıldığında komşu kareden taşmayı önler.
-uniform vec2 frame_uv_min = vec2(0.0, 0.0);
-uniform vec2 frame_uv_max = vec2(1.0, 1.0);
-
 // 0: Kapalı, 1: Tam Billboard, 2: Y-Billboard (Sadece yatay döner)
 uniform int billboard_mode : hint_enum("Disabled", "Enabled", "Y-Billboard") = 2;
+
+instance uniform vec4 outline_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+instance uniform float outline_width : hint_range(0.0, 10.0) = 1.0;
+instance uniform vec4 flash_color : source_color = vec4(1.0, 0.15, 0.15, 1.0);
+instance uniform float flash_modifier : hint_range(0.0, 1.0) = 0.0;
+
+// Sprite sheet (hframes / vframes) kullanıldığında komşu kareden taşmayı önler.
+instance uniform vec2 frame_uv_min = vec2(0.0, 0.0);
+instance uniform vec2 frame_uv_max = vec2(1.0, 1.0);
 
 float sample_frame_alpha(vec2 uv) {
 	if (uv.x < frame_uv_min.x || uv.x > frame_uv_max.x || uv.y < frame_uv_min.y || uv.y > frame_uv_max.y) {

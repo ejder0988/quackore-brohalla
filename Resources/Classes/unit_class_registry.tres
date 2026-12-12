@@ -4,7 +4,7 @@
 [ext_resource type="Resource" uid="uid://dm11geh3qrwqj" path="res://Resources/Classes/class_skinny.tres" id="2_small"]
 [ext_resource type="Resource" uid="uid://c16c6fbppygp7" path="res://Resources/Classes/class_muscular.tres" id="3_medium"]
 [ext_resource type="Resource" uid="uid://c4q8nbimn1cb8" path="res://Resources/Classes/class_fat.tres" id="4_large"]
-[ext_resource type="Resource" path="res://Resources/Classes/class_king.tres" id="5_king"]
+[ext_resource type="Resource" uid="uid://cd7t4qooplxdy" path="res://Resources/Classes/class_king.tres" id="5_king"]
 
 [resource]
 script = ExtResource("1_registry")

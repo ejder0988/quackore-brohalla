@@ -671,7 +671,7 @@ func _collect_all_walkable_positions_and_register_map(grid_map: GridMap) -> Arra
 	var map_center := Vector3((min_x + max_x) * 0.5, max_y, (min_z + max_z) * 0.5)
 	var bounds_min := Vector3(min_x, max_y, min_z)
 	var bounds_max := Vector3(max_x, max_y, max_z)
-	SquadManager.register_map_layout(map_center, bounds_min, bounds_max, positions)
+	SquadManager.register_map_layout(map_center, bounds_min, bounds_max, positions, grid_map.cell_size.x)
 
 	return positions
 

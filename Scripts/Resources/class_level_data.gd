@@ -14,6 +14,10 @@ extends Resource
 @export var attack_animations: Array[SpriteAnimationClip] = []
 ## Blok yapıldığında oynatılacak klip (Large sınıfı için).
 @export var block_animation: SpriteAnimationClip = null
+## Düşman öldürülüp safına katıldığında oynatılacak klip (King sınıfı için).
+@export var recruit_animation: SpriteAnimationClip = null
+## Tek atan darbe (Instant Death) tetiklendiğinde oynatılacak klip (Medium / Muscular sınıfı için).
+@export var instant_death_animation: SpriteAnimationClip = null
 
 @export_group("Seviye İstatistikleri")
 @export var max_hp: float = 3.0

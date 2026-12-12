@@ -33,6 +33,7 @@ metadata/_editor_floor_ = Vector3(0, -1, 0)
 
 [node name="LightingAtmosphere" parent="." unique_id=1649509596 instance=ExtResource("4_lighting")]
 randomize_preset_on_ready = true
+shadow_max_distance = 32.0
 dof_enabled = false
 
 [node name="SkyBackdrop" parent="." unique_id=255765792 instance=ExtResource("17_sky_backdrop")]

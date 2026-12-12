@@ -2,23 +2,31 @@ class_name SpriteGibPiece
 extends Node3D
 
 ## Ölen düşmanların kafa, kol, gövde ve bacak sprite parçaları.
-## 3D kalınlaştırma olmadan ağırlık hissi için:
-## - Kameraya dönük (Y-billboard) kalarak kağıt gibi incelmez, 2D eksende devrilir/yuvarlanır.
-## - Ağır yerçekimi, zeminde squash-stretch darbesi, temas gölgesi ve kısa kayma sürtünmesi uygular.
+## Paylaşımlı gölge materyali, kare başına tek kamera yaw önbelleği ve
+## havuzlu GPU parçacık tozu ile yüksek performansta çalışır.
 
 static var _shared_shadow_mesh: ArrayMesh = null
+static var _shared_shadow_mat: StandardMaterial3D = null
+static var _shared_push_sphere: SphereShape3D = null
+static var _cam_yaw_frame: int = -1
+static var _cached_cam_yaw: float = 0.0
+static var _cached_cam_valid: bool = false
 
 var velocity: Vector3 = Vector3.ZERO
 var gravity: float = 32.0
 var stay_duration: float = 6.0
-var fade_duration: float = 1.0
+var fade_duration: float = 1.2
 
 var _visual_pivot: Node3D = null
 var _sprite: Sprite3D = null
 var _shadow: MeshInstance3D = null
-var _shadow_mat: StandardMaterial3D = null
+var _push_area: Area3D = null
+var _push_cooldown: float = 0.0
+var _despawn_started: bool = false
 
 var _base_scale: Vector3 = Vector3.ONE
+var _shadow_base_radius: float = 0.24
+var _last_applied_yaw: float = INF
 var _roll_angle: float = 0.0
 var _angular_vel: float = 0.0
 var _rest_angle: float = 0.0
@@ -65,24 +73,30 @@ func setup_piece(
 
 	var tex_h: float = float(piece_tex.get_height()) if piece_tex != null else 8.0
 	var tex_w: float = float(piece_tex.get_width()) if piece_tex != null else 8.0
-	# Parça yere devrildiğinde zemine tam oturması için görsel yarı yükseklik
 	_half_height = maxf(0.06, minf(tex_w, tex_h) * 0.42 * px_size * piece_scale.y)
 
-	# Ağırlık hissinin anahtarı: her parçanın altında zemine oturan yumuşak temas gölgesi
+	# Paylaşımlı gölge mesh + paylaşımlı materyal (0 yeni materyal tahsisi)
 	_shadow = MeshInstance3D.new()
 	_shadow.layers = 4
 	_shadow.mesh = _get_shared_shadow_mesh()
+	_shadow.material_override = _get_shared_shadow_mat()
 	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_shadow_mat = StandardMaterial3D.new()
-	_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_shadow_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.34)
-	_shadow_mat.render_priority = -2
-	_shadow.material_override = _shadow_mat
-	var shadow_radius: float = clampf(maxf(tex_w, tex_h) * 0.48 * px_size * piece_scale.x, 0.14, 0.42)
-	_shadow.scale = Vector3(shadow_radius, 1.0, shadow_radius)
+	_shadow_base_radius = clampf(maxf(tex_w, tex_h) * 0.48 * px_size * piece_scale.x, 0.14, 0.42)
+	_shadow.scale = Vector3(_shadow_base_radius, 1.0, _shadow_base_radius)
 	add_child(_shadow)
+
+	# Oyuncunun itebilmesi için fizik alanını yalnızca ağır ana parçalara (kafa & gövde) ekle (%67 daha az Area3D)
+	if is_heavy_part:
+		_push_area = Area3D.new()
+		_push_area.collision_layer = 0
+		_push_area.collision_mask = 2
+		_push_area.monitoring = true
+		_push_area.monitorable = false
+		var push_col := CollisionShape3D.new()
+		push_col.shape = _get_shared_push_sphere()
+		_push_area.add_child(push_col)
+		_push_area.body_entered.connect(_on_push_body_entered)
+		add_child(_push_area)
 
 
 func launch(
@@ -90,7 +104,7 @@ func launch(
 	p_angular_vel: float,
 	p_rest_angle: float,
 	p_stay_duration: float = 6.0,
-	p_fade_duration: float = 1.0
+	p_fade_duration: float = 1.2
 ) -> void:
 	velocity = p_velocity
 	_angular_vel = p_angular_vel
@@ -101,31 +115,84 @@ func launch(
 	_bounces = 0
 	_settled = false
 	_fading = false
+	_despawn_started = false
+	_push_cooldown = 0.0
 	_air_time = 0.0
 	_roll_angle = 0.0
+	_last_applied_yaw = INF
+	if is_instance_valid(_push_area):
+		_push_area.monitoring = true
 	_sync_camera_yaw()
 	_update_ground_shadow()
 	set_physics_process(true)
 	set_process(true)
 
 
-func force_fade_out(duration: float = 0.40) -> void:
+func force_fade_out(duration: float = 0.30) -> void:
 	if _fading:
 		return
 	_fading = true
+	if is_instance_valid(_push_area):
+		_push_area.set_deferred("monitoring", false)
 	set_physics_process(false)
 	var tw: Tween = create_tween().set_parallel(true)
 	if is_instance_valid(_sprite):
 		tw.tween_property(_sprite, "modulate:a", 0.0, maxf(0.1, duration)) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	if _shadow_mat != null:
-		tw.tween_property(_shadow_mat, "albedo_color:a", 0.0, maxf(0.1, duration)) \
+	if is_instance_valid(_shadow):
+		tw.tween_property(_shadow, "scale", Vector3(0.01, 1.0, 0.01), maxf(0.1, duration)) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(queue_free)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _push_cooldown > 0.0:
+		_push_cooldown = maxf(0.0, _push_cooldown - delta)
 	_sync_camera_yaw()
+
+
+func _on_push_body_entered(body: Node3D) -> void:
+	if _fading or _push_cooldown > 0.0:
+		return
+	if not (body is Player):
+		return
+	var player_body: CharacterBody3D = body as CharacterBody3D
+	var away := global_position - player_body.global_position
+	away.y = 0.0
+	if away.length_squared() > 0.0001:
+		away = away.normalized()
+	else:
+		var ang: float = randf_range(0.0, TAU)
+		away = Vector3(cos(ang), 0.0, sin(ang))
+
+	var p_vel := Vector3(player_body.velocity.x, 0.0, player_body.velocity.z)
+	var p_speed: float = p_vel.length()
+	var push_dir: Vector3 = away
+	if p_speed > 0.35:
+		push_dir = (away * 0.55 + p_vel.normalized() * 0.45).normalized()
+
+	var weight_mult: float = 0.78 if _is_heavy_part else 1.05
+	var push_speed: float = clampf(maxf(2.2, p_speed * 0.85), 2.2, 7.5) * weight_mult
+	var hop_speed: float = (randf_range(0.8, 1.5) if _is_heavy_part else randf_range(1.2, 2.2))
+
+	velocity = Vector3(push_dir.x * push_speed, maxf(velocity.y, hop_speed), push_dir.z * push_speed)
+	var spin_sign: float = -1.0 if push_dir.x >= 0.0 else 1.0
+	_angular_vel = spin_sign * randf_range(5.5, 10.5) * weight_mult
+	_rest_angle = _roll_angle + spin_sign * randf_range(1.0, 2.2)
+	_settled = false
+	_bounces = 1
+	_air_time = 0.0
+	_push_cooldown = 0.14
+	_play_impact_squash(0.32)
+	if _has_ground:
+		var parent_node: Node = get_parent()
+		if is_instance_valid(parent_node):
+			CombatEffects.spawn_ground_blood_drop(
+				parent_node,
+				Vector3(global_position.x, _ground_y, global_position.z),
+				randf_range(0.45, 0.75)
+			)
+	set_physics_process(true)
 
 
 func _physics_process(delta: float) -> void:
@@ -136,7 +203,6 @@ func _physics_process(delta: float) -> void:
 	_air_time += delta
 	var prev_pos: Vector3 = global_position
 	velocity.y -= gravity * delta
-	# Havada çok hafif hava direnci, yere değdiğinde sert sürtünme
 	velocity.x *= maxf(0.0, 1.0 - 0.65 * delta)
 	velocity.z *= maxf(0.0, 1.0 - 0.65 * delta)
 	var next_pos: Vector3 = prev_pos + velocity * delta
@@ -145,7 +211,6 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_sprite):
 		_sprite.rotation.z = _roll_angle
 
-	# Layer 1 zemin testi
 	var world: World3D = get_world_3d()
 	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
 	if space_state != null:
@@ -164,7 +229,6 @@ func _physics_process(delta: float) -> void:
 		global_position = next_pos
 		var impact_speed: float = absf(velocity.y)
 		if impact_speed > 2.2 and _bounces < 2:
-			# Ağır çarpma: düşük sekme, güçlü yatay sürtünme, squash-stretch ve ufak toz
 			var restitution: float = 0.22 if _is_heavy_part else 0.28
 			velocity.y = impact_speed * restitution
 			velocity.x *= 0.42
@@ -173,11 +237,12 @@ func _physics_process(delta: float) -> void:
 			_play_impact_squash(clampf(impact_speed / 8.5, 0.35, 1.0))
 			if _bounces == 0:
 				_spawn_thud_dust()
+			else:
+				_spawn_bounce_blood()
 			_bounces += 1
 			_update_ground_shadow()
 			return
 
-		# Son oturma darbesi
 		_play_impact_squash(0.45)
 		if _bounces == 0:
 			_spawn_thud_dust()
@@ -187,7 +252,6 @@ func _physics_process(delta: float) -> void:
 	global_position = next_pos
 	_update_ground_shadow()
 
-	# Adadan aşağı düşen parçaları temizle
 	if global_position.y < _spawn_y - 12.0 or _air_time > 4.5:
 		queue_free()
 
@@ -200,23 +264,26 @@ func _settle_on_ground() -> void:
 	_update_ground_shadow()
 	set_physics_process(false)
 
-	# Yere otururken son devrilme açısına yumuşak ama ağır geçiş
 	if is_instance_valid(_sprite):
 		var settle_tw: Tween = create_tween()
 		settle_tw.tween_property(_sprite, "rotation:z", _rest_angle, 0.10) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
-	var tw: Tween = create_tween()
-	tw.tween_interval(stay_duration)
-	tw.tween_callback(func() -> void:
-		_fading = true
-	)
-	tw.tween_property(_sprite, "modulate:a", 0.0, fade_duration) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	if _shadow_mat != null:
-		tw.parallel().tween_property(_shadow_mat, "albedo_color:a", 0.0, fade_duration) \
+	if not _despawn_started:
+		_despawn_started = true
+		var tw: Tween = create_tween()
+		tw.tween_interval(stay_duration)
+		tw.tween_callback(func() -> void:
+			_fading = true
+			if is_instance_valid(_push_area):
+				_push_area.set_deferred("monitoring", false)
+		)
+		tw.tween_property(_sprite, "modulate:a", 0.0, fade_duration) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(queue_free)
+		if is_instance_valid(_shadow):
+			tw.parallel().tween_property(_shadow, "scale", Vector3(0.01, 1.0, 0.01), fade_duration) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(queue_free)
 
 
 func _play_impact_squash(intensity: float) -> void:
@@ -233,51 +300,49 @@ func _play_impact_squash(intensity: float) -> void:
 
 
 func _spawn_thud_dust() -> void:
-	if not CombatEffects.particles_globally_enabled:
-		return
 	var parent_node: Node = get_parent()
-	if not is_instance_valid(parent_node):
-		return
-	var dust := CPUParticles3D.new()
-	dust.layers = 4
-	dust.mesh = CombatEffects._get_hit_box()
-	dust.material_override = CombatEffects._get_hit_material(Color(0.80, 0.78, 0.72, 1.0))
-	dust.one_shot = true
-	dust.emitting = false
-	dust.explosiveness = 1.0
-	dust.amount = 3
-	dust.lifetime = 0.20
-	dust.direction = Vector3(0.0, 0.6, 0.0)
-	dust.spread = 85.0
-	dust.initial_velocity_min = 0.6
-	dust.initial_velocity_max = 1.4
-	dust.gravity = Vector3(0.0, -4.0, 0.0)
-	dust.scale_amount_min = 0.35
-	dust.scale_amount_max = 0.65
-	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent_node.add_child(dust)
-	dust.global_position = Vector3(global_position.x, _ground_y + 0.03, global_position.z)
-	dust.emitting = true
-	var cleanup: Tween = dust.create_tween()
-	cleanup.tween_interval(dust.lifetime + 0.12)
-	cleanup.tween_callback(dust.queue_free)
+	if is_instance_valid(parent_node):
+		CombatEffects.spawn_gib_thud_dust(parent_node, Vector3(global_position.x, _ground_y + 0.03, global_position.z))
+		CombatEffects.spawn_ground_blood_drop(
+			parent_node,
+			Vector3(global_position.x, _ground_y, global_position.z),
+			randf_range(0.75, 1.25)
+		)
+
+
+func _spawn_bounce_blood() -> void:
+	var parent_node: Node = get_parent()
+	if is_instance_valid(parent_node):
+		CombatEffects.spawn_ground_blood_drop(
+			parent_node,
+			Vector3(global_position.x, _ground_y, global_position.z),
+			randf_range(0.45, 0.78)
+		)
 
 
 func _sync_camera_yaw() -> void:
 	if not is_instance_valid(_visual_pivot):
 		return
-	var vp: Viewport = get_viewport()
-	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
-	if not is_instance_valid(cam):
-		return
-	var cf: Vector3 = cam.global_transform.basis.z
-	cf.y = 0.0
-	if cf.length_squared() > 0.0001:
-		_visual_pivot.rotation.y = atan2(cf.x, cf.z)
+	var frame_id: int = Engine.get_process_frames()
+	if _cam_yaw_frame != frame_id:
+		_cam_yaw_frame = frame_id
+		_cached_cam_valid = false
+		var vp: Viewport = get_viewport()
+		var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+		if is_instance_valid(cam):
+			var cf: Vector3 = cam.global_transform.basis.z
+			cf.y = 0.0
+			if cf.length_squared() > 0.0001:
+				_cached_cam_yaw = atan2(cf.x, cf.z)
+				_cached_cam_valid = true
+
+	if _cached_cam_valid and absf(_cached_cam_yaw - _last_applied_yaw) > 0.0005:
+		_last_applied_yaw = _cached_cam_yaw
+		_visual_pivot.rotation.y = _cached_cam_yaw
 
 
 func _update_ground_shadow() -> void:
-	if not is_instance_valid(_shadow) or _shadow_mat == null:
+	if not is_instance_valid(_shadow):
 		return
 	if not _has_ground:
 		_shadow.visible = false
@@ -286,8 +351,9 @@ func _update_ground_shadow() -> void:
 	var height_above: float = maxf(0.0, global_position.y - _ground_y - _half_height)
 	_shadow.global_position = Vector3(global_position.x, _ground_y + 0.016, global_position.z)
 	if not _fading:
-		var height_factor: float = clampf(1.0 - height_above * 0.45, 0.25, 1.0)
-		_shadow_mat.albedo_color.a = 0.36 * height_factor
+		var height_factor: float = clampf(1.0 - height_above * 0.45, 0.35, 1.0)
+		var r: float = _shadow_base_radius * height_factor
+		_shadow.scale = Vector3(r, 1.0, r)
 
 
 static func _get_shared_shadow_mesh() -> ArrayMesh:
@@ -295,7 +361,7 @@ static func _get_shared_shadow_mesh() -> ArrayMesh:
 		return _shared_shadow_mesh
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segs: int = 12
+	var segs: int = 10
 	var center := Vector3.ZERO
 	for i: int in range(segs):
 		var a0: float = (TAU * float(i)) / float(segs)
@@ -308,3 +374,21 @@ static func _get_shared_shadow_mesh() -> ArrayMesh:
 		st.add_vertex(p1)
 	_shared_shadow_mesh = st.commit()
 	return _shared_shadow_mesh
+
+
+static func _get_shared_shadow_mat() -> StandardMaterial3D:
+	if _shared_shadow_mat == null:
+		_shared_shadow_mat = StandardMaterial3D.new()
+		_shared_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shared_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shared_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_shared_shadow_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.34)
+		_shared_shadow_mat.render_priority = -2
+	return _shared_shadow_mat
+
+
+static func _get_shared_push_sphere() -> SphereShape3D:
+	if _shared_push_sphere == null:
+		_shared_push_sphere = SphereShape3D.new()
+		_shared_push_sphere.radius = 0.34
+	return _shared_push_sphere

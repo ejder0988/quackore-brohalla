@@ -807,10 +807,11 @@ func _heal_wounded_allies(count: int) -> void:
 
 	if healed_count < count:
 		var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-		var ph: HealthComponent = SquadManager.get_unit_health(player_node)
-		if ph != null and not ph.is_dead and ph.current_hp < ph.max_hp:
-			ph.heal(ph.max_hp)
-			_play_heal_feedback(player_node)
+		if not SquadManager.is_non_combatant_pivot(player_node):
+			var ph: HealthComponent = SquadManager.get_unit_health(player_node)
+			if ph != null and not ph.is_dead and ph.current_hp < ph.max_hp:
+				ph.heal(ph.max_hp)
+				_play_heal_feedback(player_node)
 
 
 func _heal_all_player_units_pct(ratio: float) -> void:
@@ -828,6 +829,9 @@ func _heal_player_pct(ratio: float) -> void:
 	if not is_instance_valid(SquadManager) or ratio <= 0.0:
 		return
 	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if SquadManager.is_non_combatant_pivot(player_node):
+		_heal_all_player_units_pct(ratio)
+		return
 	var h: HealthComponent = SquadManager.get_unit_health(player_node)
 	if h != null and not h.is_dead:
 		if h.heal(h.max_hp * ratio) > 0.0:
@@ -838,6 +842,22 @@ func _heal_player_flat(hearts: float) -> void:
 	if not is_instance_valid(SquadManager) or hearts <= 0.0:
 		return
 	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if SquadManager.is_non_combatant_pivot(player_node):
+		var members: Array[Node3D] = SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID)
+		var best_member: Node3D = null
+		var best_h: HealthComponent = null
+		var lowest_ratio: float = 2.0
+		for member: Node3D in members:
+			var mh: HealthComponent = SquadManager.get_unit_health(member)
+			if mh != null and not mh.is_dead and mh.current_hp < mh.max_hp:
+				var r: float = mh.get_health_ratio()
+				if r < lowest_ratio:
+					lowest_ratio = r
+					best_member = member
+					best_h = mh
+		if best_h != null and best_h.heal(hearts) > 0.0:
+			_play_heal_feedback(best_member)
+		return
 	var h: HealthComponent = SquadManager.get_unit_health(player_node)
 	if h != null and not h.is_dead and h.current_hp < h.max_hp:
 		# Max can kesinlikle geçilemez (HealthComponent.heal minf(max_hp, ...) uygular).

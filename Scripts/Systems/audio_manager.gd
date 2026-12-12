@@ -26,6 +26,9 @@ var sfx_volume: float = 0.85
 var music_volume: float = 0.85
 var is_muted: bool = false
 
+const SFX_POOL_2D_SIZE: int = 4
+const SFX_POOL_3D_SIZE: int = 12
+
 var _music_player: AudioStreamPlayer = null
 var _current_music_path: String = ""
 var _sfx_death: AudioStream = null
@@ -33,6 +36,10 @@ var _sfx_player_death: AudioStream = null
 var _sfx_recruit: AudioStream = null
 var _pause_menu: PauseMenuUI = null
 var _music_duck_tween: Tween = null
+var _sfx_2d_pool: Array[AudioStreamPlayer] = []
+var _sfx_2d_cursor: int = 0
+var _sfx_3d_pool: Array[AudioStreamPlayer3D] = []
+var _sfx_3d_cursor: int = 0
 
 
 func _ready() -> void:
@@ -42,6 +49,7 @@ func _ready() -> void:
 	_load_master_settings()
 	_apply_all_buses()
 	_setup_music_player()
+	_setup_sfx_pools()
 	_setup_pause_menu()
 
 	if is_instance_valid(SquadManager):
@@ -219,34 +227,95 @@ func _load_audio_assets() -> void:
 	_sfx_recruit = load(SFX_RECRUIT_PATH) as AudioStream
 
 
+func play_3d_stream(
+	stream: AudioStream,
+	world_pos: Vector3,
+	vol_db: float = 0.0,
+	pitch_scale_val: float = 1.0,
+	max_dist: float = 28.0,
+	u_size: float = 6.0,
+	max_db_val: float = 3.0
+) -> void:
+	if stream == null:
+		return
+	if _sfx_3d_pool.is_empty():
+		_setup_sfx_pools()
+	var player_3d: AudioStreamPlayer3D = _acquire_3d_player()
+	if player_3d == null:
+		return
+	player_3d.bus = BUS_SFX if AudioServer.get_bus_index(BUS_SFX) >= 0 else BUS_MASTER
+	player_3d.stream = stream
+	player_3d.volume_db = vol_db
+	player_3d.max_db = max_db_val
+	player_3d.max_distance = max_dist
+	player_3d.unit_size = u_size
+	player_3d.pitch_scale = clampf(pitch_scale_val, 0.5, 2.0)
+	player_3d.global_position = world_pos
+	player_3d.play()
+
+
+func _setup_sfx_pools() -> void:
+	if _sfx_2d_pool.is_empty():
+		for i: int in range(SFX_POOL_2D_SIZE):
+			var p2d := AudioStreamPlayer.new()
+			p2d.name = "Sfx2DPool_%d" % i
+			p2d.bus = BUS_SFX
+			p2d.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child(p2d)
+			_sfx_2d_pool.append(p2d)
+	if _sfx_3d_pool.is_empty():
+		for i: int in range(SFX_POOL_3D_SIZE):
+			var p3d := AudioStreamPlayer3D.new()
+			p3d.name = "Sfx3DPool_%d" % i
+			p3d.bus = BUS_SFX
+			p3d.max_distance = 28.0
+			p3d.unit_size = 6.0
+			add_child(p3d)
+			_sfx_3d_pool.append(p3d)
+
+
+func _acquire_2d_player() -> AudioStreamPlayer:
+	for i: int in range(_sfx_2d_pool.size()):
+		var idx: int = (_sfx_2d_cursor + i) % _sfx_2d_pool.size()
+		var p: AudioStreamPlayer = _sfx_2d_pool[idx]
+		if is_instance_valid(p) and not p.playing:
+			_sfx_2d_cursor = (idx + 1) % _sfx_2d_pool.size()
+			return p
+	var fallback: AudioStreamPlayer = _sfx_2d_pool[_sfx_2d_cursor]
+	_sfx_2d_cursor = (_sfx_2d_cursor + 1) % _sfx_2d_pool.size()
+	return fallback
+
+
+func _acquire_3d_player() -> AudioStreamPlayer3D:
+	for i: int in range(_sfx_3d_pool.size()):
+		var idx: int = (_sfx_3d_cursor + i) % _sfx_3d_pool.size()
+		var p: AudioStreamPlayer3D = _sfx_3d_pool[idx]
+		if is_instance_valid(p) and not p.playing:
+			_sfx_3d_cursor = (idx + 1) % _sfx_3d_pool.size()
+			return p
+	var fallback: AudioStreamPlayer3D = _sfx_3d_pool[_sfx_3d_cursor]
+	_sfx_3d_cursor = (_sfx_3d_cursor + 1) % _sfx_3d_pool.size()
+	return fallback
+
+
 func _play_2d_sfx(stream: AudioStream, vol_db: float, pitch_var: float) -> void:
-	var player := AudioStreamPlayer.new()
+	if stream == null:
+		return
+	if _sfx_2d_pool.is_empty():
+		_setup_sfx_pools()
+	var player: AudioStreamPlayer = _acquire_2d_player()
+	if player == null:
+		return
 	player.bus = BUS_SFX
-	player.process_mode = Node.PROCESS_MODE_ALWAYS
 	player.stream = stream
 	player.volume_db = vol_db
-	if pitch_var > 0.001:
-		player.pitch_scale = randf_range(1.0 - pitch_var, 1.0 + pitch_var)
-	add_child(player)
-	player.finished.connect(player.queue_free)
+	player.pitch_scale = randf_range(1.0 - pitch_var, 1.0 + pitch_var) if pitch_var > 0.001 else 1.0
 	player.play()
 
 
 func _play_3d_sfx(stream: AudioStream, world_pos: Vector3, vol_db: float, pitch_var: float) -> void:
-	var tree: SceneTree = get_tree()
-	var parent_node: Node = tree.current_scene if (tree != null and tree.current_scene != null) else self
-	var player_3d := AudioStreamPlayer3D.new()
-	player_3d.bus = BUS_SFX
-	player_3d.stream = stream
-	player_3d.volume_db = vol_db
-	player_3d.max_distance = 28.0
-	player_3d.unit_size = 6.0
-	if pitch_var > 0.001:
-		player_3d.pitch_scale = randf_range(1.0 - pitch_var, 1.0 + pitch_var)
-	parent_node.add_child(player_3d)
-	player_3d.global_position = world_pos
-	player_3d.finished.connect(player_3d.queue_free)
-	player_3d.play()
+	var pitch_val: float = randf_range(1.0 - pitch_var, 1.0 + pitch_var) if pitch_var > 0.001 else 1.0
+	play_3d_stream(stream, world_pos, vol_db, pitch_val, 28.0, 6.0, maxf(3.0, vol_db + 3.0))
 
 
 func _ensure_audio_buses() -> void:

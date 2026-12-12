@@ -64,9 +64,6 @@ void fragment() {
 	float radial_fade = 1.0 - smoothstep(radial_fade_start, max(radial_fade_end, radial_fade_start + 0.05), noisy_dist);
 
 	float final_alpha = cloud_mask * radial_fade * max_alpha;
-	if (final_alpha <= 0.004) {
-		discard;
-	}
 
 	// Bulut gövdesinde güneş alan tepe <-> pastel gölge çukuru renk geçişi
 	vec3 low_to_mid = mix(cloud_shadow_color.rgb, cloud_mid_color.rgb, smoothstep(0.15, 0.62, billow));

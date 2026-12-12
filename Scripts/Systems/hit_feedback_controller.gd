@@ -13,44 +13,44 @@ static var instance: HitFeedbackController = null
 @export_group("Hit Stop (Mikro Donma)")
 @export var hit_stop_enabled: bool = true
 @export_range(0.01, 0.5, 0.01) var normal_hit_time_scale: float = 0.08
-@export_range(0.0, 0.25, 0.005, "suffix:sn") var normal_hit_stop_duration: float = 0.045
+@export_range(0.0, 0.25, 0.005, "suffix:sn") var normal_hit_stop_duration: float = 0.055
 
 @export_range(0.01, 0.5, 0.01) var kill_hit_time_scale: float = 0.04
-@export_range(0.0, 0.30, 0.005, "suffix:sn") var kill_hit_stop_duration: float = 0.085
+@export_range(0.0, 0.30, 0.005, "suffix:sn") var kill_hit_stop_duration: float = 0.10
 
 @export_range(0.01, 0.5, 0.01) var block_hit_time_scale: float = 0.06
-@export_range(0.0, 0.25, 0.005, "suffix:sn") var block_hit_stop_duration: float = 0.055
+@export_range(0.0, 0.25, 0.005, "suffix:sn") var block_hit_stop_duration: float = 0.065
 
 @export_subgroup("Oyuncu Savunma / Ağır Darbe (Opsiyonel)")
-@export_range(0.0, 0.20, 0.005, "suffix:sn") var player_defend_block_hit_stop_duration: float = 0.035
+@export_range(0.0, 0.20, 0.005, "suffix:sn") var player_defend_block_hit_stop_duration: float = 0.042
 @export var enable_heavy_damage_hit_stop: bool = true
 @export_range(0.05, 0.75, 0.01) var heavy_damage_hp_ratio: float = 0.18
 @export_range(0.05, 0.6, 0.01) var player_damaged_time_scale: float = 0.20
-@export_range(0.0, 0.15, 0.005, "suffix:sn") var player_damaged_hit_stop_duration: float = 0.028
-@export_range(0.05, 0.30, 0.01, "suffix:sn") var max_continuous_hit_stop_duration: float = 0.14
+@export_range(0.0, 0.15, 0.005, "suffix:sn") var player_damaged_hit_stop_duration: float = 0.034
+@export_range(0.05, 0.30, 0.01, "suffix:sn") var max_continuous_hit_stop_duration: float = 0.16
 
 @export_group("Screen Shake (Yönlü Kamera Sarsıntısı)")
 @export var screen_shake_enabled: bool = true
-@export_range(0.0, 1.0, 0.01) var normal_hit_shake_intensity: float = 0.14
-@export_range(0.01, 0.5, 0.01, "suffix:sn") var normal_hit_shake_duration: float = 0.12
+@export_range(0.0, 1.0, 0.01) var normal_hit_shake_intensity: float = 0.17
+@export_range(0.01, 0.5, 0.01, "suffix:sn") var normal_hit_shake_duration: float = 0.14
 
-@export_range(0.0, 1.0, 0.01) var kill_hit_shake_intensity: float = 0.26
-@export_range(0.01, 0.5, 0.01, "suffix:sn") var kill_hit_shake_duration: float = 0.20
+@export_range(0.0, 1.0, 0.01) var kill_hit_shake_intensity: float = 0.31
+@export_range(0.01, 0.5, 0.01, "suffix:sn") var kill_hit_shake_duration: float = 0.23
 
-@export_range(0.0, 1.0, 0.01) var block_shake_intensity: float = 0.18
-@export_range(0.01, 0.5, 0.01, "suffix:sn") var block_shake_duration: float = 0.14
+@export_range(0.0, 1.0, 0.01) var block_shake_intensity: float = 0.21
+@export_range(0.01, 0.5, 0.01, "suffix:sn") var block_shake_duration: float = 0.16
 
-@export_range(0.0, 1.0, 0.01) var player_defend_block_shake_intensity: float = 0.13
-@export_range(0.01, 0.5, 0.01, "suffix:sn") var player_defend_block_shake_duration: float = 0.11
+@export_range(0.0, 1.0, 0.01) var player_defend_block_shake_intensity: float = 0.16
+@export_range(0.01, 0.5, 0.01, "suffix:sn") var player_defend_block_shake_duration: float = 0.13
 
-@export_range(0.0, 1.0, 0.01) var player_damaged_shake_intensity: float = 0.10
-@export_range(0.01, 0.5, 0.01, "suffix:sn") var player_damaged_shake_duration: float = 0.10
+@export_range(0.0, 1.0, 0.01) var player_damaged_shake_intensity: float = 0.13
+@export_range(0.01, 0.5, 0.01, "suffix:sn") var player_damaged_shake_duration: float = 0.12
 
 @export_subgroup("Ultra Instinct Dodge")
 @export_range(0.05, 0.8, 0.01) var dodge_time_scale: float = 0.22
-@export_range(0.0, 0.12, 0.005, "suffix:sn") var dodge_hit_stop_duration: float = 0.032
-@export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.11
-@export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.09
+@export_range(0.0, 0.12, 0.005, "suffix:sn") var dodge_hit_stop_duration: float = 0.038
+@export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.13
+@export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.10
 
 var _hit_stop_active: bool = false
 var _hit_stop_start_msec: int = 0

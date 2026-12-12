@@ -6,6 +6,7 @@ var _panel: PanelContainer = null
 var _banner_panel: PanelContainer = null
 var _banner_label: Label = null
 var _banner_tween: Tween = null
+var _hover_inspector: UnitHoverInspectorUI = null
 
 # Ekran dışından girip üst-ortada birbirine değen sağ & sol süre sprite'ları
 var _approach_root: Control = null
@@ -26,6 +27,8 @@ var _flip_right_h: bool = false
 var _glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
 
 var _progress: float = 0.0
+var _last_layout_progress: float = -1.0
+var _last_layout_vp_w: float = -1.0
 var _is_glowing: bool = false
 var _glow_time: float = 0.0
 var _flash_tween: Tween = null
@@ -37,14 +40,21 @@ func _ready() -> void:
 	_build_default_placeholder_textures()
 	_build_ui()
 	_apply_sprite_textures()
-	_update_approach_positions()
+	_update_approach_positions(true)
+	var vp: Viewport = get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_resized):
+		vp.size_changed.connect(_on_viewport_resized)
+	set_process(false)
+
+
+func _on_viewport_resized() -> void:
+	_update_approach_positions(true)
 
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(_left_sprite) or not is_instance_valid(_right_sprite):
+		set_process(false)
 		return
-
-	_update_approach_positions()
 
 	if _is_glowing:
 		_glow_time += delta * 5.0
@@ -62,6 +72,7 @@ func _process(delta: float) -> void:
 		_glow_time = 0.0
 		_left_sprite.self_modulate = Color.WHITE
 		_right_sprite.self_modulate = Color.WHITE
+		set_process(false)
 
 
 func configure_approach_sprites(
@@ -86,7 +97,7 @@ func configure_approach_sprites(
 	_glow_color = glow_color
 
 	_apply_sprite_textures()
-	_update_approach_positions()
+	_update_approach_positions(true)
 
 
 func update_round_timer(
@@ -102,7 +113,16 @@ func update_round_timer(
 	_is_glowing = is_glowing
 	if glow_changed:
 		_apply_sprite_textures()
-	_update_approach_positions()
+		if _is_glowing:
+			set_process(true)
+		else:
+			_glow_time = 0.0
+			if is_instance_valid(_left_sprite):
+				_left_sprite.self_modulate = Color.WHITE
+			if is_instance_valid(_right_sprite):
+				_right_sprite.self_modulate = Color.WHITE
+			set_process(false)
+	_update_approach_positions(false)
 
 
 func play_meeting_flash() -> void:
@@ -203,7 +223,7 @@ func _apply_sprite_textures() -> void:
 	_right_sprite.pivot_offset = _sprite_size * 0.5
 
 
-func _update_approach_positions() -> void:
+func _update_approach_positions(force: bool = false) -> void:
 	if not is_instance_valid(_left_sprite) or not is_instance_valid(_right_sprite):
 		return
 	var vp: Viewport = get_viewport()
@@ -211,6 +231,10 @@ func _update_approach_positions() -> void:
 		return
 	var vp_size: Vector2 = vp.get_visible_rect().size
 	var vp_w: float = maxf(1.0, vp_size.x)
+	if not force and absf(_progress - _last_layout_progress) < 0.0005 and absf(vp_w - _last_layout_vp_w) < 0.5:
+		return
+	_last_layout_progress = _progress
+	_last_layout_vp_w = vp_w
 	var center_x: float = vp_w * 0.5
 	var w: float = _sprite_size.x
 	var half_overlap: float = _meeting_overlap_px * 0.5
@@ -304,6 +328,10 @@ func _build_ui() -> void:
 	banner_style.content_margin_bottom = 10.0
 	_banner_panel.add_theme_stylebox_override("panel", banner_style)
 	banner_holder.add_child(_banner_panel)
+
+	# 4. Sağ-üst: Fare ile karakterlerin üzerine gelindiğinde açılan yazısız (ikonlu) profil paneli
+	_hover_inspector = UnitHoverInspectorUI.new()
+	add_child(_hover_inspector)
 
 	_banner_label = Label.new()
 	_banner_label.text = ""

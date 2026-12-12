@@ -63,6 +63,12 @@ var map_bounds_min: Vector3 = Vector3(-12.0, 0.0, -12.0)
 var map_bounds_max: Vector3 = Vector3(12.0, 0.0, 12.0)
 var valid_walkable_points: Array[Vector3] = []
 
+## Takipçilerin engellerden kaçınması için ızgara tabanlı yol bulucu (harita kaydedilince oluşturulur).
+var _navigator: GridNavigator = null
+var _navigator_register_frame: int = 0
+## Fizik gövdelerinin (landmark çarpışmaları vb.) uzaya kaydolması için inşadan önce beklenen fizik karesi.
+const NAVIGATOR_BUILD_DELAY_FRAMES: int = 3
+
 var _factions: Dictionary = {}
 var _opening_grace_timer: float = 0.0
 var _leader_attack_slots: Dictionary = {}
@@ -111,6 +117,7 @@ func reset_for_scene_change() -> void:
 	_get_or_create_faction(NEUTRAL_FACTION_ID)
 	_get_or_create_faction(PLAYER_FACTION_ID)
 	valid_walkable_points.clear()
+	_navigator = null
 
 
 func set_match_state(new_state: MatchState) -> void:
@@ -203,13 +210,28 @@ func register_map_layout(
 	center: Vector3,
 	bounds_min: Vector3,
 	bounds_max: Vector3,
-	walkable_points: Array[Vector3]
+	walkable_points: Array[Vector3],
+	cell_size: float = 1.0
 ) -> void:
 	map_center = center
 	map_bounds_min = bounds_min
 	map_bounds_max = bounds_max
 	valid_walkable_points = []
 	valid_walkable_points.assign(walkable_points)
+	_navigator = GridNavigator.new(valid_walkable_points, cell_size) if not walkable_points.is_empty() else null
+	_navigator_register_frame = Engine.get_physics_frames()
+
+
+## Hazırsa yol bulucuyu döndürür; harita kaydedilmediyse veya henüz inşa edilemiyorsa null.
+func get_navigator(world: World3D) -> GridNavigator:
+	if _navigator == null:
+		return null
+	if not _navigator.is_built():
+		if Engine.get_physics_frames() - _navigator_register_frame < NAVIGATOR_BUILD_DELAY_FRAMES:
+			return null
+		if not _navigator.ensure_built(world):
+			return null
+	return _navigator
 
 
 func get_random_walkable_point(avoid_pos: Vector3 = Vector3.ZERO, min_dist: float = 0.0) -> Vector3:
@@ -405,13 +427,31 @@ func get_faction_color(faction_id: int) -> Color:
 	return data.color
 
 
+func is_non_combatant_pivot(node: Node3D) -> bool:
+	if not is_instance_valid(node) or node.is_queued_for_deletion():
+		return false
+	if node.has_method("is_pivot_mode"):
+		return bool(node.call("is_pivot_mode"))
+	return false
+
+
+func mark_combatants_dirty() -> void:
+	_combatants_dirty = true
+
+
+func clear_attack_slots_targeting(target: Node3D) -> void:
+	if target == null:
+		return
+	_clear_slots_for_target(target.get_instance_id())
+
+
 func get_faction_size(faction_id: int) -> int:
 	if not _factions.has(faction_id):
 		return 0
 	var data: FactionData = _factions[faction_id] as FactionData
 	_prune_invalid_members(data)
 	var count: int = 0
-	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and _is_unit_alive(data.leader):
+	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and not is_non_combatant_pivot(data.leader) and _is_unit_alive(data.leader):
 		count += 1
 	for member: Node3D in data.members:
 		if _is_unit_alive(member):
@@ -475,7 +515,7 @@ func get_faction_power(faction_id: int) -> float:
 	_prune_invalid_members(data)
 
 	var total_power: float = 0.0
-	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and _is_unit_alive(data.leader):
+	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and not is_non_combatant_pivot(data.leader) and _is_unit_alive(data.leader):
 		total_power += _compute_unit_power(data.leader)
 	for member: Node3D in data.members:
 		if _is_unit_alive(member):
@@ -490,8 +530,12 @@ func get_active_leader_factions(exclude_faction_id: int = -1) -> Array[int]:
 		if fid <= NEUTRAL_FACTION_ID or fid == exclude_faction_id:
 			continue
 		var leader: Node3D = get_faction_leader(fid)
-		if leader != null and _is_unit_alive(leader):
-			active.append(fid)
+		if leader != null:
+			if is_non_combatant_pivot(leader):
+				if get_faction_follower_count(fid) > 0:
+					active.append(fid)
+			elif _is_unit_alive(leader):
+				active.append(fid)
 	return active
 
 
@@ -545,7 +589,8 @@ func get_all_combatants_cached() -> Array[Node3D]:
 	for key: Variant in _factions.keys():
 		var data: FactionData = _factions[key] as FactionData
 		if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion():
-			_combatants_cache.append(data.leader)
+			if not is_non_combatant_pivot(data.leader):
+				_combatants_cache.append(data.leader)
 		else:
 			data.leader = null
 		_prune_invalid_members(data)
@@ -590,7 +635,7 @@ func get_faction_allies(faction_id: int, exclude: Node3D = null) -> Array[Node3D
 	if not _factions.has(faction_id):
 		return allies
 	var data: FactionData = _factions[faction_id] as FactionData
-	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and data.leader != exclude:
+	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and not is_non_combatant_pivot(data.leader) and data.leader != exclude:
 		allies.append(data.leader)
 	_prune_invalid_members(data)
 	for member: Node3D in data.members:

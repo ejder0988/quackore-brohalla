@@ -21,22 +21,12 @@
 radius = 0.34
 height = 1.0
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_unit_outline"]
-resource_local_to_scene = true
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_fd4e3"]
 render_priority = 0
 shader = ExtResource("11_outline_shader")
 shader_parameter/sprite_texture = ExtResource("2_sprite")
-shader_parameter/outline_color = Color(0.75, 0.12, 0.12, 1)
-shader_parameter/outline_width = 1.0
 shader_parameter/alpha_threshold = 0.1
-shader_parameter/flash_color = Color(1, 0.15, 0.15, 1)
-shader_parameter/flash_modifier = 0.0
-shader_parameter/frame_uv_min = Vector2(0, 0)
-shader_parameter/frame_uv_max = Vector2(1, 1)
 shader_parameter/billboard_mode = 2
-
-[sub_resource type="SphereShape3D" id="SphereShape3D_detect"]
-radius = 7.0
 
 [node name="Unit" type="CharacterBody3D" unique_id=1177663843]
 collision_layer = 2
@@ -48,7 +38,12 @@ shape = SubResource("CapsuleShape3D_unit")
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=1381965918]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
 layers = 2
-material_override = SubResource("ShaderMaterial_unit_outline")
+material_override = SubResource("ShaderMaterial_fd4e3")
+instance_shader_parameters/flash_modifier = 0.0
+instance_shader_parameters/frame_uv_max = Vector2(1, 1)
+instance_shader_parameters/frame_uv_min = Vector2(0, 0)
+instance_shader_parameters/outline_color = Color(0.75, 0.12, 0.12, 1)
+instance_shader_parameters/outline_width = 1.0
 offset = Vector2(0, 0.5)
 pixel_size = 0.065
 billboard = 2
@@ -64,6 +59,8 @@ silhouette_outline_color = Color(0, 0, 0, 1)
 [node name="HealthBar3D" type="Node3D" parent="Sprite3D" unique_id=802637056]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.22, 0)
 script = ExtResource("6_bar")
+heart_pixel_size = 0.04
+heart_y_offset = -0.33999999999999997
 
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=1660923165]
 script = ExtResource("7_visual")
@@ -93,12 +90,3 @@ script = ExtResource("4_combat")
 attack_sounds = Array[AudioStream]([ExtResource("13_6ji75")])
 hit_sounds = Array[AudioStream]([ExtResource("14_yfaal")])
 dodge_sounds = Array[AudioStream]([ExtResource("15_x6ah4"), ExtResource("16_4jen7")])
-
-[node name="DetectionArea" type="Area3D" parent="MeleeCombatComponent" unique_id=778772906]
-collision_layer = 0
-collision_mask = 0
-monitoring = false
-monitorable = false
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="MeleeCombatComponent/DetectionArea" unique_id=744637280]
-shape = SubResource("SphereShape3D_detect")

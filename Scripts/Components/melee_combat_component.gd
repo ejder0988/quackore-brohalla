@@ -119,9 +119,8 @@ var _facing_lock_timer: float = 0.0
 var _is_winding_up: bool = false
 var _active_pose: BodyVisualComponent.Pose = BodyVisualComponent.Pose.IDLE
 var _dodge_side_sign: float = 1.0
+var _cooldown_scan_timer: float = 0.0
 
-var _detection_area: Area3D = null
-var _detection_shape: CollisionShape3D = null
 var _last_sfx_indices: Dictionary = {}
 
 const DEFAULT_HIT_SOUNDS: Array[String] = [
@@ -134,7 +133,7 @@ const DEFAULT_DODGE_SOUNDS: Array[String] = [
 ]
 
 func _ready() -> void:
-	_ensure_detection_area()
+	_cleanup_legacy_detection_area()
 	_ensure_default_sfx()
 
 func _ensure_default_sfx() -> void:
@@ -162,7 +161,7 @@ func setup(
 	_stats = p_stats
 	_body_visual = p_body_visual
 	faction_id = p_faction_id
-	_ensure_detection_area()
+	_cleanup_legacy_detection_area()
 	sync_detection_radius()
 
 
@@ -218,13 +217,8 @@ func is_facing_locked() -> bool:
 
 
 func sync_detection_radius() -> void:
-	if _stats == null or not is_instance_valid(_detection_shape):
-		return
-	var sphere: SphereShape3D = _detection_shape.shape as SphereShape3D
-	if sphere == null:
-		sphere = SphereShape3D.new()
-		_detection_shape.shape = sphere
-	sphere.radius = _stats.get_effective_detection_range()
+	# Savaşçı taraması SquadManager bellek önbelleğinden yapılır; fizik küresi kullanılmaz.
+	pass
 
 
 func _physics_process(delta: float) -> void:
@@ -277,6 +271,15 @@ func _physics_process(delta: float) -> void:
 			if not targets_now.is_empty():
 				_perform_melee_attack(targets_now)
 		return
+
+	# Saldırı bekleme süresindeyken hedef taramasını her kare yapmak yerine 12.5 Hz'e düşür
+	if _attack_cooldown_timer > 0.08:
+		_cooldown_scan_timer -= delta
+		if _cooldown_scan_timer > 0.0:
+			return
+		_cooldown_scan_timer = 0.08
+	else:
+		_cooldown_scan_timer = 0.0
 
 	var targets: Array[Node3D] = find_enemies_in_attack_arc(attack_range)
 	if targets.is_empty() and auto_turn_to_rear_enemy and _attack_cooldown_timer <= 0.0:
@@ -486,9 +489,13 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	if crit_chance > 0.0 and randf() < crit_chance:
 		damage_amount *= maxf(1.2, crit_damage_multiplier)
 
+	var triggered_instant_death: bool = (instant_death_chance > 0.0 and randf() < instant_death_chance)
+
 	if is_instance_valid(_body_visual):
 		# Birden fazla vuruş klibi varsa (örn. Small'da 2 attack) her vuruşta sıradaki animasyona geç.
-		_body_visual.advance_punch_animation()
+		_body_visual.set_instant_death_punch(triggered_instant_death)
+		if not triggered_instant_death:
+			_body_visual.advance_punch_animation()
 
 	_set_pose(BodyVisualComponent.Pose.PUNCH)
 	_pose_timer = punch_pose_duration
@@ -523,7 +530,6 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 
 		attacked.emit(target, final_attack_damage)
 
-		var triggered_instant_death: bool = (instant_death_chance > 0.0 and randf() < instant_death_chance)
 		var target_combat: MeleeCombatComponent = _get_combat_component(target)
 		if target_combat != null:
 			var hit_data := MeleeHitData.new(
@@ -727,6 +733,14 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
 
 	var effective_damage: float = hit_data.damage
+	# Rakip botlar oyuncuya ve oyuncu ordusuna karşı daha güçsüz vurur; oyuncu ise rakip botlara biraz daha fazla vurur.
+	if hit_data.attacker_faction_id > SquadManager.PLAYER_FACTION_ID:
+		if _owner_node is Player:
+			effective_damage *= 0.65
+		elif faction_id == SquadManager.PLAYER_FACTION_ID:
+			effective_damage *= 0.80
+	elif hit_data.attacker is Player and faction_id > SquadManager.PLAYER_FACTION_ID:
+		effective_damage *= 1.25
 	if hit_data.is_instant_death and _owner_health != null and not _owner_health.is_dead and not _owner_health.is_invulnerable():
 		effective_damage = maxf(effective_damage, _owner_health.current_hp + 1.0)
 	if one_shot_vulnerability_chance > 0.0 and _owner_health != null and not _owner_health.is_dead and not _owner_health.is_invulnerable():
@@ -758,6 +772,17 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		HitFeedbackController.trigger_player_damaged(effective_damage, owner_max_hp, hit_data.hit_direction)
 
 
+func play_recruit_pose(duration: float = 0.45) -> void:
+	if not is_instance_valid(_body_visual):
+		return
+	if not _body_visual.has_pose_animation(BodyVisualComponent.Pose.RECRUIT):
+		return
+	var anim_len: float = _body_visual.get_pose_animation_length(BodyVisualComponent.Pose.RECRUIT)
+	_pose_timer = maxf(_pose_timer, maxf(duration, anim_len))
+	_set_pose(BodyVisualComponent.Pose.RECRUIT)
+	_body_visual.restart_pose_animation()
+
+
 func _set_pose(pose: BodyVisualComponent.Pose) -> void:
 	_active_pose = pose
 	if is_instance_valid(_body_visual):
@@ -773,6 +798,8 @@ func _is_valid_target(candidate: Node3D) -> bool:
 func _is_valid_target_fast(candidate: Node3D, protect_player: bool, player_leader: Node3D) -> bool:
 	if candidate == _owner_node or not is_instance_valid(candidate) or candidate.is_queued_for_deletion():
 		return false
+	if SquadManager.is_non_combatant_pivot(candidate):
+		return false
 	var target_health: HealthComponent = SquadManager.get_unit_health(candidate)
 	if target_health == null or target_health.is_dead:
 		return false
@@ -783,16 +810,12 @@ func _is_valid_target_fast(candidate: Node3D, protect_player: bool, player_leade
 	return true
 
 
-func _ensure_detection_area() -> void:
-	_detection_area = get_node_or_null("DetectionArea") as Area3D
-	if _detection_area != null:
-		# Savaşçı taraması SquadManager bellek önbelleğinden yapıldığı için
-		# 21 adet büyük 3D fizik küresinin sürekli çakışma testi kapatılır.
-		_detection_area.collision_layer = 0
-		_detection_area.collision_mask = 0
-		_detection_area.monitoring = false
-		_detection_area.monitorable = false
-		_detection_shape = _detection_area.get_node_or_null("CollisionShape3D") as CollisionShape3D
+func _cleanup_legacy_detection_area() -> void:
+	var legacy_area: Area3D = get_node_or_null("DetectionArea") as Area3D
+	if legacy_area != null:
+		legacy_area.monitoring = false
+		legacy_area.monitorable = false
+		legacy_area.queue_free()
 
 
 func _get_vfx_parent() -> Node:
@@ -831,27 +854,39 @@ func _play_random_sfx(pool: Array[AudioStream], category: StringName) -> void:
 	_last_sfx_indices[category] = chosen_idx
 
 	var stream: AudioStream = pool[chosen_idx]
-	var parent_node: Node = _get_vfx_parent()
-	if parent_node == null:
-		return
-
-	var player_3d := AudioStreamPlayer3D.new()
-	if AudioServer.get_bus_index(&"SFX") >= 0:
-		player_3d.bus = &"SFX"
-	player_3d.stream = stream
 	var final_volume_db: float = sfx_volume_db
 	if category == &"hit":
 		final_volume_db += hit_sfx_volume_boost_db
 		if hit_sfx_gain_variation_db > 0.001:
 			final_volume_db += randf_range(-hit_sfx_gain_variation_db, hit_sfx_gain_variation_db)
+	var pitch_val: float = clampf(1.0 + randf_range(-sfx_pitch_variation, sfx_pitch_variation), 0.5, 2.0) if sfx_pitch_variation > 0.001 else 1.0
+	var sound_pos: Vector3 = _owner_node.global_position if is_instance_valid(_owner_node) else global_position
+
+	if is_instance_valid(AudioManager) and AudioManager.has_method("play_3d_stream"):
+		AudioManager.play_3d_stream(
+			stream,
+			sound_pos,
+			final_volume_db,
+			pitch_val,
+			sfx_max_distance,
+			6.0,
+			maxf(3.0, final_volume_db + 3.0)
+		)
+		return
+
+	var parent_node: Node = _get_vfx_parent()
+	if parent_node == null:
+		return
+	var player_3d := AudioStreamPlayer3D.new()
+	if AudioServer.get_bus_index(&"SFX") >= 0:
+		player_3d.bus = &"SFX"
+	player_3d.stream = stream
 	player_3d.volume_db = final_volume_db
 	player_3d.max_db = maxf(3.0, final_volume_db + 3.0)
 	player_3d.max_distance = sfx_max_distance
 	player_3d.unit_size = 6.0
-	if sfx_pitch_variation > 0.001:
-		player_3d.pitch_scale = clampf(1.0 + randf_range(-sfx_pitch_variation, sfx_pitch_variation), 0.5, 2.0)
+	player_3d.pitch_scale = pitch_val
 	parent_node.add_child(player_3d)
-	if is_instance_valid(_owner_node):
-		player_3d.global_position = _owner_node.global_position
+	player_3d.global_position = sound_pos
 	player_3d.finished.connect(player_3d.queue_free)
 	player_3d.play()

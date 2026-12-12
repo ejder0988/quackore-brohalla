@@ -19,11 +19,14 @@ func _ready() -> void:
 	max_hp = maxf(0.1, max_hp)
 	current_hp = max_hp
 	is_dead = false
+	set_physics_process(false)
 
 
 func _physics_process(delta: float) -> void:
 	if _invulnerable_timer > 0.0:
 		_invulnerable_timer = maxf(0.0, _invulnerable_timer - delta)
+	if _invulnerable_timer <= 0.0:
+		set_physics_process(false)
 
 
 func initialize(p_max_hp: float, p_faction_id: int) -> void:
@@ -41,6 +44,8 @@ func set_faction_id(new_faction_id: int) -> void:
 
 func set_invulnerable(duration: float) -> void:
 	_invulnerable_timer = maxf(_invulnerable_timer, duration)
+	if _invulnerable_timer > 0.0:
+		set_physics_process(true)
 
 
 func is_invulnerable() -> bool:
@@ -92,9 +97,12 @@ func increase_max_hp(delta_amount: float, fill_gained_capacity: bool = true) -> 
 	set_max_hp(max_hp + delta_amount, fill_gained_capacity)
 
 
-func reset_health() -> void:
+func reset_health(custom_hp: float = -1.0) -> void:
 	is_dead = false
-	current_hp = max_hp
+	if custom_hp > 0.0:
+		current_hp = clampf(custom_hp, 1.0, max_hp)
+	else:
+		current_hp = max_hp
 	last_attacker = null
 	health_changed.emit(current_hp, max_hp)
 

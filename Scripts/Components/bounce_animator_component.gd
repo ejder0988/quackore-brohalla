@@ -27,6 +27,14 @@ signal step_landed(strength: float)
 @export_range(0.5, 5.0, 0.1) var idle_breath_speed: float = 2.4
 @export_range(0.0, 0.12, 0.005) var idle_breath_amount: float = 0.04
 
+@export_group("Zıplama (Jump) Bounce Animasyonu")
+@export var enable_jump_bounce: bool = true
+@export_range(0.05, 0.50, 0.01) var jump_takeoff_stretch: float = 0.28
+@export_range(0.05, 0.45, 0.01) var jump_air_stretch_max: float = 0.20
+@export_range(0.05, 0.50, 0.01) var jump_land_squash: float = 0.30
+@export_range(0.08, 0.45, 0.01) var jump_land_duration: float = 0.22
+@export_range(0.2, 2.5, 0.05) var jump_dust_multiplier: float = 1.35
+
 var is_moving: bool = false
 var is_action_override: bool = false
 
@@ -37,6 +45,10 @@ var _idle_time: float = 0.0
 var _current_hop_y: float = 0.0
 var _current_scale_mult: Vector3 = Vector3.ONE
 var _was_moving: bool = false
+var _was_on_floor: bool = true
+var _peak_fall_speed: float = 0.0
+var _land_bounce_timer: float = 0.0
+var _land_bounce_intensity: float = 0.0
 var _pending_stop_landing_dust: bool = false
 var _pending_stop_landing_strength: float = 0.0
 
@@ -67,6 +79,10 @@ func set_enabled(value: bool) -> void:
 func reset_state() -> void:
 	is_moving = false
 	_was_moving = false
+	_was_on_floor = true
+	_peak_fall_speed = 0.0
+	_land_bounce_timer = 0.0
+	_land_bounce_intensity = 0.0
 	_walk_phase = 0.0
 	_current_hop_y = 0.0
 	_current_scale_mult = Vector3.ONE
@@ -104,7 +120,32 @@ func _process(delta: float) -> void:
 	var on_floor: bool = _body.is_on_floor()
 	is_moving = on_floor and horizontal_speed >= move_speed_threshold
 
-	if is_moving and not is_action_override:
+	if enable_jump_bounce and not is_action_override:
+		# Zıplama başlangıcı (Takeoff): yerden ayrıldığı an dikey esneme + toz
+		if _was_on_floor and not on_floor and _body.velocity.y > 0.5:
+			_land_bounce_timer = 0.0
+			_peak_fall_speed = 0.0
+			_current_hop_y = 0.0
+			var sy_takeoff: float = 1.0 + jump_takeoff_stretch
+			var sx_takeoff: float = 1.0 - jump_takeoff_stretch * 0.65
+			_current_scale_mult = Vector3(sx_takeoff, sy_takeoff, 1.0)
+			step_landed.emit(dust_strength * jump_dust_multiplier)
+		# Yere iniş (Landing): havadan yere değdiği an güçlü squash + elastik toparlanma + toz
+		elif not _was_on_floor and on_floor:
+			var impact: float = clampf(_peak_fall_speed / 5.5, 0.45, 1.15)
+			_land_bounce_intensity = impact
+			_land_bounce_timer = jump_land_duration
+			_peak_fall_speed = 0.0
+			_current_hop_y = 0.0
+			step_landed.emit(dust_strength * jump_dust_multiplier * impact)
+
+	if not on_floor and enable_jump_bounce and not is_action_override:
+		_pending_stop_landing_dust = false
+		_update_airborne_bounce(delta)
+	elif _land_bounce_timer > 0.0 and enable_jump_bounce and not is_action_override:
+		_pending_stop_landing_dust = false
+		_update_landing_bounce(delta)
+	elif is_moving and not is_action_override:
 		_pending_stop_landing_dust = false
 		_update_walk_cycle(delta, horizontal_speed, on_floor)
 	else:
@@ -124,7 +165,46 @@ func _process(delta: float) -> void:
 		_update_idle_or_settle(delta, on_floor)
 
 	_was_moving = is_moving
+	_was_on_floor = on_floor
 	_apply_visual_transform()
+
+
+func _update_airborne_bounce(delta: float) -> void:
+	_walk_phase = 0.0
+	_current_hop_y = move_toward(_current_hop_y, 0.0, settle_speed * delta)
+	var vy: float = _body.velocity.y
+	if vy < 0.0:
+		_peak_fall_speed = maxf(_peak_fall_speed, -vy)
+
+	# Yükselirken ve düşerken hıza göre dikey esneme, tepe noktasında (vy ≈ 0) hafif toparlanma
+	var speed_ratio: float = clampf(absf(vy) / 5.0, 0.0, 1.0)
+	var stretch: float = jump_air_stretch_max * speed_ratio
+	var target_scale := Vector3(1.0 - stretch * 0.58, 1.0 + stretch, 1.0)
+	_current_scale_mult = _current_scale_mult.move_toward(target_scale, settle_speed * 1.15 * delta)
+
+
+func _update_landing_bounce(delta: float) -> void:
+	_walk_phase = 0.0
+	_current_hop_y = 0.0
+	_land_bounce_timer = maxf(0.0, _land_bounce_timer - delta)
+	var duration: float = maxf(0.01, jump_land_duration)
+	var progress: float = 1.0 - (_land_bounce_timer / duration)
+
+	# İlk yarıda güçlü bastırma (squash), ikinci yarıda hafif elastik esneme (rebound)
+	var sy: float = 1.0
+	var sx: float = 1.0
+	if progress < 0.55:
+		var t: float = progress / 0.55
+		var squash: float = sin(t * PI) * jump_land_squash * _land_bounce_intensity
+		sy = 1.0 - squash
+		sx = 1.0 + squash * 0.78
+	else:
+		var t: float = (progress - 0.55) / 0.45
+		var rebound: float = sin(t * PI) * jump_land_squash * 0.28 * _land_bounce_intensity
+		sy = 1.0 + rebound
+		sx = 1.0 - rebound * 0.55
+
+	_current_scale_mult = Vector3(sx, sy, 1.0)
 
 
 func _update_walk_cycle(delta: float, horizontal_speed: float, on_floor: bool) -> void:

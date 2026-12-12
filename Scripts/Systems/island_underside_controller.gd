@@ -44,8 +44,8 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 		if is_node_ready():
 			_update_sync_process()
 
-## Oyun çalışırken GridMap değişirse otomatik güncelle.
-@export var auto_sync_at_runtime: bool = true:
+## Oyun çalışırken GridMap değişirse otomatik güncelle (varsayılan kapalı: çalışma zamanında sıfır tarama maliyeti).
+@export var auto_sync_at_runtime: bool = false:
 	set(value):
 		auto_sync_at_runtime = value
 		if is_node_ready():
@@ -583,29 +583,40 @@ func rebuild() -> void:
 			if not solid_grid_cells.has(v_pos):
 				occupied_voxels[v_pos] = true
 
-	# 3. Hollow Shell Optimizasyonu: sadece dışarıdan görünür blokları MultiMesh'e ekle
+	# 3. Yüzey Kırpmalı Tek Birleşik ArrayMesh (Face-Culled Voxel Mesh):
+	# Yalnızca dışa açık tek tek yüzleri üretir; gömülü üst ve iç yüzleri çizmez (~%70 daha az üçgen).
 	var theme: IslandUndersideTheme = _get_active_theme()
-	var block_xforms: Array[Transform3D] = []
-	var block_colors: Array[Color] = []
-	var cell_basis: Basis = Basis.IDENTITY.scaled(cell_size)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var emitted_faces: int = 0
+	var half_cell: Vector3 = cell_size * 0.5
+	var grid_rot_normal: Basis = grid_to_local.basis.orthonormalized()
+
+	var tint_top := Color(1.06, 1.05, 1.04, 1.0)
+	var tint_side_x := Color(0.92 * 0.94, 0.91 * 0.94, 0.94 * 0.94, 1.0)
+	var tint_side_z := Color(0.92 * 1.02, 0.91 * 1.02, 0.94 * 1.02, 1.0)
+	var tint_bottom := Color(0.72, 0.70, 0.78, 1.0)
+
+	var n_up: Vector3 = (grid_rot_normal * Vector3.UP).normalized()
+	var n_down: Vector3 = (grid_rot_normal * Vector3.DOWN).normalized()
+	var n_right: Vector3 = (grid_rot_normal * Vector3.RIGHT).normalized()
+	var n_left: Vector3 = (grid_rot_normal * Vector3.LEFT).normalized()
+	var n_back: Vector3 = (grid_rot_normal * Vector3.BACK).normalized()
+	var n_forward: Vector3 = (grid_rot_normal * Vector3.FORWARD).normalized()
 
 	for v_key: Vector3i in occupied_voxels.keys():
-		var exposed: bool = (
-			not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x + 1, v_key.y, v_key.z))
-			or not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x - 1, v_key.y, v_key.z))
-			or not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y, v_key.z + 1))
-			or not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y, v_key.z - 1))
-			or not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y - 1, v_key.z))
-		)
-		if not exposed:
+		var open_px: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x + 1, v_key.y, v_key.z))
+		var open_nx: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x - 1, v_key.y, v_key.z))
+		var open_pz: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y, v_key.z + 1))
+		var open_nz: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y, v_key.z - 1))
+		var open_ny: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y - 1, v_key.z))
+		var open_py: bool = not _is_voxel_filled(occupied_voxels, solid_grid_cells, Vector3i(v_key.x, v_key.y + 1, v_key.z))
+		if not (open_px or open_nx or open_pz or open_nz or open_ny or open_py):
 			continue
-
-		var cell_local_pos: Vector3 = _cell_to_grid_local(grid_map, v_key)
-		block_xforms.append(grid_to_local * Transform3D(cell_basis, cell_local_pos))
 
 		var col_key := Vector2i(v_key.x, v_key.z)
 		var base_y: int = int(col_min_y[col_key])
-		var below_idx: int = base_y - v_key.y # 1 = ilk alt katman, büyüdükçe derinleşir
+		var below_idx: int = base_y - v_key.y
 		var depth_t: float = clampf(float(below_idx - 1) / maxf(1.0, max_depth_f - 1.0), 0.0, 1.0)
 		var jitter: float = _hash_2d_scalar(v_key.x * 31 + v_key.y * 17, v_key.z * 23, underside_seed)
 
@@ -618,19 +629,50 @@ func rebuild() -> void:
 			c = theme.color_stone_deep.lerp(theme.color_stone_tip, depth_t * 0.75 + jitter * 0.25)
 			if jitter > 0.80:
 				c = c.lerp(theme.color_stone_accent, 0.45)
-		block_colors.append(c)
 
-	if block_xforms.is_empty():
+		var center: Vector3 = _cell_to_grid_local(grid_map, v_key)
+		var x0: float = center.x - half_cell.x
+		var x1: float = center.x + half_cell.x
+		var y0: float = center.y - half_cell.y
+		var y1: float = center.y + half_cell.y
+		var z0: float = center.z - half_cell.z
+		var z1: float = center.z + half_cell.z
+
+		if open_py:
+			var col_t := Color(c.r * tint_top.r, c.g * tint_top.g, c.b * tint_top.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x0, y1, z0), grid_to_local * Vector3(x1, y1, z0), grid_to_local * Vector3(x1, y1, z1), grid_to_local * Vector3(x0, y1, z1), n_up, col_t, 0.0, 0.0)
+			emitted_faces += 1
+		if open_ny:
+			var col_b := Color(c.r * tint_bottom.r, c.g * tint_bottom.g, c.b * tint_bottom.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x0, y0, z1), grid_to_local * Vector3(x1, y0, z1), grid_to_local * Vector3(x1, y0, z0), grid_to_local * Vector3(x0, y0, z0), n_down, col_b, 1.0, 1.0)
+			emitted_faces += 1
+		if open_px:
+			var col_sx := Color(c.r * tint_side_x.r, c.g * tint_side_x.g, c.b * tint_side_x.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x1, y1, z1), grid_to_local * Vector3(x1, y1, z0), grid_to_local * Vector3(x1, y0, z0), grid_to_local * Vector3(x1, y0, z1), n_right, col_sx, 0.0, 1.0)
+			emitted_faces += 1
+		if open_nx:
+			var col_sx2 := Color(c.r * tint_side_x.r, c.g * tint_side_x.g, c.b * tint_side_x.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x0, y1, z0), grid_to_local * Vector3(x0, y1, z1), grid_to_local * Vector3(x0, y0, z1), grid_to_local * Vector3(x0, y0, z0), n_left, col_sx2, 0.0, 1.0)
+			emitted_faces += 1
+		if open_pz:
+			var col_sz := Color(c.r * tint_side_z.r, c.g * tint_side_z.g, c.b * tint_side_z.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x0, y1, z1), grid_to_local * Vector3(x1, y1, z1), grid_to_local * Vector3(x1, y0, z1), grid_to_local * Vector3(x0, y0, z1), n_back, col_sz, 0.0, 1.0)
+			emitted_faces += 1
+		if open_nz:
+			var col_sz2 := Color(c.r * tint_side_z.r, c.g * tint_side_z.g, c.b * tint_side_z.b, 1.0)
+			_add_oriented_quad(st, grid_to_local * Vector3(x1, y1, z0), grid_to_local * Vector3(x0, y1, z0), grid_to_local * Vector3(x0, y0, z0), grid_to_local * Vector3(x1, y0, z0), n_forward, col_sz2, 0.0, 1.0)
+			emitted_faces += 1
+
+	if emitted_faces == 0:
 		_underside_blocks.multimesh = null
 	else:
+		var merged_mesh: ArrayMesh = st.commit()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = _unit_cube_mesh
-		mm.instance_count = block_xforms.size()
-		for i: int in range(block_xforms.size()):
-			mm.set_instance_transform(i, block_xforms[i])
-			mm.set_instance_color(i, block_colors[i])
+		mm.use_colors = false
+		mm.mesh = merged_mesh
+		mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D.IDENTITY)
 		_underside_blocks.multimesh = mm
 
 	# 4. Ada kenarlarından sarkan stilize sarmaşıklar ve kopan küçük kaya parçacıkları

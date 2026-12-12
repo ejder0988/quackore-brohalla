@@ -1,6 +1,6 @@
 [gd_scene format=4 uid="uid://dfyt3r8yy5ftl"]
 
-[ext_resource type="Material" path="res://Resources/Materials/ground_detail_material.tres" id="2_ground_detail"]
+[ext_resource type="Material" uid="uid://cd43j2jsbkjan" path="res://Resources/Materials/ground_detail_material.tres" id="2_ground_detail"]
 
 [sub_resource type="ArrayMesh" id="ArrayMesh_151v2"]
 _surfaces = [{
@@ -35,7 +35,8 @@ blend_shape_mode = 0
 shadow_mesh = SubResource("ArrayMesh_151v2")
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_vgpcy"]
-size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_vgpcy"]
 
 [node name="Blocks" type="Node3D" unique_id=566766142]
 
@@ -46,3 +47,7 @@ mesh = SubResource("ArrayMesh_fv2lf")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Grass/StaticBody3D" unique_id=1027783300]
 shape = SubResource("BoxShape3D_vgpcy")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=407983228]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1.0063431)
+mesh = SubResource("BoxMesh_vgpcy")

@@ -103,7 +103,7 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_sun_light()
 
-@export_range(10.0, 150.0, 1.0, "suffix:m") var shadow_max_distance: float = 32.0:
+@export_range(10.0, 150.0, 1.0, "suffix:m") var shadow_max_distance: float = 26.0:
 	set(value):
 		shadow_max_distance = value
 		if is_node_ready():
@@ -806,9 +806,9 @@ func _process(delta: float) -> void:
 	else:
 		_runtime_time_of_day = fposmod(_runtime_time_of_day + step, 1.0)
 
-	# Güneş dönüşünü saniyede ~15 kez güncelle: gökyüzü radiance haritasını her karede yeniden çizmez.
+	# Güneş dönüşünü saniyede 4 kez güncelle (180 sn döngüde ~0.08° adım): gökyüzü radiance ve gölge yükünü azaltır.
 	_sun_update_accum += delta
-	if _sun_update_accum >= 0.066:
+	if _sun_update_accum >= 0.25:
 		_sun_update_accum = 0.0
 		_apply_dynamic_sun_frame()
 

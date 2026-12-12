@@ -564,6 +564,9 @@ func _on_particles_toggled(enabled: bool) -> void:
 		return
 	StepDustComponent.particles_globally_enabled = enabled
 	CombatEffects.particles_globally_enabled = enabled
+	if not enabled:
+		StepDustComponent.stop_all_pooled_emitters()
+		CombatEffects.stop_all_pooled_particles()
 	if is_instance_valid(_lighting_rig):
 		if enabled and _lighting_rig.ambient_particle_amount <= 0:
 			_lighting_rig.ambient_particle_amount = 32
@@ -598,6 +601,7 @@ func _on_decals_toggled(enabled: bool) -> void:
 	if _syncing_ui:
 		return
 	_decals_visible = enabled
+	CombatEffects.set_blood_decals_visible(enabled)
 	var scene_root: Node = get_tree().current_scene
 	if scene_root == null:
 		return
