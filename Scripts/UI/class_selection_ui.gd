@@ -164,17 +164,22 @@ func _create_class_card(profile: UnitClassProfile, sheet: Texture2D, body_count:
 	desc_label.add_theme_color_override("font_color", Color(0.80, 0.85, 0.92, 1.0))
 	vbox.add_child(desc_label)
 
+	var block_text: String = (
+		"%%%d" % int(round(profile.auto_block_chance * 100.0))
+		if profile.can_block()
+		else "Yok"
+	)
 	var stats_label := Label.new()
 	stats_label.text = (
 		"Can: %d  |  Hız: %.1f\n"
 		+ "Hasar: %d  |  Bekleme: %.2fs\n"
-		+ "Blok: %%%d  |  Direnç: %%%d"
+		+ "Blok: %s  |  Direnç: %%%d"
 	) % [
 		int(round(profile.max_hp)),
 		profile.move_speed,
 		int(round(profile.damage)),
 		profile.attack_cooldown,
-		int(round(profile.auto_block_chance * 100.0)),
+		block_text,
 		int(round(profile.knockback_resistance * 100.0))
 	]
 	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -246,10 +251,10 @@ func _get_class_accent_color(class_type: UnitClassProfile.UnitClassType) -> Colo
 func _get_class_description(class_type: UnitClassProfile.UnitClassType) -> String:
 	match class_type:
 		UnitClassProfile.UnitClassType.SKINNY:
-			return "Yüksek hız, kaçış ve manevra avantajı, düşük can."
+			return "Yüksek hız, kaçış ve manevra avantajı, düşük can. Blok yapamaz."
 		UnitClassProfile.UnitClassType.MUSCULAR:
-			return "Yüksek yumruk hasarı, dengeli hız ve can."
+			return "Yüksek yumruk hasarı, dengeli hız ve can. Blok yapamaz."
 		UnitClassProfile.UnitClassType.FAT:
-			return "Çok yüksek can, güçlü blok ve geri itme direnci, yavaş hız."
+			return "Çok yüksek can, blok yapabilen TEK sınıf, geri itme direnci, yavaş hız."
 		_:
 			return "Dengeli başlangıç sınıfı."

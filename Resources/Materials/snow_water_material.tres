@@ -1,0 +1,7 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://d0a6s7lnyxk7b"]
+
+[ext_resource type="Shader" uid="uid://bnqadyh4po0tc" path="res://Shaders/stylized_water.gdshader" id="1_water"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_water")

@@ -26,6 +26,11 @@ enum BotState {
 @export var local_threat_radius: float = 6.5
 @export var squad_rally_radius: float = 5.5
 
+@export_group("Taktik Portal Kullanımı")
+@export var use_tactical_portals: bool = true
+@export var portal_evade_seek_radius: float = 9.0
+@export var portal_ambush_shortcut_min_gain: float = 4.5
+
 var current_bot_state: BotState = BotState.ROAM
 var active_target: Node3D = null
 var evade_threat: Node3D = null
@@ -41,6 +46,7 @@ var _wall_probe_timer: float = 0.0
 var _cached_wall_ahead: bool = false
 var _has_evade_centroid: bool = false
 var _evade_centroid: Vector3 = Vector3.ZERO
+var _portal_manager: PortalManager = null
 
 
 func setup(owner_unit: Unit, health_component: HealthComponent) -> void:
@@ -242,6 +248,15 @@ func _compute_evade_velocity(move_speed: float) -> Vector3:
 
 	var my_pos: Vector3 = _owner_unit.global_position
 	var threat_pos: Vector3 = _evade_centroid if _has_evade_centroid else evade_threat.global_position
+
+	# Kaçış sırasında yakında güvenli çıkışlı taktik portal varsa ona yönel
+	if use_tactical_portals:
+		var escape_portal: Portal3D = _find_escape_portal(my_pos, threat_pos)
+		if escape_portal != null:
+			var to_portal: Vector3 = _horizontal_delta(my_pos, escape_portal.global_position)
+			if to_portal.length_squared() > 0.04:
+				return to_portal.normalized() * move_speed
+
 	var away: Vector3 = _horizontal_delta(threat_pos, my_pos)
 	if away.length_squared() < 0.0001:
 		away = Vector3.RIGHT
@@ -290,6 +305,14 @@ func _compute_engage_velocity(target: Node3D, move_speed: float, attack_range: f
 		if regroup_vel != Vector3.ZERO:
 			SquadManager.release_attack_slot(_owner_unit)
 			return regroup_vel
+
+	# Pusu / hızlı kuşatma: Hedef uzaktaysa ve taktik portal yolu belirgin şekilde kısaltıyorsa portaldan geç
+	if current_bot_state == BotState.HUNT_RIVAL and use_tactical_portals and dist > 9.0:
+		var ambush_portal: Portal3D = _find_ambush_portal(my_pos, target.global_position, dist)
+		if ambush_portal != null:
+			var to_portal: Vector3 = _horizontal_delta(my_pos, ambush_portal.global_position)
+			if to_portal.length_squared() > 0.04:
+				return to_portal.normalized() * move_speed
 
 	# Tüm liderler (Oyuncu + Rakip Bot liderleri) için evrensel anti-dogpile slot kuralı.
 	if SquadManager.is_faction_leader_node(target):
@@ -566,3 +589,66 @@ func _horizontal_delta(from_pos: Vector3, to_pos: Vector3) -> Vector3:
 	var diff: Vector3 = to_pos - from_pos
 	diff.y = 0.0
 	return diff
+
+
+func _resolve_portal_manager() -> PortalManager:
+	if is_instance_valid(_portal_manager):
+		return _portal_manager
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	var node: Node = tree.get_first_node_in_group("portal_manager")
+	if node is PortalManager:
+		_portal_manager = node as PortalManager
+	return _portal_manager
+
+
+func _find_escape_portal(my_pos: Vector3, threat_pos: Vector3) -> Portal3D:
+	var pm: PortalManager = _resolve_portal_manager()
+	if pm == null or pm.is_actor_on_cooldown(_owner_unit):
+		return null
+	var current_threat_dist: float = _horizontal_delta(my_pos, threat_pos).length()
+	var best: Portal3D = null
+	var best_score: float = -INF
+
+	for portal: Portal3D in pm.get_tactical_portals():
+		if not is_instance_valid(portal.linked_portal):
+			continue
+		var dist_to_portal: float = _horizontal_delta(my_pos, portal.global_position).length()
+		if dist_to_portal > portal_evade_seek_radius:
+			continue
+		var exit_threat_dist: float = _horizontal_delta(portal.linked_portal.global_position, threat_pos).length()
+		if exit_threat_dist < current_threat_dist + 3.5:
+			continue
+		# Portal tehdidin tam üstünde olmasın
+		var portal_threat_dist: float = _horizontal_delta(portal.global_position, threat_pos).length()
+		if portal_threat_dist < dist_to_portal * 0.75:
+			continue
+		var score: float = (exit_threat_dist - current_threat_dist) - dist_to_portal * 1.15
+		if score > best_score:
+			best_score = score
+			best = portal
+
+	return best
+
+
+func _find_ambush_portal(my_pos: Vector3, target_pos: Vector3, direct_dist: float) -> Portal3D:
+	var pm: PortalManager = _resolve_portal_manager()
+	if pm == null or pm.is_actor_on_cooldown(_owner_unit):
+		return null
+	var best: Portal3D = null
+	var best_total_dist: float = direct_dist - portal_ambush_shortcut_min_gain
+
+	for portal: Portal3D in pm.get_tactical_portals():
+		if not is_instance_valid(portal.linked_portal):
+			continue
+		var dist_to_portal: float = _horizontal_delta(my_pos, portal.global_position).length()
+		if dist_to_portal > 9.5:
+			continue
+		var exit_to_target: float = _horizontal_delta(portal.linked_portal.global_position, target_pos).length()
+		var via_portal_dist: float = dist_to_portal + exit_to_target
+		if via_portal_dist < best_total_dist:
+			best_total_dist = via_portal_dist
+			best = portal
+
+	return best

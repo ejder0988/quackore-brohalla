@@ -1,11 +1,13 @@
 [gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://c4q8nbimn1cb8"]
 
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
+[ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 
 [resource]
 script = ExtResource("1_profile")
 class_type = 2
 display_name = "Şişman"
+punch_animation = ExtResource("2_punch_clip")
 max_hp = 175.0
 move_speed = 2.9
 damage = 13.0

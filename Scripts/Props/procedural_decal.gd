@@ -83,6 +83,21 @@ func _ready() -> void:
 	_rebuild_textures()
 
 
+func _notification(what: int) -> void:
+	if not Engine.is_editor_hint():
+		return
+	if what == NOTIFICATION_EDITOR_PRE_SAVE:
+		# Prosedürel üretilen ImageTexture'ların .tscn içine büyük ikili veri olarak gömülmesini engelle.
+		if custom_albedo_texture == null:
+			texture_albedo = null
+		if custom_orm_texture == null:
+			texture_orm = null
+		if custom_normal_texture == null:
+			texture_normal = null
+	elif what == NOTIFICATION_EDITOR_POST_SAVE:
+		_rebuild_textures()
+
+
 func _rebuild_textures() -> void:
 	if custom_albedo_texture != null:
 		texture_albedo = custom_albedo_texture

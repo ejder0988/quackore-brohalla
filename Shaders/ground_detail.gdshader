@@ -11,6 +11,8 @@ global uniform vec4 global_cloud_wind_sun;
 
 group_uniforms BaseSurface;
 uniform sampler2D albedo_texture : source_color, filter_nearest, repeat_enable;
+uniform bool use_side_texture = false;
+uniform sampler2D side_texture : source_color, filter_nearest, repeat_enable;
 uniform vec4 base_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float base_roughness : hint_range(0.0, 1.0, 0.02) = 0.72;
 uniform float base_specular : hint_range(0.0, 1.0, 0.02) = 0.25;
@@ -76,7 +78,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 col = texture(albedo_texture, UV).rgb * base_tint.rgb;
+	vec3 top_col = texture(albedo_texture, UV).rgb;
+	vec3 base_col = use_side_texture ? mix(texture(side_texture, UV).rgb, top_col, v_masks.x) : top_col;
+	vec3 col = base_col * base_tint.rgb;
 
 	// İki oktavlı dünya uzayı makro gürültüsü (128x128 önbellek dostu doku)
 	float n_large = texture(macro_noise, v_macro_uv1).r;

@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Props/biome_weather_particles.gd" id="1_weather"]
+
+[node name="RainforestRain" type="GPUParticles3D"]
+layers = 4
+cast_shadow = 0
+script = ExtResource("1_weather")

@@ -44,6 +44,30 @@ enum Pose {
 
 @export var auto_detect_square_frames: bool = false
 
+@export_group("Poz Animasyonları (Opsiyonel, Kare Kare)")
+## Atanırsa ilgili poz tek kare yerine bu klipten kare kare oynatılır.
+## Sınıf profili (UnitClassProfile) atandığında apply_class_animations() ile otomatik doldurulur.
+@export var idle_animation: SpriteAnimationClip = null:
+	set(value):
+		idle_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
+@export var punch_animation: SpriteAnimationClip = null:
+	set(value):
+		punch_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
+@export var block_animation: SpriteAnimationClip = null:
+	set(value):
+		block_animation = value
+		if is_node_ready():
+			_restart_pose_animation_state()
+			_refresh_sprite_frame()
+
 @export_group("2.5D Işıklandırma ve Gölge (HD-2D)")
 @export var shaded: bool = true:
 	set(value):
@@ -105,6 +129,11 @@ var _bounce_scale_mult: Vector3 = Vector3.ONE
 var _shake_timer: float = 0.0
 var _shake_intensity: float = 0.0
 
+var _anim_clip: SpriteAnimationClip = null
+var _anim_time: float = 0.0
+var _anim_frame: int = 0
+var _anim_frame_count: int = 1
+
 var _lunge_tween: Tween = null
 var _flash_tween: Tween = null
 var _scale_tween: Tween = null
@@ -127,6 +156,7 @@ func _process(delta: float) -> void:
 		return
 
 	_update_camera_relative_flip()
+	_advance_pose_animation(delta)
 
 	if _shake_timer > 0.0:
 		_shake_timer = maxf(0.0, _shake_timer - delta)
@@ -181,10 +211,39 @@ func set_base_tint(color: Color) -> void:
 
 func set_pose(pose: Pose) -> void:
 	if current_pose == pose and is_instance_valid(_sprite):
-		_refresh_sprite_frame()
+		if _anim_clip == null:
+			_refresh_sprite_frame()
 		return
 	current_pose = pose
+	_restart_pose_animation_state()
 	_refresh_sprite_frame()
+
+
+## Aynı poz tekrar tetiklendiğinde (örn. art arda yumruk) animasyonu baştan oynatır.
+func restart_pose_animation() -> void:
+	_restart_pose_animation_state()
+	_refresh_sprite_frame()
+
+
+## Sınıf profilindeki poz animasyonlarını uygular; profilde klip yoksa statik kareye döner.
+func apply_class_animations(profile: UnitClassProfile) -> void:
+	if profile == null:
+		return
+	idle_animation = profile.idle_animation
+	punch_animation = profile.punch_animation
+	block_animation = profile.block_animation
+
+
+func has_pose_animation(pose: Pose) -> bool:
+	return _resolve_clip_for_pose(pose) != null
+
+
+## Poz için atanmış klibin toplam süresi (yoksa 0).
+func get_pose_animation_length(pose: Pose) -> float:
+	var clip: SpriteAnimationClip = _resolve_clip_for_pose(pose)
+	if clip == null:
+		return 0.0
+	return clip.get_duration()
 
 
 func set_facing_dir(dir_xz: Vector3) -> void:
@@ -475,9 +534,60 @@ func _sync_normal_map_material() -> void:
 	_sprite.material_override = _normal_override_material
 
 
+func _resolve_clip_for_pose(pose: Pose) -> SpriteAnimationClip:
+	var clip: SpriteAnimationClip = null
+	match pose:
+		Pose.IDLE:
+			clip = idle_animation
+		Pose.PUNCH:
+			clip = punch_animation
+		Pose.BLOCK:
+			clip = block_animation
+	if clip != null and clip.is_valid_clip():
+		return clip
+	return null
+
+
+func _restart_pose_animation_state() -> void:
+	_anim_time = 0.0
+	_anim_frame = 0
+
+
+func _advance_pose_animation(delta: float) -> void:
+	if _anim_clip == null or _anim_frame_count <= 1:
+		return
+	_anim_time += delta
+	var raw_frame: int = int(floor(_anim_time * maxf(1.0, _anim_clip.fps)))
+	var new_frame: int
+	if _anim_clip.loop:
+		new_frame = raw_frame % _anim_frame_count
+	elif raw_frame >= _anim_frame_count:
+		new_frame = _anim_frame_count - 1 if _anim_clip.hold_last_frame else 0
+	else:
+		new_frame = raw_frame
+	if new_frame != _anim_frame:
+		_anim_frame = new_frame
+		if _sprite.hframes == _anim_frame_count:
+			_sprite.frame = clampi(_anim_frame, 0, _anim_frame_count - 1)
+
+
 func _refresh_sprite_frame() -> void:
 	if not is_instance_valid(_sprite):
 		return
+
+	var clip: SpriteAnimationClip = _resolve_clip_for_pose(current_pose)
+	_anim_clip = clip
+	if clip != null:
+		_anim_frame_count = maxi(1, clip.get_frame_count())
+		if _sprite.texture != clip.sheet:
+			_sprite.texture = clip.sheet
+			_enforce_pixel_billboard()
+		_sprite.frame = 0
+		_sprite.vframes = 1
+		_sprite.hframes = _anim_frame_count
+		_sprite.frame = clampi(_anim_frame, 0, _anim_frame_count - 1)
+		return
+	_anim_frame_count = 1
 
 	var sheet: Texture2D = _resolve_sheet_for_pose(current_pose)
 	if sheet == null:
@@ -497,6 +607,7 @@ func _refresh_sprite_frame() -> void:
 		else:
 			frames_x = maxi(1, body_count)
 
+	_sprite.frame = 0
 	_sprite.vframes = 1
 	_sprite.hframes = frames_x
 	_sprite.frame = clampi(body_index, 0, frames_x - 1)

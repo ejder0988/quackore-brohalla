@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="SpriteAnimationClip" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/sprite_animation_clip.gd" id="1_clip"]
+[ext_resource type="Texture2D" uid="uid://dra2o6xsfk7pm" path="res://Sprites/Character/normal man hit.png" id="2_hit"]
+
+[resource]
+script = ExtResource("1_clip")
+sheet = ExtResource("2_hit")
+frame_count = 4
+fps = 18.0
+loop = false
+hold_last_frame = true

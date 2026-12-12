@@ -14,6 +14,12 @@ enum UnitClassType {
 @export_group("Vücut Kare İndeksleri (Sırasız)")
 @export var frame_indices: Array[int] = []
 
+@export_group("Poz Animasyonları (Opsiyonel)")
+## Atanan pozlar tek kare yerine kare kare animasyon olarak oynatılır.
+@export var idle_animation: SpriteAnimationClip = null
+@export var punch_animation: SpriteAnimationClip = null
+@export var block_animation: SpriteAnimationClip = null
+
 @export_group("Savaş ve Hareket İstatistikleri")
 @export var max_hp: float = 105.0
 @export var move_speed: float = 3.9
@@ -21,7 +27,8 @@ enum UnitClassType {
 @export var attack_cooldown: float = 1.25
 @export var attack_range: float = 1.9
 @export var detection_range: float = 7.5
-@export_range(0.0, 1.0) var auto_block_chance: float = 0.25
+## Yalnızca ŞİŞMAN (FAT) sınıfı blok yapabilir; diğer sınıflarda bu değer yok sayılır.
+@export_range(0.0, 1.0) var auto_block_chance: float = 0.0
 @export_range(0.0, 1.0) var knockback_resistance: float = 0.20
 @export var knockback_dealt_multiplier: float = 1.0
 @export_range(0.0, 1.0) var flee_hp_ratio: float = 0.15
@@ -36,6 +43,15 @@ enum UnitClassType {
 @export_range(0.2, 5.0, 0.05) var dust_velocity: float = 1.4
 @export_range(0.05, 1.2, 0.02) var dust_emission_radius: float = 0.24
 @export var dust_heavy_ring: bool = false
+
+
+func can_block() -> bool:
+	return class_type == UnitClassType.FAT
+
+
+## Sınıf kuralı uygulanmış (şişman değilse 0) otomatik blok şansı.
+func get_effective_auto_block_chance() -> float:
+	return auto_block_chance if can_block() else 0.0
 
 
 func pick_random_body_index(body_count: int) -> int:
@@ -67,6 +83,9 @@ func create_unit_stats() -> UnitStats:
 static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 	var profile := UnitClassProfile.new()
 	profile.class_type = p_type
+	var default_punch_clip: SpriteAnimationClip = load("res://Resources/Animations/normal_man_hit_clip.tres") as SpriteAnimationClip
+	if default_punch_clip != null:
+		profile.punch_animation = default_punch_clip
 
 	match p_type:
 		UnitClassType.SKINNY:
@@ -77,7 +96,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 1.05
 			profile.attack_range = 1.75
 			profile.detection_range = 8.0
-			profile.auto_block_chance = 0.18
+			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.0
 			profile.knockback_dealt_multiplier = 0.85
 			profile.flee_hp_ratio = 0.45
@@ -98,7 +117,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 1.25
 			profile.attack_range = 1.9
 			profile.detection_range = 7.5
-			profile.auto_block_chance = 0.26
+			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.25
 			profile.knockback_dealt_multiplier = 1.35
 			profile.flee_hp_ratio = 0.15
@@ -140,7 +159,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 0.85
 			profile.attack_range = 1.95
 			profile.detection_range = 7.5
-			profile.auto_block_chance = 0.22
+			profile.auto_block_chance = 0.0
 			profile.knockback_resistance = 0.15
 			profile.knockback_dealt_multiplier = 1.0
 			profile.flee_hp_ratio = 0.15

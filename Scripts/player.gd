@@ -18,6 +18,12 @@ signal leader_transferred(new_position: Vector3, remaining_members: int)
 @export var transfer_invulnerability_time: float = 0.55
 @export var knockback_decay: float = 16.0
 
+@export_group("Ordu Odak Emri (Mouse)")
+@export var enable_mouse_focus_command: bool = true
+@export var focus_pick_radius: float = 1.35
+@export var focus_leash_bonus: float = 3.0
+@export var focus_max_distance_from_player: float = 18.0
+
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var camera_pivot_y: Node3D = $CameraPivotY
 @onready var camera_3d: Camera3D = $CameraPivotY/CameraPivotX/Camera3D
@@ -35,6 +41,8 @@ var is_game_over: bool = false
 var facing_dir: Vector3 = Vector3.RIGHT
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
+var _is_focus_drag_held: bool = false
+var _focus_marker: FocusTargetMarker = null
 
 
 func _ready() -> void:
@@ -48,6 +56,7 @@ func _ready() -> void:
 
 	starting_class_profile = active_profile
 	stats = active_profile.create_unit_stats()
+	_apply_player_mutation_multipliers()
 	speed = active_profile.move_speed
 
 	if active_profile.class_type == UnitClassProfile.UnitClassType.NORMAL:
@@ -63,6 +72,7 @@ func _ready() -> void:
 			body_index = 0
 
 	body_visual.set_body_index(maxi(0, body_index))
+	body_visual.apply_class_animations(active_profile)
 	facing_indicator.show_indicator = show_facing_indicator
 
 	SquadManager.register_leader(faction_id, self, faction_color)
@@ -86,20 +96,52 @@ func _ready() -> void:
 	health_bar_3d.set_bar_color(faction_color)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
 
+	_setup_focus_command()
+
 
 func apply_class_profile(profile: UnitClassProfile) -> void:
 	if profile == null:
 		return
 	starting_class_profile = profile
 	stats = profile.create_unit_stats()
+	_apply_player_mutation_multipliers()
 	speed = profile.move_speed
 	if not profile.frame_indices.is_empty():
 		set_body_index(profile.pick_random_body_index(body_visual.body_count))
+	body_visual.apply_class_animations(profile)
 	health_component.initialize(stats.get_effective_max_hp(), faction_id)
 	melee_combat_component.setup(self, health_component, stats, body_visual, faction_id)
 	_apply_profile_to_components(profile)
 	melee_combat_component.pre_attack_windup = 0.0
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
+
+
+func _apply_player_mutation_multipliers() -> void:
+	if stats == null or not is_instance_valid(ProgressionManager):
+		return
+	ProgressionManager.apply_player_mutations_to_stats(stats)
+
+
+## Yeni mutasyon kartı seçildiğinde (örn. Mutasyon Odası başlangıcı) can oranını koruyarak yeniden hesaplar.
+func refresh_mutation_stats() -> void:
+	if stats == null or not is_instance_valid(health_component):
+		return
+	var ratio: float = health_component.get_health_ratio()
+	_apply_player_mutation_multipliers()
+	var new_max: float = stats.get_effective_max_hp()
+	health_component.max_hp = new_max
+	health_component.current_hp = clampf(new_max * ratio, 1.0, new_max)
+	health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.sync_detection_radius()
+
+
+## Taktik portaldan geçildiğinde PortalManager tarafından çağrılır.
+func on_portal_teleported() -> void:
+	velocity = Vector3.ZERO
+	_knockback_velocity = Vector3.ZERO
+	if is_instance_valid(bounce_animator):
+		bounce_animator.reset_state()
 
 
 func _apply_profile_to_components(profile: UnitClassProfile) -> void:
@@ -114,8 +156,195 @@ func _apply_profile_to_components(profile: UnitClassProfile) -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_focus_marker):
+		_focus_marker.queue_free()
+		_focus_marker = null
 	if is_instance_valid(SquadManager):
+		if SquadManager.focused_target_changed.is_connected(_on_focused_target_changed):
+			SquadManager.focused_target_changed.disconnect(_on_focused_target_changed)
+		if SquadManager.match_state_changed.is_connected(_on_focus_match_state_changed):
+			SquadManager.match_state_changed.disconnect(_on_focus_match_state_changed)
+		SquadManager.clear_focused_target(faction_id)
 		SquadManager.unregister_leader(faction_id, self)
+
+
+func _setup_focus_command() -> void:
+	if is_instance_valid(SquadManager):
+		SquadManager.set_focus_leash_bonus(faction_id, focus_leash_bonus)
+		if not SquadManager.focused_target_changed.is_connected(_on_focused_target_changed):
+			SquadManager.focused_target_changed.connect(_on_focused_target_changed)
+		if not SquadManager.match_state_changed.is_connected(_on_focus_match_state_changed):
+			SquadManager.match_state_changed.connect(_on_focus_match_state_changed)
+
+	_focus_marker = FocusTargetMarker.new()
+	_focus_marker.name = "FocusTargetMarker"
+	var parent_node: Node = get_parent()
+	if parent_node != null:
+		parent_node.call_deferred("add_child", _focus_marker)
+	else:
+		add_child(_focus_marker)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not enable_mouse_focus_command or is_game_over or not SquadManager.is_gameplay_active():
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if _is_pointer_over_ui():
+		if not mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_is_focus_drag_held = false
+		return
+
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		_is_focus_drag_held = mb.pressed
+		if mb.pressed:
+			_try_pick_focus_target(mb.position)
+	elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+		_is_focus_drag_held = false
+		SquadManager.clear_focused_target(faction_id)
+
+
+func _process(_delta: float) -> void:
+	if not enable_mouse_focus_command:
+		_is_focus_drag_held = false
+		if SquadManager.get_focused_target(faction_id) != null:
+			SquadManager.clear_focused_target(faction_id)
+		return
+
+	if is_game_over or not SquadManager.is_gameplay_active():
+		_is_focus_drag_held = false
+		return
+
+	SquadManager.set_focus_leash_bonus(faction_id, focus_leash_bonus)
+
+	if _is_focus_drag_held:
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_is_focus_drag_held = false
+		elif not _is_pointer_over_ui():
+			var vp: Viewport = get_viewport()
+			if vp != null:
+				_try_pick_focus_target(vp.get_mouse_position())
+
+	var current_focus: Node3D = SquadManager.get_focused_target(faction_id)
+	if current_focus != null:
+		var diff: Vector3 = current_focus.global_position - global_position
+		diff.y = 0.0
+		if diff.length_squared() > focus_max_distance_from_player * focus_max_distance_from_player:
+			SquadManager.clear_focused_target(faction_id)
+
+
+func _is_pointer_over_ui() -> bool:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return false
+	return vp.gui_get_hovered_control() != null
+
+
+func _try_pick_focus_target(screen_pos: Vector2) -> void:
+	var vp: Viewport = get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else camera_3d
+	if not is_instance_valid(cam):
+		return
+
+	var ray_origin: Vector3 = cam.project_ray_origin(screen_pos)
+	var ray_dir: Vector3 = cam.project_ray_normal(screen_pos)
+	if ray_dir.length_squared() < 0.0001:
+		return
+	ray_dir = ray_dir.normalized()
+
+	var world: World3D = get_world_3d()
+	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+
+	# 1. Doğrudan birim (layer 2) 3D raycast kontrolü
+	if space_state != null:
+		var unit_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			ray_origin,
+			ray_origin + ray_dir * 200.0,
+			2
+		)
+		unit_query.exclude = [get_rid()]
+		var unit_hit: Dictionary = space_state.intersect_ray(unit_query)
+		if not unit_hit.is_empty():
+			var collider: Node3D = unit_hit.get("collider") as Node3D
+			if _is_valid_focus_enemy(collider):
+				SquadManager.set_focused_target(faction_id, collider)
+				return
+
+	# 2. Zemin kesişimi (layer 1 raycast veya yatay düzlem fallback)
+	var has_ground_point: bool = false
+	var ground_point: Vector3 = Vector3.ZERO
+	if space_state != null:
+		var world_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			ray_origin,
+			ray_origin + ray_dir * 200.0,
+			1
+		)
+		var world_hit: Dictionary = space_state.intersect_ray(world_query)
+		if not world_hit.is_empty():
+			ground_point = world_hit.get("position") as Vector3
+			has_ground_point = true
+
+	if not has_ground_point:
+		var ground_plane := Plane(Vector3.UP, global_position.y - 0.45)
+		var plane_hit: Variant = ground_plane.intersects_ray(ray_origin, ray_dir)
+		if plane_hit is Vector3:
+			ground_point = plane_hit as Vector3
+			has_ground_point = true
+
+	# 3. Zemin kesişimi etrafında focus_pick_radius toleransıyla en yakın canlı düşmanı seç
+	var radius: float = maxf(0.25, focus_pick_radius)
+	var radius_sq: float = radius * radius
+	var best_enemy: Node3D = null
+	var best_score_sq: float = radius_sq
+
+	for cand: Node3D in SquadManager.get_all_combatants_cached():
+		if not _is_valid_focus_enemy(cand):
+			continue
+
+		var candidate_dist_sq: float = INF
+		if has_ground_point:
+			var dx: float = cand.global_position.x - ground_point.x
+			var dz: float = cand.global_position.z - ground_point.z
+			candidate_dist_sq = dx * dx + dz * dz
+
+		# İzometrik piksel sprite merkezi için ışına dik mesafeyi de değerlendir
+		var sprite_center: Vector3 = cand.global_position + Vector3(0.0, 0.55, 0.0)
+		var to_sprite: Vector3 = sprite_center - ray_origin
+		var proj: float = to_sprite.dot(ray_dir)
+		if proj > 0.0:
+			var closest_on_ray: Vector3 = ray_origin + ray_dir * proj
+			var ray_dist_sq: float = sprite_center.distance_squared_to(closest_on_ray)
+			candidate_dist_sq = minf(candidate_dist_sq, ray_dist_sq)
+
+		if candidate_dist_sq <= best_score_sq:
+			best_score_sq = candidate_dist_sq
+			best_enemy = cand
+
+	if best_enemy != null:
+		SquadManager.set_focused_target(faction_id, best_enemy)
+
+
+func _is_valid_focus_enemy(node: Node3D) -> bool:
+	if not is_instance_valid(node) or node.is_queued_for_deletion() or node == self:
+		return false
+	var h: HealthComponent = SquadManager.get_unit_health(node)
+	if h == null or h.is_dead:
+		return false
+	return h.faction_id != faction_id
+
+
+func _on_focused_target_changed(changed_faction_id: int, new_target: Node3D) -> void:
+	if changed_faction_id != faction_id:
+		return
+	if is_instance_valid(_focus_marker):
+		_focus_marker.set_target(new_target)
+
+
+func _on_focus_match_state_changed(new_state: SquadManager.MatchState) -> void:
+	if new_state != SquadManager.MatchState.PLAYING:
+		_is_focus_drag_held = false
+		SquadManager.clear_focused_target(faction_id)
 
 
 func get_faction_id() -> int:
@@ -248,6 +477,8 @@ func _on_died(_victim: Node3D, _killer: Node3D, _killer_faction_id: int) -> void
 				bounce_animator.apply_class_profile(adopted_profile)
 		if adopted_profile != null and is_instance_valid(step_dust):
 			step_dust.apply_class_profile(adopted_profile)
+		if adopted_profile != null:
+			body_visual.apply_class_animations(adopted_profile)
 		if transfer_adopt_unit_body_index:
 			set_body_index(adopted_body_index)
 		health_component.reset_health()

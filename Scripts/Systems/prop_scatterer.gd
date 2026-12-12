@@ -9,7 +9,13 @@ enum BuiltinMeshType {
 	GRASS_TUFT,
 	SMALL_PEBBLE,
 	WILDFLOWER,
-	MUSHROOM
+	MUSHROOM,
+	TROPICAL_FERN,
+	CACTUS_MINI,
+	DRY_SHRUB,
+	SANDSTONE_ROCK,
+	SNOW_CRYSTAL,
+	FROST_SHRUB
 }
 
 const WIND_SHADER_ALPHA: Shader = preload("res://Shaders/wind_sway.gdshader")
@@ -432,6 +438,18 @@ func _resolve_prop_mesh() -> Mesh:
 			return _create_wildflower_mesh()
 		BuiltinMeshType.MUSHROOM:
 			return _create_mushroom_mesh()
+		BuiltinMeshType.TROPICAL_FERN:
+			return _create_tropical_fern_mesh()
+		BuiltinMeshType.CACTUS_MINI:
+			return _create_mini_cactus_mesh()
+		BuiltinMeshType.DRY_SHRUB:
+			return _create_dry_shrub_mesh()
+		BuiltinMeshType.SANDSTONE_ROCK:
+			return _create_sandstone_rock_mesh()
+		BuiltinMeshType.SNOW_CRYSTAL:
+			return _create_snow_crystal_mesh()
+		BuiltinMeshType.FROST_SHRUB:
+			return _create_frost_shrub_mesh()
 	return _create_grass_tuft_mesh()
 
 
@@ -443,6 +461,9 @@ func _resolve_prop_material() -> Material:
 		custom_mesh != null
 		or builtin_mesh_type == BuiltinMeshType.GRASS_TUFT
 		or builtin_mesh_type == BuiltinMeshType.WILDFLOWER
+		or builtin_mesh_type == BuiltinMeshType.TROPICAL_FERN
+		or builtin_mesh_type == BuiltinMeshType.DRY_SHRUB
+		or builtin_mesh_type == BuiltinMeshType.FROST_SHRUB
 	)
 
 	if use_wind:
@@ -623,3 +644,164 @@ func _create_mushroom_mesh() -> ArrayMesh:
 		st.add_vertex(c1)
 
 	return st.commit()
+
+
+func _create_tropical_fern_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 5 geniş yayılan tropikal eğreltiotu yaprağı (kök UV.y = 1.0, uç UV.y = 0.0 -> wind_sway uyumlu)
+	var frond_count: int = 5
+	for i: int in range(frond_count):
+		var ang: float = (TAU / float(frond_count)) * float(i) + 0.25
+		var fwd := Vector3(cos(ang), 0.0, sin(ang))
+		var right := Vector3(-sin(ang), 0.0, cos(ang))
+		var w_base: float = 0.06
+		var w_mid: float = 0.14
+		var h_mid: float = 0.24 if (i % 2 == 0) else 0.19
+		var h_tip: float = 0.34 if (i % 2 == 0) else 0.28
+		var reach_mid: float = 0.18
+		var reach_tip: float = 0.38
+
+		var p_bl: Vector3 = -right * w_base
+		var p_br: Vector3 = right * w_base
+		var p_ml: Vector3 = fwd * reach_mid - right * w_mid + Vector3(0.0, h_mid, 0.0)
+		var p_mr: Vector3 = fwd * reach_mid + right * w_mid + Vector3(0.0, h_mid, 0.0)
+		var p_tip: Vector3 = fwd * reach_tip + Vector3(0.0, h_tip * 0.78, 0.0)
+
+		st.set_normal(Vector3.UP)
+		st.set_color(Color(0.55, 0.62, 0.56, 1.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p_bl)
+		st.set_color(Color(0.55, 0.62, 0.56, 1.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p_br)
+		st.set_color(Color(0.88, 0.94, 0.86, 1.0)); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(p_mr)
+
+		st.set_color(Color(0.55, 0.62, 0.56, 1.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p_bl)
+		st.set_color(Color(0.88, 0.94, 0.86, 1.0)); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(p_mr)
+		st.set_color(Color(0.88, 0.94, 0.86, 1.0)); st.set_uv(Vector2(0.0, 0.45)); st.add_vertex(p_ml)
+
+		st.set_color(Color(0.88, 0.94, 0.86, 1.0)); st.set_uv(Vector2(0.0, 0.45)); st.add_vertex(p_ml)
+		st.set_color(Color(0.88, 0.94, 0.86, 1.0)); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(p_mr)
+		st.set_color(Color(1.08, 1.12, 0.96, 1.0)); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(p_tip)
+
+	return st.commit()
+
+
+func _create_mini_cactus_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Stilize düşük poligonlu çöl kaktüsü (ana gövde + küçük yan kol)
+	_append_prop_box(st, Vector3(0.0, 0.22, 0.0), Vector3(0.16, 0.44, 0.16), Color(1.04, 1.08, 0.96, 1.0), Color(0.86, 0.90, 0.82, 1.0))
+	_append_prop_box(st, Vector3(0.14, 0.25, 0.0), Vector3(0.11, 0.10, 0.10), Color(0.95, 1.0, 0.90, 1.0), Color(0.80, 0.85, 0.78, 1.0))
+	_append_prop_box(st, Vector3(0.16, 0.34, 0.0), Vector3(0.10, 0.18, 0.10), Color(1.04, 1.08, 0.96, 1.0), Color(0.84, 0.89, 0.81, 1.0))
+	_append_prop_box(st, Vector3(-0.12, 0.19, 0.02), Vector3(0.09, 0.09, 0.09), Color(0.95, 1.0, 0.90, 1.0), Color(0.80, 0.85, 0.78, 1.0))
+	_append_prop_box(st, Vector3(-0.14, 0.27, 0.02), Vector3(0.09, 0.14, 0.09), Color(1.04, 1.08, 0.96, 1.0), Color(0.84, 0.89, 0.81, 1.0))
+
+	return st.commit()
+
+
+func _create_dry_shrub_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 4 ince kurak çöl otu / çalı sapı (dışa eğimli, wind_sway uyumlu)
+	var stalks: Array[Dictionary] = [
+		{"angle": 0.2, "width": 0.09, "height": 0.28, "lean": 0.14},
+		{"angle": 1.8, "width": 0.08, "height": 0.24, "lean": 0.12},
+		{"angle": 3.4, "width": 0.09, "height": 0.26, "lean": 0.15},
+		{"angle": 5.0, "width": 0.08, "height": 0.22, "lean": 0.11}
+	]
+	for b: Dictionary in stalks:
+		var ang: float = float(b["angle"])
+		var half_w: float = float(b["width"]) * 0.5
+		var h: float = float(b["height"])
+		var lean: float = float(b["lean"])
+		var right := Vector3(cos(ang), 0.0, sin(ang))
+		var fwd := Vector3(-sin(ang), 0.0, cos(ang))
+
+		st.set_normal(Vector3.UP)
+		st.set_color(Color(0.70, 0.64, 0.54, 1.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(-right * half_w)
+		st.set_color(Color(0.70, 0.64, 0.54, 1.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(right * half_w)
+		st.set_color(Color(1.05, 1.02, 0.92, 1.0)); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(Vector3(0.0, h, 0.0) + fwd * lean)
+
+	return st.commit()
+
+
+func _create_sandstone_rock_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 2 katmanlı köşeli çöl kumtaşı kaya öbeği
+	_append_prop_box(st, Vector3(0.0, 0.09, 0.0), Vector3(0.30, 0.18, 0.26), Color(1.06, 1.00, 0.92, 1.0), Color(0.84, 0.78, 0.72, 1.0))
+	_append_prop_box(st, Vector3(0.11, 0.06, 0.10), Vector3(0.16, 0.12, 0.15), Color(1.02, 0.96, 0.88, 1.0), Color(0.78, 0.72, 0.66, 1.0))
+	_append_prop_box(st, Vector3(-0.04, 0.21, -0.02), Vector3(0.18, 0.08, 0.16), Color(1.10, 1.04, 0.96, 1.0), Color(0.88, 0.82, 0.76, 1.0))
+
+	return st.commit()
+
+
+func _create_snow_crystal_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 3 kristalli buzul prizma öbeği
+	_append_prop_box(st, Vector3(0.0, 0.20, 0.0), Vector3(0.13, 0.40, 0.13), Color(1.18, 1.24, 1.28, 1.0), Color(0.88, 0.98, 1.06, 1.0))
+	_append_prop_box(st, Vector3(0.11, 0.13, 0.06), Vector3(0.09, 0.26, 0.09), Color(1.14, 1.20, 1.26, 1.0), Color(0.82, 0.94, 1.04, 1.0))
+	_append_prop_box(st, Vector3(-0.10, 0.10, -0.05), Vector3(0.08, 0.20, 0.08), Color(1.12, 1.18, 1.24, 1.0), Color(0.80, 0.92, 1.02, 1.0))
+	return st.commit()
+
+
+func _create_frost_shrub_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Kırağılı kış çamı / donmuş ot demeti (uçları kar beyazı)
+	var stalks: Array[Dictionary] = [
+		{"angle": 0.0, "width": 0.12, "height": 0.28, "lean": 0.08},
+		{"angle": 1.57, "width": 0.11, "height": 0.24, "lean": 0.07},
+		{"angle": 3.14, "width": 0.12, "height": 0.26, "lean": 0.09},
+		{"angle": 4.71, "width": 0.10, "height": 0.22, "lean": 0.06}
+	]
+	for b: Dictionary in stalks:
+		var ang: float = float(b["angle"])
+		var half_w: float = float(b["width"]) * 0.5
+		var h: float = float(b["height"])
+		var lean: float = float(b["lean"])
+		var right := Vector3(cos(ang), 0.0, sin(ang))
+		var fwd := Vector3(-sin(ang), 0.0, cos(ang))
+
+		st.set_normal(Vector3.UP)
+		st.set_color(Color(0.54, 0.68, 0.72, 1.0)); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(-right * half_w)
+		st.set_color(Color(0.54, 0.68, 0.72, 1.0)); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(right * half_w)
+		st.set_color(Color(1.16, 1.20, 1.24, 1.0)); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(Vector3(0.0, h, 0.0) + fwd * lean)
+
+	return st.commit()
+
+
+func _append_prop_box(st: SurfaceTool, center: Vector3, size: Vector3, top_col: Color, side_col: Color) -> void:
+	var h: Vector3 = size * 0.5
+	var x0: float = center.x - h.x
+	var x1: float = center.x + h.x
+	var y0: float = center.y - h.y
+	var y1: float = center.y + h.y
+	var z0: float = center.z - h.z
+	var z1: float = center.z + h.z
+
+	# +Y
+	st.set_normal(Vector3.UP); st.set_color(top_col)
+	st.add_vertex(Vector3(x0, y1, z0)); st.add_vertex(Vector3(x1, y1, z0)); st.add_vertex(Vector3(x1, y1, z1))
+	st.add_vertex(Vector3(x0, y1, z0)); st.add_vertex(Vector3(x1, y1, z1)); st.add_vertex(Vector3(x0, y1, z1))
+	# +X
+	st.set_normal(Vector3.RIGHT); st.set_color(side_col)
+	st.add_vertex(Vector3(x1, y1, z1)); st.add_vertex(Vector3(x1, y1, z0)); st.add_vertex(Vector3(x1, y0, z0))
+	st.add_vertex(Vector3(x1, y1, z1)); st.add_vertex(Vector3(x1, y0, z0)); st.add_vertex(Vector3(x1, y0, z1))
+	# -X
+	st.set_normal(Vector3.LEFT); st.set_color(side_col)
+	st.add_vertex(Vector3(x0, y1, z0)); st.add_vertex(Vector3(x0, y1, z1)); st.add_vertex(Vector3(x0, y0, z1))
+	st.add_vertex(Vector3(x0, y1, z0)); st.add_vertex(Vector3(x0, y0, z1)); st.add_vertex(Vector3(x0, y0, z0))
+	# +Z
+	st.set_normal(Vector3.BACK); st.set_color(side_col * Color(1.04, 1.04, 1.04, 1.0))
+	st.add_vertex(Vector3(x0, y1, z1)); st.add_vertex(Vector3(x1, y1, z1)); st.add_vertex(Vector3(x1, y0, z1))
+	st.add_vertex(Vector3(x0, y1, z1)); st.add_vertex(Vector3(x1, y0, z1)); st.add_vertex(Vector3(x0, y0, z1))
+	# -Z
+	st.set_normal(Vector3.FORWARD); st.set_color(side_col * Color(0.92, 0.92, 0.92, 1.0))
+	st.add_vertex(Vector3(x1, y1, z0)); st.add_vertex(Vector3(x0, y1, z0)); st.add_vertex(Vector3(x0, y0, z0))
+	st.add_vertex(Vector3(x1, y1, z0)); st.add_vertex(Vector3(x0, y0, z0)); st.add_vertex(Vector3(x1, y0, z0))

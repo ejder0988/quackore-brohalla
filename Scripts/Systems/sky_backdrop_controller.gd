@@ -7,6 +7,13 @@ extends Node3D
 ## Paralaks Yüzen Adacıklar ve Ana Ada Alt Hacmini (IslandUnderside) yönetir.
 ## Tüm öğeler sıfır fizik/collision, cast_shadow = Off ve düşük draw call ile çalışır.
 
+enum BiomeTheme {
+	GRASSLAND,   ## Varsayılan yeşil ada (game.tscn)
+	RAINFOREST,  ## Yağmur ormanı: nemli zümrüt yosun, yoğun sarmaşıklar, tropikal kanopi adacıkları
+	DESERT,      ## Çöl: altın kumul üstü, kızıl/hardal kumtaşı katmanlı ada altı, palmiye/kaktüs/mesa adacıkları
+	SNOW,        ## Karlı zirveler: karlı çam adacıkları, buzul kayaları, sarkan buz sarkıtları
+}
+
 const CLOUD_SEA_SHADER: Shader = preload("res://Shaders/cloud_sea.gdshader")
 const BACKDROP_FLOAT_SHADER: Shader = preload("res://Shaders/backdrop_float.gdshader")
 const WIND_SWAY_OPAQUE_SHADER: Shader = preload("res://Shaders/wind_sway_opaque.gdshader")
@@ -15,6 +22,11 @@ const WIND_SWAY_OPAQUE_SHADER: Shader = preload("res://Shaders/wind_sway_opaque.
 
 @export_group("Genel ve Referans")
 @export var grid_map_path: NodePath
+@export var biome_theme: BiomeTheme = BiomeTheme.GRASSLAND:
+	set(value):
+		biome_theme = value
+		if is_node_ready():
+			rebuild_all()
 @export var backdrop_enabled: bool = true:
 	set(value):
 		backdrop_enabled = value
@@ -861,6 +873,24 @@ func _rebuild_island_underside() -> void:
 	var color_stone_deep := Color("#2B1E38")
 	var color_stone_tip := Color("#3B2D4E")
 	var color_stone_accent := Color("#4B3F5E")
+	if biome_theme == BiomeTheme.RAINFOREST:
+		color_soil_top = Color("#3D2716")
+		color_soil_mid = Color("#2C3422")
+		color_stone_deep = Color("#1D2E2B")
+		color_stone_tip = Color("#2A443E")
+		color_stone_accent = Color("#3C6252")
+	elif biome_theme == BiomeTheme.DESERT:
+		color_soil_top = Color("#C99652")
+		color_soil_mid = Color("#A8683C")
+		color_stone_deep = Color("#7C4428")
+		color_stone_tip = Color("#5E301E")
+		color_stone_accent = Color("#BD7B44")
+	elif biome_theme == BiomeTheme.SNOW:
+		color_soil_top = Color("#C6D9EA")
+		color_soil_mid = Color("#6D829B")
+		color_stone_deep = Color("#34465E")
+		color_stone_tip = Color("#26354A")
+		color_stone_accent = Color("#6BA8CF")
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = underside_seed + 404
@@ -951,20 +981,22 @@ func _rebuild_underside_edge_details(
 
 	edge_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["angle"]) < float(b["angle"]))
 
-	# A) Sarkan Sarmaşıklar (3 farklı ada kenarında kümelenmiş 9-11 sarmaşık)
+	# A) Sarkan Sarmaşıklar / Kar biyomunda buz sarkıtları (çölde kapalı)
 	if _hanging_vines != null:
-		if not underside_hanging_vines:
+		if not underside_hanging_vines or biome_theme == BiomeTheme.DESERT:
 			_hanging_vines.multimesh = null
 		else:
 			var vine_xforms: Array[Transform3D] = []
 			var vine_colors: Array[Color] = []
-			var cluster_count: int = 3
+			var is_rainforest: bool = biome_theme == BiomeTheme.RAINFOREST
+			var is_snow: bool = biome_theme == BiomeTheme.SNOW
+			var cluster_count: int = 6 if is_rainforest else (5 if is_snow else 3)
 			var total_edges: int = edge_entries.size()
 			var start_idx: int = rng.randi_range(0, maxi(0, total_edges - 1))
 
 			for c_idx: int in range(cluster_count):
 				var anchor_idx: int = (start_idx + int(round(float(c_idx) * float(total_edges) / float(cluster_count)))) % total_edges
-				var vines_in_cluster: int = rng.randi_range(3, 4)
+				var vines_in_cluster: int = rng.randi_range(4, 5) if is_rainforest else rng.randi_range(3, 4)
 				for v_i: int in range(vines_in_cluster):
 					var pick_idx: int = posmod(anchor_idx + (v_i - 1) * 2, total_edges)
 					var entry: Dictionary = edge_entries[pick_idx]
@@ -977,11 +1009,20 @@ func _rebuild_underside_edge_details(
 						wp.z + out_dir.y * (cell_size.z * 0.48)
 					)
 					var local_p: Vector3 = _underside_root.to_local(attach_world)
-					var len_scale: float = rng.randf_range(0.75, 1.45)
-					var thick_scale: float = rng.randf_range(0.85, 1.20)
+					var len_scale: float = (
+						rng.randf_range(1.05, 1.95)
+						if is_rainforest
+						else (rng.randf_range(0.55, 1.15) if is_snow else rng.randf_range(0.75, 1.45))
+					)
+					var thick_scale: float = rng.randf_range(0.95, 1.35) if is_rainforest else rng.randf_range(0.85, 1.20)
 					var basis: Basis = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(thick_scale, len_scale, thick_scale))
 					vine_xforms.append(Transform3D(basis, local_p))
-					vine_colors.append(Color(0.32, 0.66, 0.28, 1.0).lerp(Color(0.55, 0.84, 0.34, 1.0), rng.randf()))
+					if is_rainforest:
+						vine_colors.append(Color(0.14, 0.50, 0.26, 1.0).lerp(Color(0.38, 0.78, 0.32, 1.0), rng.randf()))
+					elif is_snow:
+						vine_colors.append(Color(0.72, 0.90, 1.0, 1.0).lerp(Color(0.92, 0.97, 1.0, 1.0), rng.randf()))
+					else:
+						vine_colors.append(Color(0.32, 0.66, 0.28, 1.0).lerp(Color(0.55, 0.84, 0.34, 1.0), rng.randf()))
 
 			var v_mm := MultiMesh.new()
 			v_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1057,7 +1098,38 @@ func _build_tree_islet_mesh() -> ArrayMesh:
 	var rock_side := Color("#2C2039")
 	var rock_bot := Color("#1E1529")
 
-	# 1. Üst çimen tabakası (düzensiz 3x3 + çıkıntı voxel adacık)
+	if biome_theme == BiomeTheme.RAINFOREST:
+		grass_top = Color("#3FA64C")
+		grass_side = Color("#247A3C")
+		grass_bot = Color("#1A5930")
+		dirt_top = Color("#4A2F1B")
+		dirt_side = Color("#382315")
+		dirt_bot = Color("#261812")
+		rock_top = Color("#29423B")
+		rock_side = Color("#1F332E")
+		rock_bot = Color("#152421")
+	elif biome_theme == BiomeTheme.DESERT:
+		grass_top = Color("#ECC276")
+		grass_side = Color("#D6A054")
+		grass_bot = Color("#B57E3E")
+		dirt_top = Color("#B87640")
+		dirt_side = Color("#9A5B32")
+		dirt_bot = Color("#7A4326")
+		rock_top = Color("#8C4D2D")
+		rock_side = Color("#6E3922")
+		rock_bot = Color("#502819")
+	elif biome_theme == BiomeTheme.SNOW:
+		grass_top = Color("#F2F8FF")
+		grass_side = Color("#CFE2F4")
+		grass_bot = Color("#A2BBD4")
+		dirt_top = Color("#6B7F98")
+		dirt_side = Color("#52657D")
+		dirt_bot = Color("#3A4B63")
+		rock_top = Color("#3C506B")
+		rock_side = Color("#2C3D54")
+		rock_bot = Color("#1F2B3D")
+
+	# 1. Üst tabaka (düzensiz 3x3 + çıkıntı voxel adacık)
 	var top_cells: Array[Vector2i] = [
 		Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
 		Vector2i(-1, 0),  Vector2i(0, 0),  Vector2i(1, 0), Vector2i(2, 0),
@@ -1080,22 +1152,78 @@ func _build_tree_islet_mesh() -> ArrayMesh:
 	_add_voxel_box(st, Vector3(-0.08, -2.95, 0.05), Vector3(0.82, 0.95, 0.82), rock_top, rock_side, rock_bot)
 	_add_voxel_box(st, Vector3(0.0, -3.72, 0.0), Vector3(0.45, 0.72, 0.45), rock_top, rock_side, rock_bot)
 
-	# 3. Stilize voxel ağaç (gövde + 2 katlı yaprak tacı)
-	var trunk_top := Color("#7D4E2B")
-	var trunk_side := Color("#633B1F")
-	var trunk_bot := Color("#472915")
-	_add_voxel_box(st, Vector3(-0.15, 1.15, -0.10), Vector3(0.42, 1.45, 0.42), trunk_top, trunk_side, trunk_bot)
+	# 3. Biyoma özel üst ağaç / palmiye silüeti
+	if biome_theme == BiomeTheme.RAINFOREST:
+		# Geniş şemsiye kanopili tropikal yağmur ormanı ağacı
+		var trunk_top := Color("#634126")
+		var trunk_side := Color("#4D301C")
+		var trunk_bot := Color("#362013")
+		_add_voxel_box(st, Vector3(-0.15, 0.72, -0.10), Vector3(0.68, 0.52, 0.68), trunk_top, trunk_side, trunk_bot)
+		_add_voxel_box(st, Vector3(-0.14, 1.65, -0.08), Vector3(0.46, 1.85, 0.46), trunk_top, trunk_side, trunk_bot)
+		var c_lo_t := Color("#1E7A44")
+		var c_lo_s := Color("#145C36")
+		var c_lo_b := Color("#0E4229")
+		_add_voxel_box(st, Vector3(-0.10, 2.75, -0.05), Vector3(2.45, 0.68, 2.30), c_lo_t, c_lo_s, c_lo_b)
+		var c_hi_t := Color("#4CC450")
+		var c_hi_s := Color("#2D9A43")
+		var c_hi_b := Color("#1D6E37")
+		_add_voxel_box(st, Vector3(-0.18, 3.35, -0.08), Vector3(1.65, 0.58, 1.55), c_hi_t, c_hi_s, c_hi_b)
+		_add_voxel_box(st, Vector3(0.55, 2.22, 0.45), Vector3(0.16, 0.65, 0.16), c_hi_s, c_lo_s, c_lo_b)
+		_add_voxel_box(st, Vector3(-0.85, 2.15, -0.40), Vector3(0.16, 0.75, 0.16), c_hi_s, c_lo_s, c_lo_b)
+	elif biome_theme == BiomeTheme.DESERT:
+		# Eğik gövdeli çöl palmiyesi + yan kaktüs
+		var p_t := Color("#9E7444")
+		var p_s := Color("#7F5A34")
+		var p_b := Color("#5E4125")
+		_add_voxel_box(st, Vector3(-0.15, 0.90, -0.05), Vector3(0.38, 0.85, 0.38), p_t, p_s, p_b)
+		_add_voxel_box(st, Vector3(-0.02, 1.62, 0.04), Vector3(0.32, 0.82, 0.32), p_t, p_s, p_b)
+		_add_voxel_box(st, Vector3(0.14, 2.30, 0.12), Vector3(0.28, 0.78, 0.28), p_t, p_s, p_b)
+		var f_t := Color("#6BA848")
+		var f_s := Color("#4D8236")
+		var f_b := Color("#365E28")
+		_add_voxel_box(st, Vector3(0.18, 2.82, 0.14), Vector3(0.62, 0.32, 0.62), f_t, f_s, f_b)
+		_add_voxel_box(st, Vector3(0.95, 2.66, 0.14), Vector3(1.05, 0.20, 0.38), f_t, f_s, f_b)
+		_add_voxel_box(st, Vector3(-0.58, 2.66, 0.14), Vector3(1.05, 0.20, 0.38), f_t, f_s, f_b)
+		_add_voxel_box(st, Vector3(0.18, 2.66, 0.92), Vector3(0.38, 0.20, 1.05), f_t, f_s, f_b)
+		_add_voxel_box(st, Vector3(0.18, 2.66, -0.62), Vector3(0.38, 0.20, 1.05), f_t, f_s, f_b)
+		# Küçük yan saguaro kaktüs
+		var c_t := Color("#58964A")
+		var c_s := Color("#41753A")
+		var c_b := Color("#2F572B")
+		_add_voxel_box(st, Vector3(-0.82, 1.02, 0.55), Vector3(0.28, 1.08, 0.28), c_t, c_s, c_b)
+		_add_voxel_box(st, Vector3(-1.05, 1.12, 0.55), Vector3(0.22, 0.42, 0.22), c_t, c_s, c_b)
+	elif biome_theme == BiomeTheme.SNOW:
+		# Kar kaplı çam ağacı (3 katlı ladin)
+		var t_t := Color("#6E4F38")
+		var t_s := Color("#543A28")
+		var t_b := Color("#3B271C")
+		_add_voxel_box(st, Vector3(-0.10, 1.02, -0.05), Vector3(0.40, 1.18, 0.40), t_t, t_s, t_b)
+		var p_t := Color("#265F4C")
+		var p_s := Color("#1B493C")
+		var p_b := Color("#12342C")
+		var sn_t := Color("#F4F9FF")
+		var sn_s := Color("#D2E4F5")
+		_add_voxel_box(st, Vector3(-0.10, 1.72, -0.05), Vector3(1.88, 0.58, 1.82), sn_t, p_s, p_b)
+		_add_voxel_box(st, Vector3(-0.10, 2.38, -0.05), Vector3(1.38, 0.58, 1.32), sn_t, p_t, p_b)
+		_add_voxel_box(st, Vector3(-0.10, 2.98, -0.05), Vector3(0.86, 0.54, 0.86), sn_t, sn_s, p_s)
+		_add_voxel_box(st, Vector3(-0.10, 3.44, -0.05), Vector3(0.42, 0.40, 0.42), sn_t, sn_s, p_t)
+	else:
+		# Stilize voxel ağaç (gövde + 2 katlı yaprak tacı)
+		var trunk_top := Color("#7D4E2B")
+		var trunk_side := Color("#633B1F")
+		var trunk_bot := Color("#472915")
+		_add_voxel_box(st, Vector3(-0.15, 1.15, -0.10), Vector3(0.42, 1.45, 0.42), trunk_top, trunk_side, trunk_bot)
 
-	var leaf_lo_top := Color("#52B842")
-	var leaf_lo_side := Color("#399235")
-	var leaf_lo_bot := Color("#27682A")
-	_add_voxel_box(st, Vector3(-0.15, 2.08, -0.10), Vector3(1.68, 0.78, 1.62), leaf_lo_top, leaf_lo_side, leaf_lo_bot)
+		var leaf_lo_top := Color("#52B842")
+		var leaf_lo_side := Color("#399235")
+		var leaf_lo_bot := Color("#27682A")
+		_add_voxel_box(st, Vector3(-0.15, 2.08, -0.10), Vector3(1.68, 0.78, 1.62), leaf_lo_top, leaf_lo_side, leaf_lo_bot)
 
-	var leaf_hi_top := Color("#8CE65B")
-	var leaf_hi_side := Color("#5CC746")
-	var leaf_hi_bot := Color("#3D9637")
-	_add_voxel_box(st, Vector3(-0.10, 2.75, -0.05), Vector3(1.12, 0.68, 1.12), leaf_hi_top, leaf_hi_side, leaf_hi_bot)
-	_add_voxel_box(st, Vector3(-0.12, 3.22, -0.08), Vector3(0.56, 0.36, 0.56), leaf_hi_top, leaf_hi_side, leaf_hi_bot)
+		var leaf_hi_top := Color("#8CE65B")
+		var leaf_hi_side := Color("#5CC746")
+		var leaf_hi_bot := Color("#3D9637")
+		_add_voxel_box(st, Vector3(-0.10, 2.75, -0.05), Vector3(1.12, 0.68, 1.12), leaf_hi_top, leaf_hi_side, leaf_hi_bot)
+		_add_voxel_box(st, Vector3(-0.12, 3.22, -0.08), Vector3(0.56, 0.36, 0.56), leaf_hi_top, leaf_hi_side, leaf_hi_bot)
 
 	return st.commit()
 
@@ -1113,8 +1241,51 @@ func _build_boulder_islet_mesh() -> ArrayMesh:
 	var rock_top := Color("#3D2E4E")
 	var rock_side := Color("#2D213B")
 	var rock_bot := Color("#1E152A")
+	var b_top := Color("#969DA8")
+	var b_side := Color("#747B88")
+	var b_bot := Color("#545B68")
 
-	# 1. Çimen ve toprak tabanı
+	if biome_theme == BiomeTheme.RAINFOREST:
+		grass_top = Color("#3A9E49")
+		grass_side = Color("#21733A")
+		grass_bot = Color("#16522C")
+		dirt_top = Color("#482E1B")
+		dirt_side = Color("#352215")
+		dirt_bot = Color("#241711")
+		rock_top = Color("#284039")
+		rock_side = Color("#1E312C")
+		rock_bot = Color("#14221F")
+		b_top = Color("#63786C")
+		b_side = Color("#495E54")
+		b_bot = Color("#33443D")
+	elif biome_theme == BiomeTheme.DESERT:
+		grass_top = Color("#E8BC70")
+		grass_side = Color("#CF984E")
+		grass_bot = Color("#AE773A")
+		dirt_top = Color("#B5733E")
+		dirt_side = Color("#965830")
+		dirt_bot = Color("#743F24")
+		rock_top = Color("#8A4B2B")
+		rock_side = Color("#6B3720")
+		rock_bot = Color("#4E2617")
+		b_top = Color("#D99456")
+		b_side = Color("#B86E3C")
+		b_bot = Color("#8E4F2B")
+	elif biome_theme == BiomeTheme.SNOW:
+		grass_top = Color("#F0F7FF")
+		grass_side = Color("#C9DFF2")
+		grass_bot = Color("#9AB6D0")
+		dirt_top = Color("#657A93")
+		dirt_side = Color("#4E617A")
+		dirt_bot = Color("#384860")
+		rock_top = Color("#3A4E69")
+		rock_side = Color("#2A3B52")
+		rock_bot = Color("#1D2A3B")
+		b_top = Color("#8CC8EE")
+		b_side = Color("#5CA0CE")
+		b_bot = Color("#3C739C")
+
+	# 1. Üst zemin ve toprak tabanı
 	var top_cells: Array[Vector2i] = [
 		Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0),
 		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1),
@@ -1129,13 +1300,15 @@ func _build_boulder_islet_mesh() -> ArrayMesh:
 	_add_voxel_box(st, Vector3(-0.15, -2.02, 0.30), Vector3(1.18, 0.95, 1.10), rock_top, rock_side, rock_bot)
 	_add_voxel_box(st, Vector3(0.05, -2.80, 0.22), Vector3(0.62, 0.78, 0.60), rock_top, rock_side, rock_bot)
 
-	# 3. Üstte küçük stilize kaya ve yosun detayı
-	var b_top := Color("#969DA8")
-	var b_side := Color("#747B88")
-	var b_bot := Color("#545B68")
-	_add_voxel_box(st, Vector3(0.28, 0.80, 0.22), Vector3(0.86, 0.76, 0.78), b_top, b_side, b_bot)
-	_add_voxel_box(st, Vector3(-0.36, 0.62, 0.52), Vector3(0.52, 0.44, 0.50), b_top, b_side, b_bot)
-	_add_voxel_box(st, Vector3(0.28, 1.24, 0.22), Vector3(0.50, 0.16, 0.46), grass_top, grass_side, grass_bot)
+	# 3. Üstte biyoma özel kaya / mesa detayı
+	if biome_theme == BiomeTheme.DESERT:
+		_add_voxel_box(st, Vector3(0.24, 0.88, 0.20), Vector3(1.10, 0.92, 0.96), b_top, b_side, b_bot)
+		_add_voxel_box(st, Vector3(0.20, 1.46, 0.18), Vector3(0.76, 0.36, 0.68), grass_top, b_top, b_side)
+		_add_voxel_box(st, Vector3(-0.46, 0.64, 0.52), Vector3(0.56, 0.46, 0.52), b_top, b_side, b_bot)
+	else:
+		_add_voxel_box(st, Vector3(0.28, 0.80, 0.22), Vector3(0.86, 0.76, 0.78), b_top, b_side, b_bot)
+		_add_voxel_box(st, Vector3(-0.36, 0.62, 0.52), Vector3(0.52, 0.44, 0.50), b_top, b_side, b_bot)
+		_add_voxel_box(st, Vector3(0.28, 1.24, 0.22), Vector3(0.50, 0.16, 0.46), grass_top, grass_side, grass_bot)
 
 	return st.commit()
 
@@ -1152,8 +1325,41 @@ func _build_spire_islet_mesh() -> ArrayMesh:
 	var rock_side := Color("#2B1F38")
 	var rock_bot := Color("#1C1426")
 
+	if biome_theme == BiomeTheme.RAINFOREST:
+		grass_top = Color("#3FA64C")
+		grass_side = Color("#247A3C")
+		grass_bot = Color("#1A5930")
+		rock_hi = Color("#37594D")
+		rock_top = Color("#29443B")
+		rock_side = Color("#1D322C")
+		rock_bot = Color("#142420")
+	elif biome_theme == BiomeTheme.DESERT:
+		grass_top = Color("#ECC276")
+		grass_side = Color("#D6A054")
+		grass_bot = Color("#B57E3E")
+		rock_hi = Color("#C98249")
+		rock_top = Color("#A86136")
+		rock_side = Color("#824426")
+		rock_bot = Color("#5C2E1B")
+	elif biome_theme == BiomeTheme.SNOW:
+		grass_top = Color("#F2F8FF")
+		grass_side = Color("#CDE0F2")
+		grass_bot = Color("#9EBAD4")
+		rock_hi = Color("#6EAED8")
+		rock_top = Color("#466482")
+		rock_side = Color("#314761")
+		rock_bot = Color("#213247")
+
 	# Uzun, keskin silüetli yüzen kaya dikiti
 	_add_voxel_box(st, Vector3(0.0, 0.42, 0.0), Vector3(1.55, 0.38, 1.45), grass_top, grass_side, grass_bot)
+	if biome_theme == BiomeTheme.DESERT:
+		# Üstte kırık kumtaşı dikilitaş ucu
+		_add_voxel_box(st, Vector3(0.0, 1.15, 0.0), Vector3(0.56, 1.12, 0.56), grass_top, rock_hi, rock_top)
+		_add_voxel_box(st, Vector3(0.0, 1.86, 0.0), Vector3(0.32, 0.34, 0.32), grass_top, grass_side, rock_hi)
+	elif biome_theme == BiomeTheme.SNOW:
+		# Üstte buzul kristali ucu
+		_add_voxel_box(st, Vector3(0.0, 1.18, 0.0), Vector3(0.58, 1.18, 0.58), Color("#B8EBFF"), rock_hi, rock_top)
+		_add_voxel_box(st, Vector3(0.0, 1.94, 0.0), Vector3(0.30, 0.42, 0.30), Color("#E6F9FF"), Color("#9CE0FF"), rock_hi)
 	_add_voxel_box(st, Vector3(0.0, -0.22, 0.0), Vector3(1.62, 0.96, 1.54), rock_hi, rock_top, rock_bot)
 	_add_voxel_box(st, Vector3(0.18, -1.12, -0.10), Vector3(1.32, 0.98, 1.26), rock_top, rock_side, rock_bot)
 	_add_voxel_box(st, Vector3(-0.10, -2.08, 0.08), Vector3(0.95, 1.05, 0.92), rock_top, rock_side, rock_bot)
@@ -1170,6 +1376,18 @@ func _build_shard_mesh() -> ArrayMesh:
 	var rock_top := Color("#463759")
 	var rock_side := Color("#30233E")
 	var rock_bot := Color("#1E1529")
+	if biome_theme == BiomeTheme.RAINFOREST:
+		rock_top = Color("#314E45")
+		rock_side = Color("#223832")
+		rock_bot = Color("#162622")
+	elif biome_theme == BiomeTheme.DESERT:
+		rock_top = Color("#BA7540")
+		rock_side = Color("#92522D")
+		rock_bot = Color("#6A381F")
+	elif biome_theme == BiomeTheme.SNOW:
+		rock_top = Color("#7495B5")
+		rock_side = Color("#4C6682")
+		rock_bot = Color("#31445A")
 	_add_voxel_box(st, Vector3.ZERO, Vector3(0.72, 0.68, 0.66), rock_top, rock_side, rock_bot)
 	_add_voxel_box(st, Vector3(0.14, -0.46, -0.06), Vector3(0.42, 0.44, 0.40), rock_top, rock_side, rock_bot)
 	return st.commit()

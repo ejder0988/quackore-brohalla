@@ -1,10 +1,11 @@
 [gd_resource type="Resource" script_class="UnitClassProfile" format=3 uid="uid://c16c6fbppygp7"]
 
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
+[ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 
 [resource]
 script = ExtResource("1_profile")
-auto_block_chance = 0.26
+punch_animation = ExtResource("2_punch_clip")
 knockback_resistance = 0.25
 knockback_dealt_multiplier = 1.35
 power_weight = 1.15

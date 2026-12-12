@@ -20,6 +20,9 @@ enum AtmospherePreset {
 	AUTUMN_AMBER,       ## Sıcak kehribar ikindi ışığı ve yumuşak sis
 	CRIMSON_SUNSET,     ## Dramatik kızıl-turuncu gün batımı ve mor gölgeler
 	MYSTIC_AURORA,      ## Mistik turkuaz-gece atmosferi ve parlayan sporlar
+	RAINFOREST_CANOPY,  ## Nemli tropikal yağmur ormanı, zümrüt sis ve yaprak gölgeleri
+	DESERT_SCORCH,      ## Kavurucu çöl güneşi, sıcak kum sisi ve keskin gölgeler
+	ALPINE_SNOW,        ## Ferah kış güneşi, buzul mavisi gölgeler ve kar sisi
 }
 
 enum SunCycleMode {
@@ -828,6 +831,9 @@ func get_available_presets() -> Array[AtmospherePreset]:
 		AtmospherePreset.AUTUMN_AMBER,
 		AtmospherePreset.CRIMSON_SUNSET,
 		AtmospherePreset.MYSTIC_AURORA,
+		AtmospherePreset.RAINFOREST_CANOPY,
+		AtmospherePreset.DESERT_SCORCH,
+		AtmospherePreset.ALPINE_SNOW,
 	]
 
 
@@ -854,6 +860,12 @@ func get_preset_display_name(target_preset: AtmospherePreset = preset) -> String
 			return "Kızıl Gün Batımı"
 		AtmospherePreset.MYSTIC_AURORA:
 			return "Mistik Aurora"
+		AtmospherePreset.RAINFOREST_CANOPY:
+			return "Yağmur Ormanı"
+		AtmospherePreset.DESERT_SCORCH:
+			return "Kavurucu Çöl"
+		AtmospherePreset.ALPINE_SNOW:
+			return "Karlı Zirveler"
 		_:
 			return "Özel (Custom)"
 
@@ -904,6 +916,15 @@ func apply_preset(target_preset: AtmospherePreset) -> void:
 	fog_depth_curve = 1.25
 	fog_height = -11.0
 	fog_height_density = 0.045
+	cloud_scale = 0.028
+	cloud_coverage = 0.52
+	cloud_softness = 0.18
+	cloud_wind_speed = 0.018
+	wind_speed = 1.6
+	wind_strength = 0.14
+	ambient_particle_amount = 32
+	ambient_particle_size = 0.11
+	ambient_particle_speed = 0.55
 
 	match target_preset:
 		AtmospherePreset.WARM_DAYLIGHT:
@@ -1176,6 +1197,129 @@ func apply_preset(target_preset: AtmospherePreset) -> void:
 			cloud_shadow_opacity = 0.26
 			ambient_particle_color = Color(0.72, 1.45, 1.28, 0.92)
 			dynamic_sun_enabled = false
+		AtmospherePreset.RAINFOREST_CANOPY:
+			sun_color = Color("#E8F7D4")
+			sun_energy = 0.50
+			sun_pitch_degrees = -66.0
+			sun_yaw_degrees = 58.0
+			fill_light_color = Color("#5EC2AD")
+			fill_light_energy = 0.18
+			sky_top_color = Color("#2C6E78")
+			sky_horizon_color = Color("#B8E0CE")
+			sky_curve = 0.30
+			ground_bottom_color = Color("#3A736A")
+			ground_horizon_color = Color("#B8E0CE")
+			ground_curve = 0.28
+			ambient_color = Color("#234A42")
+			ambient_sky_contribution = 0.45
+			ambient_energy = 0.64
+			tonemap_exposure = 0.98
+			fog_color = Color("#94C8BA")
+			fog_density = 0.66
+			fog_aerial_perspective = 0.62
+			fog_sun_scatter = 0.24
+			fog_depth_begin = 26.0
+			fog_depth_end = 98.0
+			fog_height = -7.0
+			fog_height_density = 0.085
+			color_contrast = 1.06
+			color_saturation = 1.18
+			cloud_shadow_tint = Color("#567F76")
+			cloud_shadow_opacity = 0.42
+			cloud_scale = 0.036
+			cloud_coverage = 0.46
+			cloud_softness = 0.20
+			cloud_wind_speed = 0.015
+			wind_speed = 1.45
+			wind_strength = 0.16
+			ambient_particle_amount = 48
+			ambient_particle_size = 0.12
+			ambient_particle_speed = 0.42
+			ambient_particle_color = Color(0.86, 1.38, 0.72, 0.92)
+			dynamic_sun_enabled = true
+			time_of_day = 0.46
+		AtmospherePreset.DESERT_SCORCH:
+			sun_color = Color("#FFE6B0")
+			sun_energy = 0.70
+			sun_pitch_degrees = -56.0
+			sun_yaw_degrees = 64.0
+			fill_light_color = Color("#88BCE8")
+			fill_light_energy = 0.14
+			sky_top_color = Color("#3A7EC2")
+			sky_horizon_color = Color("#FCE2B6")
+			sky_curve = 0.26
+			ground_bottom_color = Color("#E0B276")
+			ground_horizon_color = Color("#FCE2B6")
+			ground_curve = 0.25
+			ambient_color = Color("#7A5A3A")
+			ambient_sky_contribution = 0.44
+			ambient_energy = 0.62
+			tonemap_exposure = 1.03
+			fog_color = Color("#F0D0A2")
+			fog_density = 0.56
+			fog_aerial_perspective = 0.62
+			fog_sun_scatter = 0.46
+			fog_depth_begin = 30.0
+			fog_depth_end = 112.0
+			fog_height = -9.0
+			fog_height_density = 0.055
+			color_contrast = 1.08
+			color_saturation = 1.12
+			cloud_shadow_tint = Color("#B89268")
+			cloud_shadow_opacity = 0.22
+			cloud_scale = 0.022
+			cloud_coverage = 0.62
+			cloud_softness = 0.16
+			cloud_wind_speed = 0.024
+			wind_speed = 2.35
+			wind_strength = 0.20
+			ambient_particle_amount = 44
+			ambient_particle_size = 0.09
+			ambient_particle_speed = 1.10
+			ambient_particle_color = Color(1.0, 0.87, 0.62, 0.78)
+			dynamic_sun_enabled = true
+			time_of_day = 0.54
+		AtmospherePreset.ALPINE_SNOW:
+			sun_color = Color("#F0F7FF")
+			sun_energy = 0.60
+			sun_pitch_degrees = -48.0
+			sun_yaw_degrees = 42.0
+			fill_light_color = Color("#8AC2FF")
+			fill_light_energy = 0.20
+			sky_top_color = Color("#4B84C4")
+			sky_horizon_color = Color("#E8F3FC")
+			sky_curve = 0.28
+			ground_bottom_color = Color("#9FC0DC")
+			ground_horizon_color = Color("#E8F3FC")
+			ground_curve = 0.26
+			ambient_color = Color("#4E6F96")
+			ambient_sky_contribution = 0.62
+			ambient_energy = 0.64
+			tonemap_exposure = 0.96
+			fog_color = Color("#D8E8F6")
+			fog_density = 0.60
+			fog_aerial_perspective = 0.66
+			fog_sun_scatter = 0.24
+			fog_depth_begin = 28.0
+			fog_depth_end = 104.0
+			fog_height = -8.0
+			fog_height_density = 0.065
+			color_contrast = 1.04
+			color_saturation = 1.04
+			cloud_shadow_tint = Color("#88A7CC")
+			cloud_shadow_opacity = 0.28
+			cloud_scale = 0.026
+			cloud_coverage = 0.54
+			cloud_softness = 0.20
+			cloud_wind_speed = 0.016
+			wind_speed = 1.75
+			wind_strength = 0.14
+			ambient_particle_amount = 42
+			ambient_particle_size = 0.10
+			ambient_particle_speed = 0.62
+			ambient_particle_color = Color(0.95, 0.98, 1.0, 0.88)
+			dynamic_sun_enabled = true
+			time_of_day = 0.34
 
 	_runtime_time_of_day = time_of_day
 	_suppress_updates = false

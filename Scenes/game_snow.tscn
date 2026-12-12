@@ -1,0 +1,347 @@
+[gd_scene format=3 uid="uid://cwkjllhlvguiv"]
+
+[ext_resource type="Script" uid="uid://byfghlknggf3w" path="res://Scripts/grid_collision.gd" id="1_grid_col"]
+[ext_resource type="MeshLibrary" path="res://Resources/MeshLibraries/snow_blocks.tres" id="2_meshlib"]
+[ext_resource type="PackedScene" path="res://Scenes/Systems/lighting_atmosphere.tscn" id="3_lighting"]
+[ext_resource type="Script" uid="uid://dsrj2aof2bgu1" path="res://Scripts/Systems/enemy_spawner.gd" id="4_spawner"]
+[ext_resource type="PackedScene" uid="uid://cekl0klfgraw" path="res://Scenes/unit.tscn" id="5_unit"]
+[ext_resource type="Resource" uid="uid://cfi08ulbhvdpj" path="res://Resources/Classes/unit_class_registry.tres" id="6_registry"]
+[ext_resource type="Script" uid="uid://g0nqaawi3kda" path="res://Scripts/Systems/match_intro_controller.gd" id="7_intro"]
+[ext_resource type="Script" uid="uid://00oib6lxypxi" path="res://Scripts/Systems/prop_scatterer.gd" id="8_scatter"]
+[ext_resource type="PackedScene" path="res://Scenes/Decals/decal_puddle.tscn" id="9_puddle"]
+[ext_resource type="PackedScene" path="res://Scenes/Decals/decal_moss_dirt.tscn" id="10_moss"]
+[ext_resource type="PackedScene" path="res://Scenes/Decals/decal_stone_cracks.tscn" id="11_cracks"]
+[ext_resource type="PackedScene" path="res://Scenes/Decals/decal_leaf_shadow.tscn" id="12_leaf"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/interactive_bush.tscn" id="13_bush"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/ambient_critter.tscn" id="14_critter"]
+[ext_resource type="Script" uid="uid://dsws2k31ahrkc" path="res://Scripts/Systems/hit_feedback_controller.gd" id="15_hit_feedback"]
+[ext_resource type="PackedScene" uid="uid://tdap5c2k7nwl" path="res://Scenes/Systems/sky_backdrop.tscn" id="16_sky_backdrop"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/Biomes/Snow/snow_rune_pillar.tscn" id="prop_sn_pillar"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/Biomes/Snow/snow_pine_tree.tscn" id="prop_sn_pine"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/Biomes/Snow/snowfall.tscn" id="prop_sn_snow"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/Biomes/Snow/snow_ice_spire.tscn" id="prop_sn_spire"]
+[ext_resource type="PackedScene" path="res://Scenes/Props/Biomes/Snow/glacial_spring.tscn" id="prop_sn_spring"]
+
+[node name="game_snow" type="Node3D" unique_id=508003457]
+
+[node name="GridMap" type="GridMap" parent="." unique_id=1916086153]
+mesh_library = ExtResource("2_meshlib")
+cell_size = Vector3(1, 1, 1)
+data = {
+"cells": PackedInt32Array(-65536, 0, 1, -65536, 1, 1, -65536, 65535, 1, -65536, 10, 0, -65536, 65526, 2, -65536, 11, 0, -65536, 65525, 0, -65536, 12, 0, -65536, 65524, 0, -65536, 65523, 0, -65536, 65522, 0, -65536, 2, 1, -65536, 65534, 1, -65536, 3, 1, -65536, 65533, 1, -65536, 4, 1, -65536, 65532, 1, -65536, 5, 1, -65536, 65531, 1, -65536, 6, 1, -65536, 65530, 1, -65536, 7, 1, -65536, 65529, 1, -65536, 8, 0, -65536, 65528, 2, -65536, 9, 0, -65536, 65527, 2, -65535, 0, 1, -1, 0, 1, -65535, 1, 1, -65535, 65535, 1, -1, 1, 1, -1, 65535, 1, -65535, 10, 0, -65535, 65526, 2, -1, 10, 0, -1, 65526, 2, -65535, 11, 0, -65535, 65525, 0, -1, 11, 0, -1, 65525, 0, -65535, 12, 0, -65535, 65524, 0, -1, 65524, 0, -65535, 65523, 0, -1, 65523, 0, -65535, 65522, 0, -1, 65522, 0, -65535, 2, 0, -65535, 65534, 0, -1, 2, 1, -1, 65534, 1, -65535, 3, 1, -65535, 65533, 1, -1, 3, 1, -1, 65533, 1, -65535, 4, 1, -65535, 65532, 1, -1, 4, 1, -1, 65532, 1, -65535, 5, 1, -65535, 65531, 1, -1, 5, 1, -1, 65531, 1, -65535, 6, 1, -65535, 65530, 1, -1, 6, 0, -1, 65530, 0, -65535, 7, 1, -65535, 65529, 1, -1, 7, 0, -1, 65529, 0, -65535, 8, 1, -65535, 65528, 2, -1, 8, 0, -1, 65528, 2, -65535, 9, 0, -65535, 65527, 2, -1, 9, 0, -1, 65527, 2, -65526, 0, 1, -10, 0, 0, -65526, 1, 1, -65526, 65535, 0, -10, 1, 0, -10, 65535, 1, -65526, 2, 1, -65526, 65534, 0, -10, 2, 0, -10, 65534, 1, -65526, 3, 0, -65526, 65533, 0, -10, 3, 0, -10, 65533, 1, -65526, 4, 0, -65526, 65532, 0, -10, 4, 0, -10, 65532, 0, -65526, 5, 0, -65526, 65531, 0, -10, 5, 0, -10, 65531, 0, -65526, 6, 0, -65526, 65530, 0, -10, 6, 0, -10, 65530, 0, -65526, 7, 0, -65526, 65529, 0, -10, 7, 0, -10, 65529, 0, -65526, 8, 0, -10, 8, 0, -65526, 9, 0, -65525, 0, 1, -11, 0, 0, -65525, 1, 1, -65525, 65535, 0, -11, 1, 0, -11, 65535, 1, -65525, 2, 1, -65525, 65534, 0, -11, 2, 0, -11, 65534, 1, -65525, 3, 0, -65525, 65533, 0, -11, 3, 0, -11, 65533, 1, -65525, 4, 0, -65525, 65532, 0, -11, 4, 0, -11, 65532, 0, -65525, 5, 0, -65525, 65531, 0, -11, 5, 0, -11, 65531, 0, -65525, 6, 0, -11, 6, 0, -11, 65530, 0, -65525, 7, 0, -11, 7, 0, -65525, 8, 0, -11, 8, 0, -65524, 0, 1, -12, 0, 1, -65524, 1, 1, -65524, 65535, 1, -12, 1, 0, -12, 65535, 1, -65524, 2, 0, -65524, 65534, 0, -12, 2, 0, -12, 65534, 1, -65524, 3, 0, -65524, 65533, 0, -12, 3, 0, -12, 65533, 0, -65524, 4, 0, -65524, 65532, 0, -12, 4, 0, -12, 65532, 0, -65524, 5, 0, -12, 5, 0, -12, 65531, 0, -65524, 6, 0, -12, 6, 0, -65524, 7, 0, -12, 7, 0, -65523, 0, 1, -13, 0, 1, -65523, 1, 1, -65523, 65535, 1, -13, 1, 0, -13, 65535, 1, -65523, 2, 0, -65523, 65534, 0, -13, 2, 0, -13, 65534, 1, -65523, 3, 0, -65523, 65533, 0, -13, 3, 0, -13, 65533, 0, -65523, 4, 0, -13, 4, 0, -13, 65532, 0, -65523, 5, 0, -13, 5, 0, -13, 6, 0, -13, 7, 0, -65522, 0, 1, -14, 0, 1, -65522, 1, 0, -65522, 65535, 1, -14, 1, 1, -14, 65535, 1, -65522, 2, 0, -65522, 65534, 1, -14, 2, 0, -14, 65534, 0, -65522, 3, 0, -14, 3, 0, -14, 65533, 0, -65522, 4, 0, -14, 4, 0, -14, 5, 0, -14, 6, 0, -14, 7, 0, -65521, 0, 1, -15, 0, 1, -65521, 1, 0, -65521, 65535, 1, -15, 1, 1, -15, 65535, 1, -65521, 2, 0, -15, 2, 0, -15, 65534, 0, -65521, 3, 0, -15, 3, 0, -15, 4, 0, -15, 5, 0, -15, 6, 0, -16, 0, 1, -16, 1, 1, -16, 65535, 0, -16, 2, 1, -16, 3, 0, -16, 4, 0, -16, 5, 0, -65534, 0, 1, -2, 0, 1, -65534, 1, 1, -65534, 65535, 0, -2, 1, 1, -2, 65535, 1, -65534, 10, 0, -65534, 65526, 2, -2, 10, 0, -2, 65526, 2, -65534, 11, 0, -65534, 65525, 0, -2, 11, 0, -2, 65525, 0, -65534, 12, 0, -65534, 65524, 0, -2, 65524, 0, -65534, 13, 0, -65534, 65523, 0, -2, 65523, 0, -65534, 65522, 0, -2, 65522, 0, -65534, 2, 1, -65534, 65534, 0, -2, 2, 1, -2, 65534, 1, -65534, 3, 0, -65534, 65533, 0, -2, 3, 0, -2, 65533, 1, -65534, 4, 0, -65534, 65532, 0, -2, 4, 0, -2, 65532, 0, -65534, 5, 0, -65534, 65531, 0, -2, 5, 0, -2, 65531, 0, -65534, 6, 1, -65534, 65530, 1, -2, 6, 0, -2, 65530, 0, -65534, 7, 1, -65534, 65529, 1, -2, 7, 0, -2, 65529, 0, -65534, 8, 1, -65534, 65528, 2, -2, 8, 0, -2, 65528, 2, -65534, 9, 0, -65534, 65527, 2, -2, 9, 0, -2, 65527, 2, -65533, 0, 1, -3, 0, 0, -65533, 1, 2, -65533, 65535, 0, -3, 1, 0, -3, 65535, 1, -65533, 10, 0, -65533, 65526, 0, -3, 10, 0, -3, 65526, 0, -65533, 11, 0, -65533, 65525, 0, -3, 65525, 0, -65533, 12, 0, -65533, 65524, 0, -3, 65524, 0, -65533, 13, 0, -65533, 65523, 0, -3, 65523, 0, -65533, 65522, 0, -3, 65522, 0, -65533, 2, 2, -65533, 65534, 0, -3, 2, 0, -3, 65534, 1, -65533, 3, 2, -65533, 65533, 0, -3, 3, 0, -3, 65533, 1, -65533, 4, 2, -65533, 65532, 0, -3, 4, 0, -3, 65532, 0, -65533, 5, 0, -65533, 65531, 0, -3, 5, 0, -3, 65531, 0, -65533, 6, 0, -65533, 65530, 0, -3, 6, 0, -3, 65530, 0, -65533, 7, 0, -65533, 65529, 0, -3, 7, 0, -3, 65529, 0, -65533, 8, 1, -65533, 65528, 1, -3, 8, 0, -3, 65528, 0, -65533, 9, 0, -65533, 65527, 1, -3, 9, 0, -3, 65527, 0, -65532, 0, 1, -4, 0, 0, -65532, 1, 2, -65532, 65535, 0, -4, 1, 0, -4, 65535, 1, -65532, 10, 0, -65532, 65526, 0, -4, 65526, 0, -65532, 11, 0, -65532, 65525, 0, -4, 65525, 0, -65532, 12, 0, -65532, 65524, 0, -4, 65524, 0, -65532, 13, 0, -65532, 65523, 0, -4, 65523, 0, -65532, 65522, 0, -65532, 2, 2, -65532, 65534, 0, -4, 2, 0, -4, 65534, 1, -65532, 3, 2, -65532, 65533, 0, -4, 3, 0, -4, 65533, 1, -65532, 4, 2, -65532, 65532, 0, -4, 4, 0, -4, 65532, 1, -65532, 5, 2, -65532, 65531, 0, -4, 5, 0, -4, 65531, 1, -65532, 6, 0, -65532, 65530, 0, -4, 6, 0, -4, 65530, 1, -65532, 7, 0, -65532, 65529, 0, -4, 7, 0, -4, 65529, 1, -65532, 8, 0, -65532, 65528, 0, -4, 8, 0, -4, 65528, 0, -65532, 9, 0, -65532, 65527, 0, -4, 9, 0, -4, 65527, 0, -65531, 0, 0, -5, 0, 0, -65531, 1, 2, -65531, 65535, 0, -5, 1, 0, -5, 65535, 0, -65531, 10, 0, -65531, 65526, 0, -5, 65526, 0, -65531, 11, 0, -65531, 65525, 0, -5, 65525, 0, -65531, 12, 0, -65531, 65524, 0, -5, 65524, 0, -65531, 13, 0, -65531, 65523, 0, -65531, 65522, 0, -65531, 2, 2, -65531, 65534, 0, -5, 2, 0, -5, 65534, 1, -65531, 3, 2, -65531, 65533, 0, -5, 3, 0, -5, 65533, 1, -65531, 4, 2, -65531, 65532, 0, -5, 4, 0, -65531, 5, 2, -65531, 65531, 0, -5, 5, 0, -65531, 6, 0, -65531, 65530, 0, -5, 6, 0, -5, 65530, 1, -65531, 7, 0, -65531, 65529, 0, -5, 7, 0, -5, 65529, 1, -65531, 8, 0, -65531, 65528, 0, -5, 8, 0, -5, 65528, 0, -65531, 9, 0, -65531, 65527, 0, -5, 65527, 0, -65530, 0, 0, -6, 0, 0, -65530, 1, 2, -65530, 65535, 0, -6, 1, 0, -6, 65535, 0, -65530, 10, 0, -65530, 65526, 0, -6, 65526, 0, -65530, 11, 0, -65530, 65525, 0, -6, 65525, 0, -65530, 12, 0, -65530, 65524, 0, -65530, 65523, 0, -65530, 65522, 0, -65530, 2, 2, -65530, 65534, 0, -6, 2, 0, -6, 65534, 1, -65530, 3, 2, -65530, 65533, 0, -6, 3, 0, -65530, 4, 2, -65530, 65532, 0, -6, 4, 0, -65530, 5, 2, -65530, 65531, 0, -6, 5, 0, -65530, 6, 0, -65530, 65530, 0, -6, 6, 0, -65530, 7, 0, -65530, 65529, 0, -6, 7, 0, -6, 65529, 1, -65530, 8, 0, -65530, 65528, 0, -6, 8, 0, -6, 65528, 0, -65530, 9, 0, -65530, 65527, 0, -6, 65527, 0, -65529, 0, 0, -7, 0, 0, -65529, 1, 1, -65529, 65535, 0, -7, 1, 0, -7, 65535, 0, -65529, 10, 0, -65529, 65526, 0, -7, 65526, 0, -65529, 11, 0, -65529, 65525, 0, -65529, 12, 0, -65529, 65524, 0, -65529, 65523, 0, -65529, 2, 2, -65529, 65534, 0, -7, 2, 0, -7, 65534, 1, -65529, 3, 2, -65529, 65533, 0, -7, 3, 0, -65529, 4, 2, -65529, 65532, 0, -7, 4, 0, -65529, 5, 2, -65529, 65531, 0, -7, 5, 0, -65529, 6, 0, -65529, 65530, 0, -7, 6, 0, -65529, 7, 0, -65529, 65529, 0, -7, 7, 0, -7, 65529, 1, -65529, 8, 0, -65529, 65528, 0, -7, 8, 0, -7, 65528, 0, -65529, 9, 0, -65529, 65527, 0, -7, 65527, 0, -65528, 0, 0, -8, 0, 0, -65528, 1, 1, -65528, 65535, 0, -8, 1, 0, -8, 65535, 0, -65528, 10, 0, -65528, 65526, 0, -65528, 11, 0, -65528, 65525, 0, -65528, 65524, 0, -65528, 2, 1, -65528, 65534, 0, -8, 2, 0, -8, 65534, 1, -65528, 3, 1, -65528, 65533, 0, -8, 3, 0, -8, 65533, 1, -65528, 4, 0, -65528, 65532, 0, -8, 4, 0, -65528, 5, 0, -65528, 65531, 0, -8, 5, 0, -65528, 6, 0, -65528, 65530, 0, -8, 6, 0, -8, 65530, 1, -65528, 7, 0, -65528, 65529, 0, -8, 7, 0, -8, 65529, 1, -65528, 8, 0, -65528, 65528, 0, -8, 8, 0, -8, 65528, 0, -65528, 9, 0, -65528, 65527, 0, -8, 65527, 0, -65527, 0, 0, -9, 0, 0, -65527, 1, 1, -65527, 65535, 0, -9, 1, 0, -9, 65535, 0, -65527, 10, 0, -65527, 65526, 0, -65527, 2, 1, -65527, 65534, 0, -9, 2, 0, -9, 65534, 1, -65527, 3, 1, -65527, 65533, 0, -9, 3, 0, -9, 65533, 1, -65527, 4, 0, -65527, 65532, 0, -9, 4, 0, -9, 65532, 1, -65527, 5, 0, -65527, 65531, 0, -9, 5, 0, -9, 65531, 1, -65527, 6, 0, -65527, 65530, 0, -9, 6, 0, -9, 65530, 1, -65527, 7, 0, -65527, 65529, 0, -9, 7, 0, -9, 65529, 1, -65527, 8, 0, -65527, 65528, 0, -9, 8, 0, -9, 65528, 0, -65527, 9, 0, -65527, 65527, 0)
+}
+script = ExtResource("1_grid_col")
+metadata/_editor_floor_ = Vector3(0, -1, 0)
+
+[node name="LightingAtmosphere" parent="." unique_id=1962113092 instance=ExtResource("3_lighting")]
+preset = 13
+default_preset = 13
+dof_enabled = false
+
+[node name="SkyBackdrop" parent="." unique_id=1911056504 instance=ExtResource("16_sky_backdrop")]
+grid_map_path = NodePath("../GridMap")
+biome_theme = 3
+cloud_density = 0.8
+islet_count = 11
+islet_seed = 5081
+underside_max_depth = 9
+underside_seed = 4421
+
+[node name="PlayerSpawn" type="Marker3D" parent="." unique_id=872807458]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 1.96, 0.5)
+
+[node name="EnemySpawner" type="Node3D" parent="." unique_id=1715400902]
+script = ExtResource("4_spawner")
+grid_map_path = NodePath("../GridMap")
+unit_scene = ExtResource("5_unit")
+class_registry = ExtResource("6_registry")
+
+[node name="MatchIntroController" type="Node3D" parent="." unique_id=935005122]
+script = ExtResource("7_intro")
+grid_map_path = NodePath("../GridMap")
+spawner_path = NodePath("../EnemySpawner")
+
+[node name="HitFeedbackController" type="Node" parent="." unique_id=475300861]
+script = ExtResource("15_hit_feedback")
+
+[node name="EnvironmentDetails" type="Node3D" parent="." unique_id=821074579]
+
+[node name="FrostShrubScatterer" type="MultiMeshInstance3D" parent="EnvironmentDetails" unique_id=975227778]
+layers = 4
+cast_shadow = 0
+script = ExtResource("8_scatter")
+builtin_mesh_type = 9
+wind_strength_multiplier = 0.78
+color_a = Color(0.32, 0.56, 0.52, 1)
+color_b = Color(0.84, 0.93, 0.98, 1)
+grid_map_path = NodePath("../../GridMap")
+instance_count = 95
+scatter_seed = 8101
+cluster_count = 14
+min_spacing = 0.44
+scale_min = 0.78
+default_exclusion_radius = 2.0
+
+[node name="IceCrystalScatterer" type="MultiMeshInstance3D" parent="EnvironmentDetails" unique_id=652974034]
+layers = 4
+cast_shadow = 0
+script = ExtResource("8_scatter")
+builtin_mesh_type = 8
+apply_wind_shader = false
+color_a = Color(0.56, 0.88, 1, 1)
+color_b = Color(0.86, 0.96, 1, 1)
+grid_map_path = NodePath("../../GridMap")
+instance_count = 42
+scatter_seed = 8202
+cluster_count = 10
+cluster_radius = 2.6
+min_spacing = 0.85
+prefer_height_edges = true
+scale_min = 0.72
+scale_max = 1.38
+default_exclusion_radius = 2.2
+
+[node name="AlpineRockScatterer" type="MultiMeshInstance3D" parent="EnvironmentDetails" unique_id=2068138031]
+layers = 4
+cast_shadow = 0
+script = ExtResource("8_scatter")
+builtin_mesh_type = 7
+apply_wind_shader = false
+color_a = Color(0.42, 0.5, 0.6, 1)
+color_b = Color(0.76, 0.84, 0.92, 1)
+grid_map_path = NodePath("../../GridMap")
+instance_count = 68
+scatter_seed = 8303
+use_clusters = false
+min_spacing = 0.56
+prefer_height_edges = true
+scale_min = 0.7
+scale_max = 1.4
+
+[node name="FrostPebbleScatterer" type="MultiMeshInstance3D" parent="EnvironmentDetails" unique_id=116219421]
+layers = 4
+cast_shadow = 0
+script = ExtResource("8_scatter")
+builtin_mesh_type = 1
+apply_wind_shader = false
+color_a = Color(0.54, 0.62, 0.72, 1)
+color_b = Color(0.84, 0.9, 0.96, 1)
+grid_map_path = NodePath("../../GridMap")
+instance_count = 75
+scatter_seed = 8404
+use_clusters = false
+min_spacing = 0.48
+scale_min = 0.65
+scale_max = 1.3
+default_exclusion_radius = 1.6
+
+[node name="GlacialSpring" parent="EnvironmentDetails" unique_id=283907851 instance=ExtResource("prop_sn_spring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0, -4)
+
+[node name="Snowfall" parent="EnvironmentDetails" unique_id=390339303 instance=ExtResource("prop_sn_snow")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.5, 0)
+amount = 88
+lifetime = 4.6
+preprocess = 3.0
+randomness = 0.35
+visibility_aabb = AABB(-26, -12, -26, 52, 20, 52)
+
+[node name="Decals" type="Node3D" parent="EnvironmentDetails" unique_id=1596407645]
+
+[node name="DecalIceGlaze_1" parent="EnvironmentDetails/Decals" unique_id=1061327773 instance=ExtResource("9_puddle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0, -4.5)
+size = Vector3(2.6, 0.7, 2.6)
+noise_seed = 901
+primary_color = Color(0.54, 0.82, 0.96, 0.68)
+secondary_color = Color(0.78, 0.92, 1, 0.78)
+puddle_roughness = 0.06
+puddle_metallic = 0.24
+
+[node name="DecalIceGlaze_2" parent="EnvironmentDetails/Decals" unique_id=1250287008 instance=ExtResource("9_puddle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, -2.5)
+size = Vector3(2.4, 0.7, 2.4)
+noise_seed = 902
+primary_color = Color(0.52, 0.8, 0.95, 0.64)
+secondary_color = Color(0.8, 0.94, 1, 0.74)
+puddle_roughness = 0.06
+
+[node name="DecalSnowDrift_1" parent="EnvironmentDetails/Decals" unique_id=1509035428 instance=ExtResource("10_moss")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 0, 3.5)
+size = Vector3(3.4, 0.8, 3.4)
+noise_seed = 911
+primary_color = Color(0.92, 0.96, 1, 0.72)
+secondary_color = Color(0.56, 0.68, 0.82, 0.68)
+
+[node name="DecalSnowDrift_2" parent="EnvironmentDetails/Decals" unique_id=719008976 instance=ExtResource("10_moss")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.5, 0, -5.5)
+size = Vector3(3.2, 0.8, 3.2)
+noise_seed = 912
+primary_color = Color(0.94, 0.97, 1, 0.7)
+secondary_color = Color(0.52, 0.66, 0.8, 0.66)
+
+[node name="DecalFrostCracks_1" parent="EnvironmentDetails/Decals" unique_id=1045935733 instance=ExtResource("11_cracks")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 0, 3.5)
+size = Vector3(2.4, 0.7, 2.4)
+noise_seed = 921
+primary_color = Color(0.24, 0.38, 0.56, 0.72)
+secondary_color = Color(0.68, 0.86, 0.98, 0.5)
+
+[node name="DecalFrostCracks_2" parent="EnvironmentDetails/Decals" unique_id=1967116065 instance=ExtResource("11_cracks")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, -8.5)
+size = Vector3(2.4, 0.7, 2.4)
+noise_seed = 922
+primary_color = Color(0.22, 0.36, 0.54, 0.7)
+secondary_color = Color(0.7, 0.88, 1, 0.48)
+
+[node name="DecalPineShadow_1" parent="EnvironmentDetails/Decals" unique_id=1077391581 instance=ExtResource("12_leaf")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.5, 0, 5.5)
+size = Vector3(3.8, 0.9, 3.8)
+noise_seed = 931
+primary_color = Color(0.16, 0.28, 0.44, 0.46)
+secondary_color = Color(0.28, 0.44, 0.6, 0.44)
+
+[node name="DecalPineShadow_2" parent="EnvironmentDetails/Decals" unique_id=419761259 instance=ExtResource("12_leaf")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.5, 0, 5.5)
+size = Vector3(3.6, 0.9, 3.6)
+noise_seed = 932
+primary_color = Color(0.16, 0.28, 0.44, 0.44)
+secondary_color = Color(0.28, 0.44, 0.6, 0.42)
+
+[node name="InteractiveProps" type="Node3D" parent="EnvironmentDetails" unique_id=579616928]
+
+[node name="FrostedBush_1" parent="EnvironmentDetails/InteractiveProps" unique_id=1585855796 instance=ExtResource("13_bush")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0, 3.5)
+foliage_color = Color(0.16, 0.42, 0.38, 1)
+tip_color = Color(0.84, 0.94, 0.98, 1)
+visual_scale = 1.1
+
+[node name="FrostedBush_2" parent="EnvironmentDetails/InteractiveProps" unique_id=12641548 instance=ExtResource("13_bush")]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, 5.5, 0, -3.5)
+foliage_color = Color(0.18, 0.44, 0.4, 1)
+tip_color = Color(0.88, 0.96, 1, 1)
+visual_scale = 1.15
+
+[node name="FrostedBush_3" parent="EnvironmentDetails/InteractiveProps" unique_id=1397153656 instance=ExtResource("13_bush")]
+transform = Transform3D(0.5, 0, -0.866025, 0, 1, 0, 0.866025, 0, 0.5, -8.5, 0, 2.5)
+foliage_color = Color(0.14, 0.38, 0.36, 1)
+tip_color = Color(0.82, 0.92, 0.98, 1)
+visual_scale = 1.05
+
+[node name="FrostedBush_4" parent="EnvironmentDetails/InteractiveProps" unique_id=438939766 instance=ExtResource("13_bush")]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, 2.5, 0, 7.5)
+foliage_color = Color(0.16, 0.4, 0.38, 1)
+tip_color = Color(0.86, 0.95, 1, 1)
+
+[node name="FrostedBush_5" parent="EnvironmentDetails/InteractiveProps" unique_id=376791432 instance=ExtResource("13_bush")]
+transform = Transform3D(-0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, -0.866025, 8.5, 0, -1.5)
+foliage_color = Color(0.15, 0.4, 0.37, 1)
+tip_color = Color(0.84, 0.94, 1, 1)
+visual_scale = 1.12
+
+[node name="FrostMoth_1" parent="EnvironmentDetails/InteractiveProps" unique_id=73379176 instance=ExtResource("14_critter")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, -2.5)
+primary_color = Color(0.62, 0.92, 1, 1)
+accent_color = Color(0.24, 0.48, 0.78, 1)
+visual_scale = 1.1
+
+[node name="SnowRobin_1" parent="EnvironmentDetails/InteractiveProps" unique_id=305949989 instance=ExtResource("14_critter")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 0, 2.5)
+critter_type = 1
+primary_color = Color(0.92, 0.96, 1, 1)
+accent_color = Color(0.32, 0.52, 0.74, 1)
+visual_scale = 1.1
+
+[node name="SnowOwl_2" parent="EnvironmentDetails/InteractiveProps" unique_id=309081496 instance=ExtResource("14_critter")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, 0, 4.5)
+critter_type = 1
+primary_color = Color(0.86, 0.92, 0.98, 1)
+accent_color = Color(0.46, 0.58, 0.72, 1)
+visual_scale = 1.15
+
+[node name="BiomeLandmarks" type="Node3D" parent="EnvironmentDetails" unique_id=528450800]
+
+[node name="SnowPine_NW" parent="EnvironmentDetails/BiomeLandmarks" unique_id=663226831 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(0.94, 0, 0.34, 0, 1, 0, -0.34, 0, 0.94, -10.5, 0, -4.5)
+visual_scale = 1.25
+metadata/exclusion_radius = 1.6875
+
+[node name="SnowPine_N" parent="EnvironmentDetails/BiomeLandmarks" unique_id=850787570 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(0.76, 0, -0.65, 0, 1, 0, 0.65, 0, 0.76, -5.5, 0, -9.5)
+visual_scale = 1.18
+collision_radius = 0.48
+metadata/exclusion_radius = 1.593
+
+[node name="SnowPine_NE" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1745418733 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(-0.5, 0, 0.866, 0, 1, 0, -0.866, 0, -0.5, 7.5, 0, -8.5)
+visual_scale = 1.32
+collision_radius = 0.52
+metadata/exclusion_radius = 1.7820000000000003
+
+[node name="SnowPine_E" parent="EnvironmentDetails/BiomeLandmarks" unique_id=950441500 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(0.25, 0, 0.968, 0, 1, 0, -0.968, 0, 0.25, 11.5, 0, -2.5)
+visual_scale = 1.12
+collision_radius = 0.46
+metadata/exclusion_radius = 1.5120000000000002
+
+[node name="SnowPine_SE" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1875535032 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(-0.82, 0, -0.57, 0, 1, 0, 0.57, 0, -0.82, 9.5, 0, 6.5)
+visual_scale = 1.26
+metadata/exclusion_radius = 1.701
+
+[node name="SnowPine_S" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1186476147 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(-0.98, 0, 0.17, 0, 1, 0, -0.17, 0, -0.98, 0.5, 0, 10.5)
+visual_scale = 1.15
+collision_radius = 0.48
+metadata/exclusion_radius = 1.5525
+
+[node name="SnowPine_SW" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1204992722 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(0.64, 0, 0.77, 0, 1, 0, -0.77, 0, 0.64, -9.5, 0, 6.5)
+visual_scale = 1.28
+metadata/exclusion_radius = 1.7280000000000002
+
+[node name="SnowPine_W" parent="EnvironmentDetails/BiomeLandmarks" unique_id=183309815 instance=ExtResource("prop_sn_pine")]
+transform = Transform3D(0.17, 0, -0.98, 0, 1, 0, 0.98, 0, 0.17, -12.5, 0, 0.5)
+visual_scale = 1.2
+collision_radius = 0.48
+metadata/exclusion_radius = 1.62
+
+[node name="IceSpire_1" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1815227846 instance=ExtResource("prop_sn_spire")]
+transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, -9.5, 0, -3.5)
+visual_scale = 1.12
+collision_radius = 0.68
+metadata/exclusion_radius = 1.5120000000000002
+
+[node name="IceSpire_2" parent="EnvironmentDetails/BiomeLandmarks" unique_id=2102776101 instance=ExtResource("prop_sn_spire")]
+transform = Transform3D(-0.5, 0, 0.866, 0, 1, 0, -0.866, 0, -0.5, -4.5, 0, -7.5)
+collision_radius = 0.62
+metadata/exclusion_radius = 1.35
+
+[node name="IceSpire_3" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1995717942 instance=ExtResource("prop_sn_spire")]
+transform = Transform3D(0.707, 0, -0.707, 0, 1, 0, 0.707, 0, 0.707, 10.5, 0, 2.5)
+visual_scale = 1.15
+collision_radius = 0.7
+metadata/exclusion_radius = 1.5525
+
+[node name="IceSpire_4" parent="EnvironmentDetails/BiomeLandmarks" unique_id=457543987 instance=ExtResource("prop_sn_spire")]
+transform = Transform3D(-0.866, 0, -0.5, 0, 1, 0, 0.5, 0, -0.866, -4.5, 0, 8.5)
+visual_scale = 1.05
+collision_radius = 0.65
+metadata/exclusion_radius = 1.4175000000000002
+
+[node name="RunePillar_1" parent="EnvironmentDetails/BiomeLandmarks" unique_id=1379305463 instance=ExtResource("prop_sn_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.5, 0, 5.5)
+visual_scale = 1.05
+collision_radius = 0.55
+metadata/exclusion_radius = 1.4175000000000002
+
+[node name="RunePillar_2" parent="EnvironmentDetails/BiomeLandmarks" unique_id=877479525 instance=ExtResource("prop_sn_pillar")]
+transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, -2.5, 0, -9.5)
+visual_scale = 0.96
+collision_radius = 0.52
+metadata/exclusion_radius = 1.296
+
+[node name="RunePillar_3" parent="EnvironmentDetails/BiomeLandmarks" unique_id=2112813617 instance=ExtResource("prop_sn_pillar")]
+transform = Transform3D(-0.866, 0, 0.5, 0, 1, 0, -0.5, 0, -0.866, 2.5, 0, -9.5)
+visual_scale = 0.96
+collision_radius = 0.52
+metadata/exclusion_radius = 1.296

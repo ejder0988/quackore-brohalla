@@ -103,7 +103,11 @@ func setup(
 func apply_class_profile(profile: UnitClassProfile) -> void:
 	if profile == null:
 		return
-	auto_block_chance = profile.auto_block_chance
+	auto_block_chance = profile.get_effective_auto_block_chance()
+	# Blok (otomatik + manuel) yalnızca ŞİŞMAN sınıfına özeldir.
+	allow_manual_block = profile.can_block()
+	if not allow_manual_block and is_manual_blocking:
+		set_manual_blocking(false)
 	knockback_resistance = profile.knockback_resistance
 	knockback_dealt_multiplier = profile.knockback_dealt_multiplier
 	sync_detection_radius()
@@ -387,6 +391,11 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	_pose_timer = punch_pose_duration
 
 	if is_instance_valid(_body_visual):
+		# Kare kare yumruk animasyonu varsa pozu animasyon bitene kadar koru.
+		_body_visual.restart_pose_animation()
+		var anim_len: float = _body_visual.get_pose_animation_length(BodyVisualComponent.Pose.PUNCH)
+		if anim_len > 0.0:
+			_pose_timer = maxf(_pose_timer, anim_len)
 		var local_dir: Vector3 = (_owner_node.global_transform.basis.inverse() * facing_dir).normalized()
 		_body_visual.play_punch_lunge(local_dir, lunge_distance, 0.06, maxf(0.08, punch_pose_duration - 0.06))
 

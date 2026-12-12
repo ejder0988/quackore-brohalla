@@ -1,0 +1,27 @@
+[gd_resource type="MeshLibrary" format=3 uid="uid://bj3a4w138dx0t"]
+
+[ext_resource type="Material" uid="uid://tyxyqi2pk2uh" path="res://Resources/Materials/rainforest_grass_material.tres" id="1_rf_grass"]
+[ext_resource type="Material" uid="uid://dvyue7yveknyx" path="res://Resources/Materials/rainforest_mud_material.tres" id="2_rf_mud"]
+[ext_resource type="Material" uid="uid://cgr11hyqp2u5t" path="res://Resources/Materials/rainforest_ruin_material.tres" id="3_rf_ruin"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_rf_grass"]
+material = ExtResource("1_rf_grass")
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cube"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_rf_mud"]
+material = ExtResource("2_rf_mud")
+
+[sub_resource type="BoxMesh" id="BoxMesh_rf_ruin"]
+material = ExtResource("3_rf_ruin")
+
+[resource]
+item/0/name = "RainforestGrass"
+item/0/mesh = SubResource("BoxMesh_rf_grass")
+item/0/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/1/name = "RainforestMud"
+item/1/mesh = SubResource("BoxMesh_rf_mud")
+item/1/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/2/name = "RainforestRuin"
+item/2/mesh = SubResource("BoxMesh_rf_ruin")
+item/2/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]

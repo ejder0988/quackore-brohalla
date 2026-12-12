@@ -1,9 +1,9 @@
-[gd_resource type="Resource" script_class="UnitClassRegistry" format=3]
+[gd_resource type="Resource" script_class="UnitClassRegistry" format=3 uid="uid://cfi08ulbhvdpj"]
 
-[ext_resource type="Script" path="res://Scripts/Resources/unit_class_registry.gd" id="1_registry"]
-[ext_resource type="Resource" path="res://Resources/Classes/class_skinny.tres" id="2_skinny"]
-[ext_resource type="Resource" path="res://Resources/Classes/class_muscular.tres" id="3_muscular"]
-[ext_resource type="Resource" path="res://Resources/Classes/class_fat.tres" id="4_fat"]
+[ext_resource type="Script" uid="uid://q5vx6q4c86bf" path="res://Scripts/Resources/unit_class_registry.gd" id="1_registry"]
+[ext_resource type="Resource" uid="uid://dm11geh3qrwqj" path="res://Resources/Classes/class_skinny.tres" id="2_skinny"]
+[ext_resource type="Resource" uid="uid://c16c6fbppygp7" path="res://Resources/Classes/class_muscular.tres" id="3_muscular"]
+[ext_resource type="Resource" uid="uid://c4q8nbimn1cb8" path="res://Resources/Classes/class_fat.tres" id="4_fat"]
 [ext_resource type="Resource" path="res://Resources/Classes/class_normal.tres" id="5_normal"]
 
 [resource]
@@ -12,6 +12,3 @@ skinny_profile = ExtResource("2_skinny")
 muscular_profile = ExtResource("3_muscular")
 fat_profile = ExtResource("4_fat")
 normal_profile = ExtResource("5_normal")
-skinny_weight = 0.4
-muscular_weight = 0.35
-fat_weight = 0.25

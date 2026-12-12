@@ -81,8 +81,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _setup_initial_intro_camera() -> void:
-	if _player_camera == null:
-		return
 	var bounds_info: Dictionary = _compute_valid_map_bounds()
 	var map_center: Vector3 = bounds_info["center"] as Vector3
 	var wide_size: float = float(bounds_info["wide_size"])
@@ -91,6 +89,8 @@ func _setup_initial_intro_camera() -> void:
 
 
 func _begin_intro_sequence() -> void:
+	if _player == null and is_instance_valid(GameManager) and get_parent() != null:
+		GameManager.ensure_player_spawned(get_parent())
 	_resolve_references()
 	_set_player_camera_input(false)
 

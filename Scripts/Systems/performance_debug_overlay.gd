@@ -155,6 +155,36 @@ func _build_ui() -> void:
 	_chk_sky_backdrop = _add_toggle("Dış Çevre (Bulut Denizi + Kayalar)", _on_sky_backdrop_toggled)
 	_chk_underside = _add_toggle("Ada Altı Hacmi (IslandUnderside)", _on_underside_toggled)
 
+	var biome_sep := HSeparator.new()
+	root_vbox.add_child(biome_sep)
+
+	var biome_title := Label.new()
+	biome_title.text = "Biyom Geçişi:"
+	biome_title.add_theme_font_size_override("font_size", 12)
+	biome_title.add_theme_color_override("font_color", Color(0.68, 0.86, 1.0, 1.0))
+	root_vbox.add_child(biome_title)
+
+	var biome_grid := GridContainer.new()
+	biome_grid.columns = 2
+	biome_grid.add_theme_constant_override("h_separation", 4)
+	biome_grid.add_theme_constant_override("v_separation", 4)
+	root_vbox.add_child(biome_grid)
+
+	var biome_buttons: Array[Dictionary] = [
+		{"label": "Yeşil Çayır", "id": 0},
+		{"label": "Yağmur Ormanı", "id": 1},
+		{"label": "Kavurucu Çöl", "id": 2},
+		{"label": "Karlı Zirveler", "id": 3},
+	]
+	for item: Dictionary in biome_buttons:
+		var btn := Button.new()
+		btn.text = String(item["label"])
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.pressed.connect(_on_biome_button_pressed.bind(int(item["id"])))
+		biome_grid.add_child(btn)
+
 
 func _add_toggle(title: String, callback: Callable) -> CheckButton:
 	var chk := CheckButton.new()
@@ -454,3 +484,8 @@ func _on_underside_toggled(enabled: bool) -> void:
 		return
 	if is_instance_valid(_sky_backdrop):
 		_sky_backdrop.set_underside_visible(enabled)
+
+
+func _on_biome_button_pressed(biome_id: int) -> void:
+	if is_instance_valid(GameManager):
+		GameManager.transition_to_biome(biome_id as GameManager.BiomeType)

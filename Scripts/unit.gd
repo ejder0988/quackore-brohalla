@@ -44,6 +44,10 @@ enum AIState {
 @export var show_facing_indicator: bool = true
 @export var knockback_decay: float = 15.0
 
+## Oda modifikatörü (Sürü / Elit) tarafından spawn anında atanır; oyuncu safına geçince sıfırlanır.
+var difficulty_hp_multiplier: float = 1.0
+var difficulty_damage_multiplier: float = 1.0
+
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var body_visual: BodyVisualComponent = $BodyVisualComponent
 @onready var bounce_animator: BounceAnimatorComponent = $BounceAnimatorComponent
@@ -92,6 +96,7 @@ func _ready() -> void:
 	facing_dir = Vector3(cos(random_angle), 0.0, sin(random_angle)).normalized()
 
 	body_visual.set_body_index(body_index)
+	body_visual.apply_class_animations(class_profile)
 	facing_indicator.show_indicator = show_facing_indicator
 
 	health_component.initialize(stats.get_effective_max_hp(), faction_id)
@@ -209,6 +214,24 @@ func apply_knockback_impulse(impulse: Vector3) -> void:
 	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
 
 
+## Taktik portaldan geçildiğinde PortalManager tarafından çağrılır.
+func on_portal_teleported() -> void:
+	velocity = Vector3.ZERO
+	_knockback_velocity = Vector3.ZERO
+	if current_state == AIState.FORCE_RETURN:
+		current_state = AIState.FOLLOW
+		melee_combat_component.enabled = true
+	if is_instance_valid(bounce_animator):
+		bounce_animator.reset_state()
+
+
+## Oyuncu ordusu mutasyonları (can/hasar) değiştiğinde mevcut askerlere yeniden uygular.
+func refresh_army_mutation_bonuses() -> void:
+	if _is_dying:
+		return
+	_apply_rival_leader_bonuses(is_faction_leader, false)
+
+
 func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
 	if _is_dying:
 		return
@@ -230,10 +253,14 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 
 	is_faction_leader = false
 	_remove_bot_brain()
-	_apply_rival_leader_bonuses(false, false)
 	faction_ring.set_leader_style(false)
 
 	faction_id = new_faction_id
+	if new_faction_id == SquadManager.PLAYER_FACTION_ID:
+		# Oyuncuya katılan asker oda zorluğu çarpanlarını bırakır, ordu mutasyonlarını alır.
+		difficulty_hp_multiplier = 1.0
+		difficulty_damage_multiplier = 1.0
+	_apply_rival_leader_bonuses(false, false)
 	health_component.set_faction_id(new_faction_id)
 	health_component.max_hp = stats.get_effective_max_hp()
 	health_component.reset_health()
@@ -384,13 +411,21 @@ func _compute_follower_ai() -> Vector3:
 	var to_leader: Vector3 = Vector3.ZERO
 	var dist_to_leader: float = 0.0
 	var has_leader: bool = is_instance_valid(leader)
+
+	# Oyuncunun mouse ile verdiği odak hedefi (focused_target) varsa öncelikli saldırı hedefidir.
+	var focus: Node3D = SquadManager.get_focused_target(faction_id)
+	if focus != null and not _is_valid_hostile_target(focus):
+		focus = null
+	var leash_bonus: float = SquadManager.get_focus_leash_bonus(faction_id) if focus != null else 0.0
+	var effective_hard_leash: float = hard_leash_distance + leash_bonus
+
 	if has_leader:
 		to_leader = _horizontal_delta(global_position, leader.global_position)
 		dist_to_leader = to_leader.length()
 
 		# İki eşikli (histerezisli) zorunlu dönüş (FORCE_RETURN):
-		# Liderden hard_leash_distance aşıldığı AN dövüşü derhal kes ve formasyona dön.
-		if dist_to_leader > hard_leash_distance:
+		# Liderden hard_leash_distance (+ odak esnekliği) aşıldığı AN dövüşü derhal kes ve formasyona dön.
+		if dist_to_leader > effective_hard_leash:
 			current_state = AIState.FORCE_RETURN
 			_current_target = null
 			melee_combat_component.current_target = null
@@ -417,7 +452,12 @@ func _compute_follower_ai() -> Vector3:
 	if not melee_combat_component.enabled:
 		melee_combat_component.enabled = true
 
-	var enemy: Node3D = _find_nearest_enemy_for_follower(leader if has_leader else null)
+	var enemy: Node3D = null
+	if focus != null:
+		if not has_leader or _is_target_within_leader_range(focus, leader, leash_bonus):
+			enemy = focus
+	if enemy == null:
+		enemy = _find_nearest_enemy_for_follower(leader if has_leader else null)
 	if enemy == null and has_leader and leader.has_method("get_bot_rally_target"):
 		var rally: Node3D = leader.call("get_bot_rally_target") as Node3D
 		if is_instance_valid(rally) and _is_valid_hostile_target(rally):
@@ -493,10 +533,11 @@ func _compute_target_engagement(
 	return (to_enemy / dist) * move_speed
 
 
-func _is_target_within_leader_range(target: Node3D, leader: Node3D) -> bool:
+func _is_target_within_leader_range(target: Node3D, leader: Node3D, extra_range: float = 0.0) -> bool:
 	if not is_instance_valid(leader) or not is_instance_valid(target):
 		return true
-	var max_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
+	var max_dist: float = max_target_distance_from_leader + maxf(0.0, extra_range)
+	var max_sq: float = max_dist * max_dist
 	return _horizontal_delta(leader.global_position, target.global_position).length_squared() <= max_sq
 
 
@@ -723,8 +764,20 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 	stats.max_hp_multiplier = maxf(0.1, hp_mult)
 	stats.damage_multiplier = maxf(0.1, dmg_mult)
 
+	if faction_id == SquadManager.PLAYER_FACTION_ID:
+		if is_instance_valid(ProgressionManager):
+			stats.max_hp_multiplier *= float(ProgressionManager.get_army_hp_multiplier())
+			stats.damage_multiplier *= float(ProgressionManager.get_army_damage_multiplier())
+	else:
+		stats.max_hp_multiplier = maxf(0.1, stats.max_hp_multiplier * difficulty_hp_multiplier)
+		stats.damage_multiplier = maxf(0.1, stats.damage_multiplier * difficulty_damage_multiplier)
+
 	if is_instance_valid(melee_combat_component) and class_profile != null:
-		melee_combat_component.auto_block_chance = clampf(class_profile.auto_block_chance + block_bonus, 0.0, 0.85)
+		# Blok yalnızca ŞİŞMAN sınıfına özeldir; rakip lider blok bonusu da sadece onlara eklenir.
+		if class_profile.can_block():
+			melee_combat_component.auto_block_chance = clampf(class_profile.auto_block_chance + block_bonus, 0.0, 0.85)
+		else:
+			melee_combat_component.auto_block_chance = 0.0
 
 	if is_instance_valid(health_component):
 		var new_max: float = stats.get_effective_max_hp()

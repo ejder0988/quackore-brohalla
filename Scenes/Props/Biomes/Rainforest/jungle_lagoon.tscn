@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Material" path="res://Resources/Materials/rainforest_water_material.tres" id="1_water_mat"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_water"]
+size = Vector2(5, 5)
+subdivide_width = 8
+subdivide_depth = 8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bed"]
+albedo_color = Color(0.11, 0.21, 0.17, 1)
+roughness = 0.95
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_bed"]
+material = SubResource("StandardMaterial3D_bed")
+size = Vector2(5.2, 5.2)
+
+[node name="JungleLagoon" type="Node3D"]
+
+[node name="WaterSurface" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.18, 0)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_water")
+surface_material_override/0 = ExtResource("1_water_mat")
+
+[node name="LagoonBed" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.78, 0)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_bed")

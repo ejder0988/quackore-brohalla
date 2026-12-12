@@ -8,8 +8,8 @@
 [ext_resource type="Script" uid="uid://c4g5mexyqkqie" path="res://Scripts/Components/health_bar_3d.gd" id="6_bar"]
 [ext_resource type="Script" uid="uid://btxe4lxg5wp5s" path="res://Scripts/Components/body_visual_component.gd" id="7_visual"]
 [ext_resource type="Script" uid="uid://dwnijrqw6q8ma" path="res://Scripts/Components/facing_indicator.gd" id="8_facing"]
-[ext_resource type="Script" path="res://Scripts/Components/bounce_animator_component.gd" id="9_bounce"]
-[ext_resource type="Script" path="res://Scripts/Components/step_dust_component.gd" id="10_dust"]
+[ext_resource type="Script" uid="uid://d4nn5xj1a6lvw" path="res://Scripts/Components/bounce_animator_component.gd" id="9_bounce"]
+[ext_resource type="Script" uid="uid://bpe04k16ueq7t" path="res://Scripts/Components/step_dust_component.gd" id="10_dust"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_unit"]
 radius = 0.34
@@ -33,17 +33,16 @@ pixel_size = 0.065
 billboard = 2
 shaded = true
 alpha_cut = 1
-alpha_scissor_threshold = 0.5
 texture_filter = 0
 texture = ExtResource("2_sprite")
 
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=1660923165]
 script = ExtResource("7_visual")
 
-[node name="BounceAnimatorComponent" type="Node" parent="."]
+[node name="BounceAnimatorComponent" type="Node" parent="." unique_id=251152827]
 script = ExtResource("9_bounce")
 
-[node name="StepDustComponent" type="Node3D" parent="."]
+[node name="StepDustComponent" type="Node3D" parent="." unique_id=781533078]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.45, 0)
 script = ExtResource("10_dust")
 

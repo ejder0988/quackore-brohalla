@@ -54,6 +54,9 @@ var _pending_rival_timers: Array[float] = []
 var _next_rival_faction_id: int = SquadManager.PLAYER_FACTION_ID + 1
 var _neutral_serial: int = 0
 var _rival_serial: int = 0
+var _active_room_modifier: int = 0
+var _room_enemy_hp_mult: float = 1.0
+var _room_enemy_damage_mult: float = 1.0
 
 
 func _ready() -> void:
@@ -98,6 +101,7 @@ func spawn_match_actors() -> Array[Unit]:
 	_neutral_serial = 0
 	_rival_serial = 0
 	_next_rival_faction_id = SquadManager.PLAYER_FACTION_ID + 1
+	_apply_active_room_modifier()
 
 	SquadManager.set_max_simultaneous_attackers_on_player(max_simultaneous_attackers_on_player)
 	SquadManager.set_rival_attack_slot_limits(solo_rival_max_attackers, max_rival_attackers)
@@ -125,6 +129,10 @@ func spawn_match_actors() -> Array[Unit]:
 		has_spawned = true
 		spawning_finished.emit()
 		return spawned
+
+	if SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) == null:
+		if is_instance_valid(GameManager) and get_parent() != null:
+			GameManager.ensure_player_spawned(get_parent())
 
 	var safe_candidates: Array[Vector3] = _filter_outside_player_radius(all_walkable, player_safe_spawn_radius)
 	if safe_candidates.is_empty():
@@ -181,7 +189,7 @@ func spawn_match_actors() -> Array[Unit]:
 		occupied.append(neutral_pos)
 
 		_neutral_serial += 1
-		var neutral_profile: UnitClassProfile = _cached_registry.pick_random_profile()
+		var neutral_profile: UnitClassProfile = _pick_profile_for_room(_cached_registry)
 		var neutral_unit: Unit = _instantiate_unit(
 			_cached_unit_scene,
 			"NeutralUnit_%d" % _neutral_serial,
@@ -323,7 +331,7 @@ func _spawn_dynamic_rival_leader() -> Unit:
 	_rival_serial += 1
 	var color_idx: int = maxi(0, faction_id - (SquadManager.PLAYER_FACTION_ID + 1))
 	var bot_color: Color = _resolve_bot_color(color_idx, faction_id)
-	var bot_profile: UnitClassProfile = registry.pick_random_profile()
+	var bot_profile: UnitClassProfile = _pick_profile_for_room(registry)
 
 	var bot_unit: Unit = _instantiate_unit(
 		scene_to_spawn,
@@ -359,7 +367,7 @@ func _spawn_dynamic_neutral_unit() -> Unit:
 		return null
 
 	_neutral_serial += 1
-	var neutral_profile: UnitClassProfile = registry.pick_random_profile()
+	var neutral_profile: UnitClassProfile = _pick_profile_for_room(registry)
 	var neutral_unit: Unit = _instantiate_unit(
 		scene_to_spawn,
 		"NeutralUnit_%d" % _neutral_serial,
@@ -471,9 +479,48 @@ func _instantiate_unit(
 	unit.leader_color_override = p_leader_color
 	unit.class_profile = p_profile
 	unit.body_index = -1
+	unit.difficulty_hp_multiplier = _room_enemy_hp_mult
+	unit.difficulty_damage_multiplier = _room_enemy_damage_mult
 	unit.position = to_local(world_pos)
 	add_child(unit)
 	return unit
+
+
+func _apply_active_room_modifier() -> void:
+	_active_room_modifier = 0
+	_room_enemy_hp_mult = 1.0
+	_room_enemy_damage_mult = 1.0
+	if not is_instance_valid(ProgressionManager):
+		return
+	_active_room_modifier = int(ProgressionManager.get_active_room_modifier())
+	match _active_room_modifier:
+		ProgressionManager.RoomModifier.SWARM:
+			neutral_spawn_count = int(round(float(neutral_spawn_count) * 1.55))
+			min_neutral_units = int(round(float(min_neutral_units) * 1.5))
+			max_total_units = maxi(max_total_units, 56)
+			_room_enemy_hp_mult = 0.72
+			_room_enemy_damage_mult = 0.85
+		ProgressionManager.RoomModifier.ELITE:
+			rival_bot_count += 1
+			target_rival_factions += 1
+			_room_enemy_hp_mult = 1.35
+			_room_enemy_damage_mult = 1.25
+		ProgressionManager.RoomModifier.MUTATION:
+			_room_enemy_hp_mult = 1.05
+			_room_enemy_damage_mult = 1.05
+
+
+func _pick_profile_for_room(registry: UnitClassRegistry) -> UnitClassProfile:
+	if _active_room_modifier == ProgressionManager.RoomModifier.SWARM:
+		if randf() < 0.65:
+			return registry.get_profile(UnitClassProfile.UnitClassType.SKINNY)
+	elif _active_room_modifier == ProgressionManager.RoomModifier.ELITE:
+		var r: float = randf()
+		if r < 0.50:
+			return registry.get_profile(UnitClassProfile.UnitClassType.MUSCULAR)
+		elif r < 0.88:
+			return registry.get_profile(UnitClassProfile.UnitClassType.FAT)
+	return registry.pick_random_profile()
 
 
 func _resolve_unit_scene() -> PackedScene:

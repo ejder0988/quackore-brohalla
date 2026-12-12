@@ -22,6 +22,7 @@ signal unit_unregistered(faction_id: int, unit: Node3D)
 signal unit_converted(unit: Node3D, old_faction_id: int, new_faction_id: int)
 signal attack_slot_released(attacker: Node3D)
 signal attack_slot_assigned(attacker: Node3D)
+signal focused_target_changed(faction_id: int, target: Node3D)
 
 
 class FactionData:
@@ -40,8 +41,19 @@ class FactionData:
 @export var solo_rival_max_attackers: int = 1
 @export var max_rival_attackers: int = 4
 
+@export_group("Odak Emri (Mouse Focus)")
+## Odaklanılan düşman lider ise oyuncu ordusu için açılan ek saldırı slotu.
+@export var focus_extra_attack_slots: int = 2
+
 var match_state: MatchState = MatchState.PLAYING
 var match_elapsed_time: float = 0.0
+
+## Oyuncu takımının (faction_id == 1) mouse ile seçilen öncelikli saldırı hedefi.
+var focused_target: Node3D:
+	get:
+		return get_focused_target(PLAYER_FACTION_ID)
+	set(value):
+		set_focused_target(PLAYER_FACTION_ID, value)
 
 var map_center: Vector3 = Vector3.ZERO
 var map_bounds_min: Vector3 = Vector3(-12.0, 0.0, -12.0)
@@ -58,6 +70,8 @@ var _combatants_cache_frame: int = -1
 var _combatants_dirty: bool = true
 var _health_cache: Dictionary = {}
 var _combat_cache: Dictionary = {}
+var _focused_targets: Dictionary = {}
+var _focus_leash_bonus: Dictionary = {}
 
 
 func _ready() -> void:
@@ -89,6 +103,7 @@ func reset_match_runtime() -> void:
 
 func reset_for_scene_change() -> void:
 	reset_match_runtime()
+	_focused_targets.clear()
 	_factions.clear()
 	_get_or_create_faction(NEUTRAL_FACTION_ID)
 	_get_or_create_faction(PLAYER_FACTION_ID)
@@ -110,6 +125,57 @@ func set_match_state(new_state: MatchState) -> void:
 
 func is_gameplay_active() -> bool:
 	return match_state == MatchState.PLAYING
+
+
+# --- Odak Hedefi (Focus Command) ---------------------------------------------
+
+func set_focused_target(faction_id: int, target: Node3D) -> void:
+	var new_target: Node3D = target
+	if new_target != null and not _is_valid_focus_candidate(faction_id, new_target):
+		new_target = null
+	var old_target: Node3D = _focused_targets.get(faction_id, null) as Node3D if _focused_targets.has(faction_id) else null
+	if not is_instance_valid(old_target):
+		old_target = null
+	if old_target == new_target:
+		return
+	if new_target == null:
+		_focused_targets.erase(faction_id)
+	else:
+		_focused_targets[faction_id] = new_target
+	focused_target_changed.emit(faction_id, new_target)
+
+
+func clear_focused_target(faction_id: int) -> void:
+	set_focused_target(faction_id, null)
+
+
+## Geçerli (canlı + hala düşman) odak hedefini döndürür; geçersizse otomatik temizler.
+func get_focused_target(faction_id: int) -> Node3D:
+	if not _focused_targets.has(faction_id):
+		return null
+	var target: Node3D = _focused_targets[faction_id] as Node3D
+	if _is_valid_focus_candidate(faction_id, target):
+		return target
+	_focused_targets.erase(faction_id)
+	focused_target_changed.emit(faction_id, null)
+	return null
+
+
+func set_focus_leash_bonus(faction_id: int, bonus: float) -> void:
+	_focus_leash_bonus[faction_id] = maxf(0.0, bonus)
+
+
+func get_focus_leash_bonus(faction_id: int) -> float:
+	return float(_focus_leash_bonus.get(faction_id, 0.0))
+
+
+func _is_valid_focus_candidate(faction_id: int, target: Node3D) -> bool:
+	if not is_instance_valid(target) or target.is_queued_for_deletion():
+		return false
+	var h: HealthComponent = get_unit_health(target)
+	if h == null or h.is_dead:
+		return false
+	return h.faction_id != faction_id
 
 
 func start_opening_grace(duration: float) -> void:
@@ -374,11 +440,15 @@ func get_allowed_attackers_for_leader(leader: Node3D) -> int:
 		return maxi(1, max_simultaneous_attackers_on_player)
 	if fid > PLAYER_FACTION_ID:
 		var follower_count: int = get_faction_follower_count(fid)
-		return clampi(
+		var allowed: int = clampi(
 			solo_rival_max_attackers + follower_count,
 			1,
 			maxi(solo_rival_max_attackers, max_rival_attackers)
 		)
+		# Oyuncu bu lideri odak hedefi yaptıysa ordusunun daha fazlası aynı anda vurabilsin.
+		if _focused_targets.has(PLAYER_FACTION_ID) and _focused_targets[PLAYER_FACTION_ID] == leader:
+			allowed += maxi(0, focus_extra_attack_slots)
+		return allowed
 	return 99
 
 

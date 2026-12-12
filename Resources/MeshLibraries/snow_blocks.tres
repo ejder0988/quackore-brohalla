@@ -1,0 +1,27 @@
+[gd_resource type="MeshLibrary" format=3 uid="uid://tphits4wvs8b"]
+
+[ext_resource type="Material" uid="uid://cqu0jwbcvu2nm" path="res://Resources/Materials/snow_ground_material.tres" id="1_sn_ground"]
+[ext_resource type="Material" uid="uid://ioheilk2t3wd" path="res://Resources/Materials/snow_ice_material.tres" id="2_sn_ice"]
+[ext_resource type="Material" uid="uid://dihovcs12n2ue" path="res://Resources/Materials/snow_cobble_material.tres" id="3_sn_cobble"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_sn_ground"]
+material = ExtResource("1_sn_ground")
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cube"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_sn_ice"]
+material = ExtResource("2_sn_ice")
+
+[sub_resource type="BoxMesh" id="BoxMesh_sn_cobble"]
+material = ExtResource("3_sn_cobble")
+
+[resource]
+item/0/name = "SnowGround"
+item/0/mesh = SubResource("BoxMesh_sn_ground")
+item/0/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/1/name = "SnowIce"
+item/1/mesh = SubResource("BoxMesh_sn_ice")
+item/1/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/2/name = "SnowCobble"
+item/2/mesh = SubResource("BoxMesh_sn_cobble")
+item/2/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
