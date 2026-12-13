@@ -12,6 +12,9 @@ const MUSIC_MAIN_MENU_PATH: String = "res://Sounds/mainmenu.mp3"
 const SFX_DEATH_PATH: String = "res://Sounds/deadth.wav"
 const SFX_PLAYER_DEATH_PATH: String = "res://Sounds/playerDeadth.wav"
 const SFX_RECRUIT_PATH: String = "res://Sounds/RecruitEnemey.wav"
+## Genel ses efektleri kütüphanesi (adım, çalı, kan, organ, kart, süre, deathcam ...).
+const SOUND_LIBRARY_PATH: String = "res://Resources/Audio/sound_library.tres"
+const FALLBACK_WHOOSH_PATH: String = "res://Sounds/whoosh.mp3"
 
 @export_group("Müzik Ayarları")
 @export_range(-36.0, 6.0, 0.5) var music_volume_db: float = -10.0
@@ -28,6 +31,15 @@ var is_muted: bool = false
 
 const SFX_POOL_2D_SIZE: int = 4
 const SFX_POOL_3D_SIZE: int = 12
+## Adım / çalı / kan gibi sık ve önemsiz sesler ayrı havuzda çalar; savaş seslerinin kanallarını çalmaz.
+const AMBIENT_POOL_3D_SIZE: int = 8
+
+var sound_library: SoundLibrary = null
+var _ambient_3d_pool: Array[AudioStreamPlayer3D] = []
+var _ambient_3d_cursor: int = 0
+var _last_pick_indices: Dictionary = {}
+var _last_unit_footstep_msec: int = -100000
+var _last_blood_msec: int = -100000
 
 var _music_player: AudioStreamPlayer = null
 var _current_music_path: String = ""
@@ -225,6 +237,259 @@ func _load_audio_assets() -> void:
 	_sfx_death = load(SFX_DEATH_PATH) as AudioStream
 	_sfx_player_death = load(SFX_PLAYER_DEATH_PATH) as AudioStream
 	_sfx_recruit = load(SFX_RECRUIT_PATH) as AudioStream
+	if ResourceLoader.exists(SOUND_LIBRARY_PATH):
+		sound_library = load(SOUND_LIBRARY_PATH) as SoundLibrary
+	if sound_library == null:
+		sound_library = SoundLibrary.new()
+	if sound_library.miss_whoosh_sounds.is_empty():
+		var whoosh: AudioStream = load(FALLBACK_WHOOSH_PATH) as AudioStream
+		if whoosh != null:
+			sound_library.miss_whoosh_sounds.append(whoosh)
+
+
+# --- Genel Ses Efektleri (SoundLibrary) -------------------------------------------
+
+## Adım sesi. Oyuncu ve birimler kütüphanede ayrı ayrı ayarlanır.
+func play_footstep(world_pos: Vector3, is_player: bool, strength: float = 1.0) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null or not _is_gameplay_audio_active():
+		return
+	var strength_db: float = clampf(linear_to_db(clampf(strength, 0.35, 2.0)), -6.0, 4.0)
+	if is_player:
+		var stream: AudioStream = _pick_stream(lib.player_footstep_sounds, &"step_player")
+		if stream == null:
+			return
+		var vol: float = sfx_volume_db + lib.player_footstep_volume_db + strength_db + _gain_jitter(lib.player_footstep_gain_variation_db)
+		_play_ambient_3d(stream, world_pos, vol, _pitch_jitter(lib.player_footstep_pitch_variation), 22.0)
+		return
+
+	if lib.unit_footstep_sounds.is_empty():
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _last_unit_footstep_msec < int(lib.unit_footstep_global_min_interval * 1000.0):
+		return
+	if not _is_near_player(world_pos, lib.unit_footstep_max_distance):
+		return
+	var unit_stream: AudioStream = _pick_stream(lib.unit_footstep_sounds, &"step_unit")
+	if unit_stream == null:
+		return
+	_last_unit_footstep_msec = now
+	var unit_vol: float = sfx_volume_db + lib.unit_footstep_volume_db + strength_db + _gain_jitter(lib.unit_footstep_gain_variation_db)
+	_play_ambient_3d(unit_stream, world_pos, unit_vol, _pitch_jitter(lib.unit_footstep_pitch_variation), lib.unit_footstep_max_distance + 6.0)
+
+
+## Yumruk dodge'landığında saldıranın yerinde "whoosh".
+func play_miss_whoosh(world_pos: Vector3) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return
+	var stream: AudioStream = _pick_stream(lib.miss_whoosh_sounds, &"whoosh")
+	if stream == null:
+		return
+	_play_3d_sfx_pitch(stream, world_pos, sfx_volume_db + lib.miss_whoosh_volume_db, _pitch_jitter(lib.miss_whoosh_pitch_variation))
+
+
+## Blok sesi (karakterin kendi block_sounds dizisi boşsa kullanılır). Ses çaldıysa true döner.
+func play_block(world_pos: Vector3) -> bool:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return false
+	var stream: AudioStream = _pick_stream(lib.block_sounds, &"block")
+	if stream == null:
+		return false
+	_play_3d_sfx_pitch(stream, world_pos, sfx_volume_db + lib.block_volume_db, _pitch_jitter(lib.block_pitch_variation))
+	return true
+
+
+## Sandık/varil vuruş sesi. Kütüphanede ses yoksa false döner (prosedürel yedek çalınsın diye).
+func play_prop_hit(world_pos: Vector3) -> bool:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return false
+	var stream: AudioStream = _pick_stream(lib.prop_hit_sounds, &"prop_hit")
+	if stream == null:
+		return false
+	_play_3d_sfx_pitch(stream, world_pos, sfx_volume_db + lib.prop_hit_volume_db, _pitch_jitter(lib.prop_pitch_variation))
+	return true
+
+
+## Sandık/varil kırılma sesi. Kütüphanede ses yoksa false döner.
+func play_prop_break(world_pos: Vector3) -> bool:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return false
+	var stream: AudioStream = _pick_stream(lib.prop_break_sounds, &"prop_break")
+	if stream == null:
+		return false
+	_play_3d_sfx_pitch(stream, world_pos, sfx_volume_db + lib.prop_break_volume_db, _pitch_jitter(lib.prop_pitch_variation))
+	return true
+
+
+## Çalının içinden geçme hışırtısı.
+func play_bush_rustle(world_pos: Vector3, is_player: bool) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null or lib.bush_rustle_sounds.is_empty() or not _is_gameplay_audio_active():
+		return
+	if lib.bush_rustle_player_only and not is_player:
+		return
+	if not is_player and not _is_near_player(world_pos, lib.bush_rustle_max_distance):
+		return
+	var stream: AudioStream = _pick_stream(lib.bush_rustle_sounds, &"bush")
+	if stream == null:
+		return
+	_play_ambient_3d(stream, world_pos, sfx_volume_db + lib.bush_rustle_volume_db, _pitch_jitter(lib.bush_rustle_pitch_variation), lib.bush_rustle_max_distance + 6.0)
+
+
+## Tur süresi dolduğunda.
+func play_round_end() -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return
+	var stream: AudioStream = _pick_stream(lib.round_end_sounds, &"round_end")
+	if stream == null:
+		return
+	_play_2d_sfx(stream, sfx_volume_db + lib.round_end_volume_db, 0.0)
+
+
+## Sınıf / upgrade kartı seçildiğinde.
+func play_card_select() -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return
+	var stream: AudioStream = _pick_stream(lib.card_select_sounds, &"card_select")
+	if stream == null:
+		return
+	_play_2d_sfx(stream, sfx_volume_db + lib.card_select_volume_db, lib.card_select_pitch_variation)
+
+
+## Düşman parçalanıp organları saçıldığında.
+func play_gore_burst(world_pos: Vector3) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return
+	var stream: AudioStream = _pick_stream(lib.gore_burst_sounds, &"gore")
+	if stream == null:
+		return
+	_play_3d_sfx_pitch(stream, world_pos, sfx_volume_db + lib.gore_burst_volume_db, _pitch_jitter(lib.gore_burst_pitch_variation))
+
+
+## Kan sıçradığında.
+func play_blood_splash(world_pos: Vector3, is_lethal: bool) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null or lib.blood_splash_sounds.is_empty():
+		return
+	var now: int = Time.get_ticks_msec()
+	if not is_lethal and now - _last_blood_msec < int(lib.blood_splash_min_interval * 1000.0):
+		return
+	var stream: AudioStream = _pick_stream(lib.blood_splash_sounds, &"blood")
+	if stream == null:
+		return
+	_last_blood_msec = now
+	var vol: float = sfx_volume_db + lib.blood_splash_volume_db + (lib.blood_splash_lethal_boost_db if is_lethal else 0.0)
+	_play_ambient_3d(stream, world_pos, vol, _pitch_jitter(lib.blood_splash_pitch_variation), 28.0)
+
+
+## Oyuncu tamamen öldüğünde (deathcam başlarken) katilin yumruğunu çok güçlü çalar.
+func play_killing_blow(killer: Node3D) -> void:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return
+	var stream: AudioStream = _pick_stream(lib.killing_blow_sounds, &"killing_blow")
+	if stream == null and is_instance_valid(killer) and is_instance_valid(SquadManager):
+		var killer_combat: MeleeCombatComponent = SquadManager.get_unit_combat(killer)
+		if killer_combat != null:
+			stream = _pick_stream(killer_combat.get_impact_sound_pool(), &"killing_blow_fallback")
+	if stream == null:
+		return
+	var vol: float = sfx_volume_db + lib.killing_blow_volume_boost_db
+	_play_2d_sfx_pitch(stream, vol, lib.killing_blow_pitch)
+	if lib.killing_blow_low_layer:
+		_play_2d_sfx_pitch(stream, vol - 3.0, lib.killing_blow_low_layer_pitch)
+
+
+func _pick_stream(pool: Array[AudioStream], key: StringName) -> AudioStream:
+	if pool.is_empty():
+		return null
+	var valid: Array[int] = []
+	for i: int in range(pool.size()):
+		if pool[i] != null:
+			valid.append(i)
+	if valid.is_empty():
+		return null
+	var chosen: int = valid[randi() % valid.size()]
+	if valid.size() > 1 and chosen == int(_last_pick_indices.get(key, -1)):
+		var pos: int = valid.find(chosen)
+		chosen = valid[(pos + 1 + (randi() % (valid.size() - 1))) % valid.size()]
+	_last_pick_indices[key] = chosen
+	return pool[chosen]
+
+
+func _pitch_jitter(variation: float) -> float:
+	return randf_range(1.0 - variation, 1.0 + variation) if variation > 0.001 else 1.0
+
+
+func _gain_jitter(variation_db: float) -> float:
+	return randf_range(-variation_db, variation_db) if variation_db > 0.001 else 0.0
+
+
+func _is_gameplay_audio_active() -> bool:
+	return not is_instance_valid(SquadManager) or SquadManager.is_gameplay_active()
+
+
+func _is_near_player(world_pos: Vector3, max_dist: float) -> bool:
+	if not is_instance_valid(SquadManager):
+		return true
+	var leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if not is_instance_valid(leader):
+		return true
+	return leader.global_position.distance_squared_to(world_pos) <= max_dist * max_dist
+
+
+func _play_3d_sfx_pitch(stream: AudioStream, world_pos: Vector3, vol_db: float, pitch_val: float) -> void:
+	play_3d_stream(stream, world_pos, vol_db, pitch_val, 28.0, 6.0, maxf(3.0, vol_db + 3.0))
+
+
+func _play_2d_sfx_pitch(stream: AudioStream, vol_db: float, pitch_val: float) -> void:
+	if stream == null:
+		return
+	if _sfx_2d_pool.is_empty():
+		_setup_sfx_pools()
+	var player: AudioStreamPlayer = _acquire_2d_player()
+	if player == null:
+		return
+	player.bus = BUS_SFX
+	player.stream = stream
+	player.volume_db = vol_db
+	player.pitch_scale = clampf(pitch_val, 0.3, 2.0)
+	player.play()
+
+
+func _play_ambient_3d(stream: AudioStream, world_pos: Vector3, vol_db: float, pitch_val: float, max_dist: float) -> void:
+	if stream == null:
+		return
+	if _ambient_3d_pool.is_empty():
+		_setup_sfx_pools()
+	var p: AudioStreamPlayer3D = null
+	for i: int in range(_ambient_3d_pool.size()):
+		var idx: int = (_ambient_3d_cursor + i) % _ambient_3d_pool.size()
+		if is_instance_valid(_ambient_3d_pool[idx]) and not _ambient_3d_pool[idx].playing:
+			p = _ambient_3d_pool[idx]
+			_ambient_3d_cursor = (idx + 1) % _ambient_3d_pool.size()
+			break
+	if p == null:
+		p = _ambient_3d_pool[_ambient_3d_cursor]
+		_ambient_3d_cursor = (_ambient_3d_cursor + 1) % _ambient_3d_pool.size()
+	if not is_instance_valid(p):
+		return
+	p.bus = BUS_SFX if AudioServer.get_bus_index(BUS_SFX) >= 0 else BUS_MASTER
+	p.stream = stream
+	p.volume_db = vol_db
+	p.max_db = maxf(3.0, vol_db + 3.0)
+	p.max_distance = max_dist
+	p.unit_size = 6.0
+	p.pitch_scale = clampf(pitch_val, 0.5, 2.0)
+	p.global_position = world_pos
+	p.play()
 
 
 func play_3d_stream(
@@ -272,6 +537,15 @@ func _setup_sfx_pools() -> void:
 			p3d.unit_size = 6.0
 			add_child(p3d)
 			_sfx_3d_pool.append(p3d)
+	if _ambient_3d_pool.is_empty():
+		for i: int in range(AMBIENT_POOL_3D_SIZE):
+			var a3d := AudioStreamPlayer3D.new()
+			a3d.name = "Ambient3DPool_%d" % i
+			a3d.bus = BUS_SFX
+			a3d.max_distance = 20.0
+			a3d.unit_size = 6.0
+			add_child(a3d)
+			_ambient_3d_pool.append(a3d)
 
 
 func _acquire_2d_player() -> AudioStreamPlayer:

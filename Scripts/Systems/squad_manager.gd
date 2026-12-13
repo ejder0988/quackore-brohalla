@@ -1062,23 +1062,17 @@ func _get_default_color(faction_id: int) -> Color:
 		return DEFAULT_NEUTRAL_COLOR
 	if faction_id == PLAYER_FACTION_ID:
 		return DEFAULT_PLAYER_COLOR
+	# EnemySpawner ile aynı koyu/doygun rakip havuzu (yedek renk).
 	var palette: Array[Color] = [
-		Color(1.00, 0.80, 0.16, 1.0),
-		Color(0.68, 0.36, 1.00, 1.0),
-		Color(0.28, 0.92, 0.42, 1.0),
-		Color(1.00, 0.58, 0.14, 1.0),
-		Color(0.18, 0.90, 0.72, 1.0),
-		Color(0.46, 0.54, 1.00, 1.0),
-		Color(0.76, 0.96, 0.22, 1.0),
-		Color(0.86, 0.54, 1.00, 1.0)
+		Color("#1565C0"),
+		Color("#7B1FA2"),
+		Color("#00894B"),
+		Color("#00838F"),
+		Color("#AD1457"),
+		Color("#D84315"),
+		Color("#26282E")
 	]
-	var palette_idx: int = faction_id - 2
-	if palette_idx >= 0 and palette_idx < palette.size():
-		return palette[palette_idx]
-	# Kırmızı (0.0..0.08 ve 0.86..1.0) ve oyuncu mavisi (0.50..0.58) dışında rastgele güvenli ton
-	var safe_hues: Array[float] = [0.12, 0.17, 0.28, 0.38, 0.45, 0.65, 0.74, 0.81]
-	var hue: float = safe_hues[absi(faction_id) % safe_hues.size()]
-	return Color.from_hsv(hue, 0.78, 0.96, 1.0)
+	return palette[absi(faction_id - 2) % palette.size()]
 
 
 func _prune_invalid_members(data: FactionData) -> void:

@@ -72,6 +72,11 @@ enum AIState {
 @export_group("Görsel Geri Bildirim")
 @export var show_facing_indicator: bool = true
 @export var knockback_decay: float = 15.0
+## Oyuncuya katılımda ayak altı halkasının rengi (rakiplerde takım rengi kullanılır).
+@export var recruit_player_ring_color: Color = Color("#00E5FF")
+## Katılım halkasının süresi (sn) ve ulaştığı son ölçek.
+@export_range(0.15, 1.2, 0.01, "suffix:sn") var recruit_ring_duration: float = 0.45
+@export_range(1.0, 5.0, 0.05) var recruit_ring_end_scale: float = 2.6
 
 @export_group("Outline")
 @export var uniform_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
@@ -237,6 +242,8 @@ func _ready() -> void:
 	if is_instance_valid(bounce_animator) and is_instance_valid(step_dust):
 		if not bounce_animator.step_landed.is_connected(step_dust.trigger_dust):
 			bounce_animator.step_landed.connect(step_dust.trigger_dust)
+	if is_instance_valid(bounce_animator) and not bounce_animator.step_landed.is_connected(_on_step_landed_sfx):
+		bounce_animator.step_landed.connect(_on_step_landed_sfx)
 	set_facing_dir(facing_dir)
 
 	if is_faction_leader and faction_id > SquadManager.PLAYER_FACTION_ID:
@@ -739,8 +746,27 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 
 	_apply_faction_visuals(faction_color)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
-	body_visual.play_conversion_pop(faction_color)
+	if new_faction_id > SquadManager.NEUTRAL_FACTION_ID:
+		_play_recruit_vfx(faction_color)
+	else:
+		body_visual.play_conversion_pop(faction_color)
 	faction_ring.play_pulse()
+
+
+## Katılım anı geri bildirimi: parlama + squash & stretch + takım renginde ayak altı halkası.
+func _play_recruit_vfx(faction_color: Color) -> void:
+	body_visual.play_recruit_feedback(faction_color)
+	var ring_color: Color = recruit_player_ring_color \
+		if faction_id == SquadManager.PLAYER_FACTION_ID else faction_color
+	var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+	if scene_root != null:
+		CombatEffects.spawn_recruit_ripple(
+			scene_root,
+			faction_ring.global_position,
+			ring_color,
+			recruit_ring_duration,
+			recruit_ring_end_scale
+		)
 
 
 func play_spawn_entrance(invuln_duration: float = 0.4) -> void:
@@ -1554,7 +1580,11 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 			melee_combat_component.auto_block_chance = clampf(class_profile.get_effective_auto_block_chance(class_level) + block_bonus, 0.0, 0.85)
 		else:
 			melee_combat_component.auto_block_chance = 0.0
-		melee_combat_component.dodge_chance = class_profile.get_effective_dodge_chance(class_level)
+		# Herkes sınıf/seviye dodge'una sahip; düşmanlar ayrıca el ilerledikçe oyuncu kartlarını dengeleyen küçük bir pay alır.
+		var class_dodge: float = class_profile.get_effective_dodge_chance(class_level)
+		if faction_id != SquadManager.PLAYER_FACTION_ID and is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_enemy_dodge_chance"):
+			class_dodge = float(ProgressionManager.call("get_enemy_dodge_chance", class_dodge))
+		melee_combat_component.dodge_chance = class_dodge
 		melee_combat_component.instant_death_chance = class_profile.get_effective_instant_death_chance(class_level)
 
 	if is_instance_valid(health_component):
@@ -1585,6 +1615,13 @@ func _is_valid_hostile_target(node: Node3D) -> bool:
 		if node == SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID):
 			return false
 	return true
+
+
+## Adım sesi (SoundLibrary > Yürüme - Düşmanlar / Birimler).
+func _on_step_landed_sfx(strength: float) -> void:
+	if not is_instance_valid(AudioManager):
+		return
+	AudioManager.play_footstep(global_position, false, strength)
 
 
 func _on_damaged(_amount: float, _current_hp: float, _max_hp: float) -> void:

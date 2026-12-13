@@ -11,6 +11,7 @@ var _sfx_value_label: Label = null
 var _music_slider: HSlider = null
 var _music_value_label: Label = null
 var _mute_btn: Button = null
+var _sense_btn: Button = null
 var _anim_tween: Tween = null
 var _is_open: bool = false
 
@@ -82,6 +83,7 @@ func close_menu() -> void:
 
 
 func _sync_from_audio_manager() -> void:
+	_update_sense_label()
 	if not is_instance_valid(AudioManager):
 		return
 	var master_pct: float = round(AudioManager.get_master_volume() * 100.0)
@@ -128,8 +130,8 @@ func _build_ui() -> void:
 	_root.add_child(center)
 
 	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(410.0, 390.0)
-	_card.pivot_offset = Vector2(205.0, 195.0)
+	_card.custom_minimum_size = Vector2(410.0, 446.0)
+	_card.pivot_offset = Vector2(205.0, 223.0)
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.19, 0.20, 0.23, 0.78)
 	card_style.border_color = Color(1.0, 1.0, 1.0, 0.24)
@@ -168,6 +170,11 @@ func _build_ui() -> void:
 	_mute_btn = _make_button("Sessize Al")
 	_mute_btn.pressed.connect(_on_mute_pressed)
 	vbox.add_child(_mute_btn)
+
+	_sense_btn = _make_button("Düşman Sezgisi: Açık")
+	_sense_btn.tooltip_text = "Hareketsiz beklerken ekran dışındaki yakın düşmanları gösterir."
+	_sense_btn.pressed.connect(_on_sense_pressed)
+	vbox.add_child(_sense_btn)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 12)
@@ -262,6 +269,26 @@ func _on_music_changed(new_val: float) -> void:
 	if is_instance_valid(AudioManager):
 		AudioManager.set_music_volume(new_val / 100.0)
 		_sync_from_audio_manager()
+
+
+## Sahnedeki hissetme bileşeninin güncel durumu; bileşen yoksa kayıtlı ayar.
+func _is_sense_enabled() -> bool:
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		var comp: SenseFocusComponent = tree.get_first_node_in_group(SenseFocusComponent.GROUP_NAME) as SenseFocusComponent
+		if comp != null:
+			return comp.is_sense_enabled()
+	return SenseFocusComponent.get_saved_or_default_sense_enabled(true)
+
+
+func _update_sense_label() -> void:
+	if is_instance_valid(_sense_btn):
+		_sense_btn.text = "Düşman Sezgisi: Açık" if _is_sense_enabled() else "Düşman Sezgisi: Kapalı"
+
+
+func _on_sense_pressed() -> void:
+	SenseFocusComponent.set_global_sense_enabled(not _is_sense_enabled(), get_tree())
+	_update_sense_label()
 
 
 func _on_mute_pressed() -> void:

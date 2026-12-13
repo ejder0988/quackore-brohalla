@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="SoundLibrary" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/sound_library.gd" id="1_lib"]
+[ext_resource type="AudioStream" uid="uid://8167tvwex4px" path="res://Sounds/whoosh.mp3" id="2_whoosh"]
+
+[resource]
+script = ExtResource("1_lib")
+miss_whoosh_sounds = Array[AudioStream]([ExtResource("2_whoosh")])

@@ -82,6 +82,15 @@ signal room_modifier_changed(modifier: RoomModifier)
 ## Yapay zeka düşmanlarının saldırı bekleme süresi çarpanı (oyuncu sınıf eğrileri düşmana birebir uygulanınca
 ## Small Lv.5 gibi çok hızlı vuranlar haksız olmasın).
 @export_range(1.0, 3.0, 0.05) var enemy_attack_cooldown_mult: float = 1.3
+
+@export_group("Düşman Dodge Eğrisi (Oyuncuyla Dengeli)")
+## Düşmanlar oyuncuyla aynı sınıf dodge eğrisini kullanır (yeni özellik almaz).
+## Oyuncunun kartlardan kazandığı dodge'u dengelemek için her el sınıf dodge'una eklenen pay.
+@export_range(0.0, 0.05, 0.0025) var enemy_dodge_growth_per_round: float = 0.01
+## El başı dodge bonusunun üst sınırı.
+@export_range(0.0, 0.5, 0.01) var enemy_max_dodge_bonus: float = 0.12
+## Düşmanların toplam (sınıf + el) dodge şansı üst sınırı.
+@export_range(0.0, 0.9, 0.01) var enemy_max_total_dodge: float = 0.55
 ## Safına katılan askerin canı = düşman taban canı (el artışı hariç) x bu çarpan.
 @export_range(0.5, 3.0, 0.05) var army_unit_hp_mult: float = 1.5
 
@@ -342,6 +351,13 @@ func get_enemy_attack_cooldown_multiplier() -> float:
 	return clampf(1.0 + enemy_slowdown_pct, 1.0, 2.25) * maxf(1.0, enemy_attack_cooldown_mult)
 
 
+## Düşman (tarafsız + rakip) dodge şansı = sınıf seviyesi dodge'u + el ilerledikçe gelen küçük bonus.
+func get_enemy_dodge_chance(base_class_dodge: float) -> float:
+	var r: int = maxi(1, current_level)
+	var bonus: float = minf(enemy_max_dodge_bonus, float(r - 1) * enemy_dodge_growth_per_round)
+	return clampf(base_class_dodge + bonus, 0.0, enemy_max_total_dodge)
+
+
 ## Bu elde düşmanların taban sınıf seviyesi.
 func get_enemy_base_level_for_round(round_index: int = -1) -> int:
 	var r: int = maxi(1, current_level if round_index < 1 else round_index)
@@ -600,6 +616,8 @@ func _on_round_timer_finished() -> void:
 		return
 	_is_level_transition_pending = true
 
+	if is_instance_valid(AudioManager):
+		AudioManager.play_round_end()
 	HitFeedbackController.reset_all()
 	Engine.time_scale = 1.0
 	_set_player_evolution_glow(false)

@@ -336,6 +336,8 @@ func _on_card_gui_input(event: InputEvent, card_idx: int, data: UpgradeCardData)
 
 
 func _play_select_and_close(selected_idx: int, data: UpgradeCardData) -> void:
+	if is_instance_valid(AudioManager):
+		AudioManager.play_card_select()
 	_is_closing = true
 	_input_unlocked = false
 	_kill_hover_tweens()

@@ -69,6 +69,17 @@ enum UnitClassType {
 @export_range(0.05, 1.2, 0.02) var dust_emission_radius: float = 0.24
 @export var dust_heavy_ring: bool = false
 
+@export_group("Sınıf Vuruş Sesleri")
+## Bu sınıftan biri isabet ettirdiğinde çalan özel vuruş sesleri (örn. Kaslı için "hard hit").
+## Boşsa normal vuruş sesleri çalar.
+@export var class_hit_sounds: Array[AudioStream] = []
+## Normal vuruş ses gücüne eklenen ekstra güç (dB).
+@export_range(-12.0, 24.0, 0.5) var class_hit_volume_boost_db: float = 0.0
+## Her vuruşta ses seviyesinin rastgele değişme miktarı (dB) — her vuruş farklı gelsin.
+@export_range(0.0, 12.0, 0.25) var class_hit_gain_variation_db: float = 4.0
+## Her vuruşta pitch'in rastgele değişme miktarı.
+@export_range(0.0, 0.4, 0.01) var class_hit_pitch_variation: float = 0.08
+
 
 func can_block() -> bool:
 	return class_type == UnitClassType.LARGE
@@ -241,6 +252,7 @@ static func build_default_medium_levels() -> Array[ClassLevelData]:
 	var cd_curve: Array[float] = [1.15, 1.12, 1.08, 1.04, 1.00]
 	var spd_curve: Array[float] = [4.2, 4.25, 4.3, 4.35, 4.4]
 	var instadeath_curve: Array[float] = [0.15, 0.22, 0.30, 0.38, 0.48]
+	var dodge_curve: Array[float] = [0.05, 0.06, 0.07, 0.08, 0.10]
 	var row_y: Array[int] = [416, 464, 512, 560, 608]
 	var cell := Vector2i(48, 48)
 
@@ -251,7 +263,7 @@ static func build_default_medium_levels() -> Array[ClassLevelData]:
 		data.damage = dmg_curve[i]
 		data.attack_cooldown = cd_curve[i]
 		data.move_speed = spd_curve[i]
-		data.dodge_chance = 0.0
+		data.dodge_chance = dodge_curve[i]
 		data.auto_block_chance = 0.0
 		data.instant_death_chance = instadeath_curve[i]
 		if sheet != null:
@@ -273,6 +285,7 @@ static func build_default_large_levels() -> Array[ClassLevelData]:
 	var cd_curve: Array[float] = [1.35, 1.35, 1.35, 1.35, 1.35]
 	var spd_curve: Array[float] = [3.2, 3.15, 3.1, 3.05, 3.0]
 	var block_curve: Array[float] = [0.35, 0.45, 0.55, 0.65, 0.75]
+	var dodge_curve: Array[float] = [0.03, 0.04, 0.05, 0.06, 0.07]
 	var row_y: Array[int] = [416, 464, 512, 560, 608]
 	var cell := Vector2i(48, 48)
 
@@ -283,7 +296,7 @@ static func build_default_large_levels() -> Array[ClassLevelData]:
 		data.damage = dmg_curve[i]
 		data.attack_cooldown = cd_curve[i]
 		data.move_speed = spd_curve[i]
-		data.dodge_chance = 0.0
+		data.dodge_chance = dodge_curve[i]
 		data.auto_block_chance = block_curve[i]
 		if sheet != null:
 			var y: int = row_y[i]
@@ -304,6 +317,7 @@ static func build_default_king_levels() -> Array[ClassLevelData]:
 	var cd_curve: Array[float] = [1.25, 1.22, 1.20, 1.18, 1.15]
 	var spd_curve: Array[float] = [3.6, 3.6, 3.65, 3.7, 3.75]
 	var recruit_curve: Array[float] = [0.75, 0.85, 0.92, 0.96, 1.00]
+	var dodge_curve: Array[float] = [0.05, 0.06, 0.07, 0.08, 0.10]
 	var row_y: Array[int] = [416, 464, 512, 560, 608]
 	var cell := Vector2i(48, 48)
 
@@ -314,7 +328,7 @@ static func build_default_king_levels() -> Array[ClassLevelData]:
 		data.damage = dmg_curve[i]
 		data.attack_cooldown = cd_curve[i]
 		data.move_speed = spd_curve[i]
-		data.dodge_chance = 0.0
+		data.dodge_chance = dodge_curve[i]
 		data.auto_block_chance = 0.0
 		data.recruit_chance_bonus = recruit_curve[i]
 		if sheet != null:
@@ -369,7 +383,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 1.15
 			profile.attack_range = 1.95
 			profile.detection_range = 7.5
-			profile.dodge_chance = 0.0
+			profile.dodge_chance = 0.05
 			profile.auto_block_chance = 0.0
 			profile.instant_death_chance = 0.15
 			profile.recruit_chance_bonus = 0.0
@@ -394,7 +408,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 1.35
 			profile.attack_range = 1.95
 			profile.detection_range = 7.0
-			profile.dodge_chance = 0.0
+			profile.dodge_chance = 0.03
 			profile.auto_block_chance = 0.35
 			profile.instant_death_chance = 0.0
 			profile.recruit_chance_bonus = 0.0
@@ -419,7 +433,7 @@ static func create_default(p_type: UnitClassType) -> UnitClassProfile:
 			profile.attack_cooldown = 1.25
 			profile.attack_range = 2.05
 			profile.detection_range = 8.2
-			profile.dodge_chance = 0.0
+			profile.dodge_chance = 0.05
 			profile.auto_block_chance = 0.0
 			profile.instant_death_chance = 0.0
 			profile.recruit_chance_bonus = 0.75

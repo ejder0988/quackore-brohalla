@@ -111,6 +111,14 @@ func trigger_hit_flash(duration: float = 0.15, flash_col: Color = Color(1.0, 0.1
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
+## Darbe eğimi (outline.gdshader impact_skew). pivot_y: yerel uzayda sabit kalacak alt kenar.
+func set_impact_skew(skew: float, pivot_y: float) -> void:
+	if not outline_enabled:
+		return
+	set_instance_shader_parameter(&"impact_skew", skew)
+	set_instance_shader_parameter(&"skew_pivot_y", pivot_y)
+
+
 func sync_outline() -> void:
 	if not outline_enabled:
 		return

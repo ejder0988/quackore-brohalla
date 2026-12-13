@@ -58,6 +58,19 @@ extends Node3D
 @export var impact_star_camera_pull: float = 0.2
 @export var impact_star_pool_size: int = 12
 
+@export_group("Temas Işığı (Sadece Oyuncu Vuruşları)")
+## Oyuncunun dahil olduğu isabetlerde temas noktasında çok kısa sıcak ışık patlaması.
+@export var impact_light_enabled: bool = true
+@export var impact_light_color: Color = Color(1.0, 0.86, 0.58, 1.0)
+@export_range(0.0, 16.0, 0.1) var impact_light_energy: float = 3.0
+@export_range(0.5, 8.0, 0.1, "suffix:m") var impact_light_range: float = 3.0
+## Görünür kalma süresi (gerçek zaman). Enerji bu süre içinde karesel söner.
+@export_range(0.01, 0.3, 0.005, "suffix:sn") var impact_light_duration: float = 0.055
+## Havuzdaki ışık sayısı (Forward+ için 1-2 yeterli; gölge her zaman kapalı).
+@export_range(1, 4) var impact_light_pool_size: int = 2
+## Işığın etkilediği render katmanları (varsayılan: 1 zemin + 3 bitki/prop).
+@export_flags_3d_render var impact_light_cull_mask: int = 5
+
 const VFX_RENDER_LAYER: int = 4
 const SMEAR_SHADER_CODE: String = """
 shader_type spatial;
@@ -122,6 +135,12 @@ var _star_cursor: int = 0
 
 var _sparks: Array[CPUParticles3D] = []
 var _spark_cursor: int = 0
+
+var _lights: Array[OmniLight3D] = []
+var _light_start_us: PackedInt64Array = PackedInt64Array()
+var _light_active: PackedByteArray = PackedByteArray()
+var _light_peak: PackedFloat32Array = PackedFloat32Array()
+var _light_cursor: int = 0
 
 var _active_count: int = 0
 var _built: bool = false
@@ -222,6 +241,30 @@ func spawn_hit_impact(hit_pos: Vector3, punch_dir: Vector3, intensity: float) ->
 	_show_star(hit_pos, k)
 
 
+## Temas noktasında havuzdan bir OmniLight3D'yi impact_light_duration boyunca yakıp söndürür.
+## Yalnızca oyuncu etkileşimlerinde çağrılır (çağıran taraf filtreler).
+func spawn_impact_light(hit_pos: Vector3, intensity: float = 1.0) -> void:
+	if not _built or not impact_light_enabled or _lights.is_empty() or not _effects_allowed():
+		return
+	if not BodyVisualComponent.is_point_on_screen(self, hit_pos):
+		return
+	var idx: int = _next_index(_light_active, _light_cursor)
+	_light_cursor = (idx + 1) % _lights.size()
+	var light: OmniLight3D = _lights[idx]
+	if _light_active[idx] == 0:
+		_light_active[idx] = 1
+		_active_count += 1
+	_light_start_us[idx] = Time.get_ticks_usec()
+	_light_peak[idx] = impact_light_energy * clampf(intensity, 0.4, 2.0)
+	light.light_color = impact_light_color
+	light.omni_range = impact_light_range
+	light.light_cull_mask = impact_light_cull_mask
+	light.light_energy = _light_peak[idx]
+	light.global_position = hit_pos
+	light.visible = true
+	set_process(true)
+
+
 # ---------------------------------------------------------------------------
 # İç işleyiş
 # ---------------------------------------------------------------------------
@@ -264,6 +307,19 @@ func _process(_delta: float) -> void:
 			pop = lerpf(impact_star_pop_peak, 1.0, (st - 0.35) / 0.65)
 		var s: float = _star_base_size[j] * pop
 		_stars[j].scale = Vector3(s, s, s)
+
+	var light_dur_us: float = maxf(0.001, impact_light_duration) * 1000000.0
+	for li: int in range(_lights.size()):
+		if _light_active[li] == 0:
+			continue
+		var lt: float = float(now_us - _light_start_us[li]) / light_dur_us
+		if lt >= 1.0:
+			_light_active[li] = 0
+			_lights[li].visible = false
+			continue
+		alive += 1
+		var fade: float = 1.0 - lt
+		_lights[li].light_energy = _light_peak[li] * fade * fade
 
 	_active_count = alive
 	if _active_count <= 0:
@@ -347,6 +403,9 @@ func _hide_all() -> void:
 	for em: CPUParticles3D in _sparks:
 		em.emitting = false
 		em.visible = false
+	for li: int in range(_lights.size()):
+		_light_active[li] = 0
+		_lights[li].visible = false
 	_active_count = 0
 	set_process(false)
 
@@ -437,6 +496,26 @@ func _build_pool() -> void:
 		em.finished.connect(_on_spark_finished.bind(em))
 		add_child(em)
 		_sparks.append(em)
+
+	var n_light: int = clampi(impact_light_pool_size, 1, 4)
+	_light_start_us.resize(n_light)
+	_light_active.resize(n_light)
+	_light_peak.resize(n_light)
+	for li: int in range(n_light):
+		var light := OmniLight3D.new()
+		light.name = "ImpactLight_%d" % li
+		light.shadow_enabled = false
+		light.light_bake_mode = Light3D.BAKE_DISABLED
+		light.light_specular = 0.2
+		light.omni_attenuation = 1.6
+		light.omni_range = impact_light_range
+		light.light_color = impact_light_color
+		light.light_cull_mask = impact_light_cull_mask
+		light.light_energy = 0.0
+		light.visible = false
+		add_child(light)
+		_lights.append(light)
+		_light_active[li] = 0
 
 	_built = true
 

@@ -1,20 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bu0a31en7eja0"]
 
-[ext_resource type="Script" path="res://Scripts/UI/player_stats_hud.gd" id="1_hud"]
-[ext_resource type="Script" path="res://Scripts/UI/hud_regen_column.gd" id="2_regen"]
-[ext_resource type="Script" path="res://Scripts/UI/hud_heart_stack.gd" id="3_hearts"]
-[ext_resource type="Script" path="res://Scripts/UI/hud_sword_meter.gd" id="4_sword"]
-[ext_resource type="FontFile" path="res://Fonts/ka1.ttf" id="5_font"]
-[ext_resource type="Texture2D" path="res://Sprites/profile_detail_bg.png" id="6_bg"]
-[ext_resource type="Texture2D" path="res://Sprites/Icon 1.png" id="7_icons"]
-
-[sub_resource type="AtlasTexture" id="icon_recruit"]
-atlas = ExtResource("7_icons")
-region = Rect2(112, 144, 16, 16)
-
-[sub_resource type="AtlasTexture" id="icon_speed"]
-atlas = ExtResource("7_icons")
-region = Rect2(80, 160, 16, 16)
+[ext_resource type="Script" uid="uid://dajfbd48evk35" path="res://Scripts/UI/player_stats_hud.gd" id="1_hud"]
+[ext_resource type="Script" uid="uid://cwb57pbltxpdr" path="res://Scripts/UI/hud_regen_column.gd" id="2_regen"]
+[ext_resource type="Script" uid="uid://c8861i545sefr" path="res://Scripts/UI/hud_heart_stack.gd" id="3_hearts"]
+[ext_resource type="Script" uid="uid://kpbcuh6vd3i3" path="res://Scripts/UI/hud_sword_meter.gd" id="4_sword"]
+[ext_resource type="FontFile" uid="uid://b55tthlu3uepf" path="res://Fonts/ka1.ttf" id="5_font"]
+[ext_resource type="Texture2D" uid="uid://dpfs6yv4s3g7l" path="res://Sprites/profile_detail_bg.png" id="6_bg"]
+[ext_resource type="Texture2D" uid="uid://by7v13om3oy5y" path="res://Sprites/Icon 1.png" id="7_icons"]
+[ext_resource type="Texture2D" uid="uid://c5kjkweytniqd" path="res://Sprites/TREECHaseprite V1.png" id="8_3i2tw"]
 
 [sub_resource type="AtlasTexture" id="icon_cd_down"]
 atlas = ExtResource("7_icons")
@@ -23,10 +16,6 @@ region = Rect2(96, 144, 16, 16)
 [sub_resource type="AtlasTexture" id="icon_cd_up"]
 atlas = ExtResource("7_icons")
 region = Rect2(96, 160, 16, 16)
-
-[sub_resource type="AtlasTexture" id="icon_dodge"]
-atlas = ExtResource("7_icons")
-region = Rect2(80, 96, 16, 16)
 
 [sub_resource type="AtlasTexture" id="icon_skull"]
 atlas = ExtResource("7_icons")
@@ -40,7 +29,23 @@ region = Rect2(96, 96, 16, 16)
 atlas = ExtResource("7_icons")
 region = Rect2(128, 96, 16, 16)
 
-[node name="PlayerStatsHUD" type="CanvasLayer"]
+[sub_resource type="AtlasTexture" id="icon_recruit"]
+atlas = ExtResource("7_icons")
+region = Rect2(112, 144, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_speed"]
+atlas = ExtResource("7_icons")
+region = Rect2(80, 160, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_dodge"]
+atlas = ExtResource("7_icons")
+region = Rect2(80, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_qqcod"]
+atlas = ExtResource("8_3i2tw")
+region = Rect2(336, 320, 48, 48)
+
+[node name="PlayerStatsHUD" type="CanvasLayer" unique_id=1944427081]
 layer = 52
 script = ExtResource("1_hud")
 cooldown_down_icon = SubResource("icon_cd_down")
@@ -49,9 +54,10 @@ medium_special_icon = SubResource("icon_skull")
 large_special_icon = SubResource("icon_shield")
 king_special_icon = SubResource("icon_crown")
 
-[node name="Root" type="Control" parent="."]
+[node name="Root" type="Control" parent="." unique_id=880775693]
 unique_name_in_owner = true
 texture_filter = 1
+layout_mode = 3
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
@@ -62,66 +68,78 @@ offset_bottom = -16.0
 grow_vertical = 0
 mouse_filter = 2
 
-[node name="Background" type="TextureRect" parent="Root"]
+[node name="Background" type="TextureRect" parent="Root" unique_id=208012273]
 unique_name_in_owner = true
+layout_mode = 0
 offset_left = 51.0
-offset_top = 36.0
-offset_right = 195.0
+offset_top = -84.0
+offset_right = 267.0
 offset_bottom = 276.0
 mouse_filter = 2
 texture = ExtResource("6_bg")
 expand_mode = 1
 
-[node name="RegenColumn" type="Control" parent="Root"]
+[node name="RegenColumn" type="Control" parent="Root" unique_id=1012740630]
 unique_name_in_owner = true
-offset_left = 6.0
-offset_right = 54.0
-offset_bottom = 192.0
+anchors_preset = 0
+offset_left = 35.0
+offset_top = -76.0
+offset_right = 83.0
+offset_bottom = 116.0
 mouse_filter = 2
 script = ExtResource("2_regen")
 level = 0
 
-[node name="HeartStack" type="Control" parent="Root"]
+[node name="HeartStack" type="Control" parent="Root" unique_id=949905484]
 unique_name_in_owner = true
-offset_left = 44.0
-offset_right = 92.0
-offset_bottom = 192.0
+anchors_preset = 0
+offset_left = 75.0
+offset_top = -63.0
+offset_right = 123.0
+offset_bottom = 129.0
 mouse_filter = 2
 script = ExtResource("3_hearts")
 
-[node name="SwordMeter" type="Control" parent="Root"]
+[node name="SwordMeter" type="Control" parent="Root" unique_id=155106370]
 unique_name_in_owner = true
-offset_left = 78.0
-offset_right = 126.0
-offset_bottom = 192.0
+anchors_preset = 0
+offset_left = 107.0
+offset_top = -58.0
+offset_right = 155.0
+offset_bottom = 134.0
 mouse_filter = 2
 script = ExtResource("4_sword")
 
-[node name="NameLabel" type="Label" parent="Root"]
+[node name="NameLabel" type="Label" parent="Root" unique_id=1198542897]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = -8.0
-offset_right = 330.0
-offset_bottom = 18.0
-mouse_filter = 2
+layout_mode = 0
+offset_left = 51.0
+offset_top = -101.0
+offset_right = 261.0
+offset_bottom = -72.0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 5
 theme_override_fonts/font = ExtResource("5_font")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 25
 text = "PLAYER"
+horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="RecruitRow" type="HBoxContainer" parent="Root"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Root" unique_id=428668545]
+layout_mode = 0
+offset_left = 161.0
+offset_top = -51.0
+offset_right = 260.0
+offset_bottom = 153.0
+
+[node name="RecruitRow" type="HBoxContainer" parent="Root/VBoxContainer" unique_id=1743333251]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 45.0
-offset_right = 290.0
-offset_bottom = 93.0
+layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 3
 
-[node name="RecruitIcon" type="TextureRect" parent="Root/RecruitRow"]
+[node name="RecruitIcon" type="TextureRect" parent="Root/VBoxContainer/RecruitRow" unique_id=680078521]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -130,10 +148,9 @@ texture = SubResource("icon_recruit")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="RecruitValue" type="Label" parent="Root/RecruitRow"]
+[node name="RecruitValue" type="Label" parent="Root/VBoxContainer/RecruitRow" unique_id=975219901]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 7
@@ -142,16 +159,13 @@ theme_override_font_sizes/font_size = 26
 text = "%0"
 vertical_alignment = 1
 
-[node name="SpeedRow" type="HBoxContainer" parent="Root"]
+[node name="SpeedRow" type="HBoxContainer" parent="Root/VBoxContainer" unique_id=701537950]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 84.0
-offset_right = 290.0
-offset_bottom = 132.0
+layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 3
 
-[node name="SpeedIcon" type="TextureRect" parent="Root/SpeedRow"]
+[node name="SpeedIcon" type="TextureRect" parent="Root/VBoxContainer/SpeedRow" unique_id=358506701]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -160,10 +174,9 @@ texture = SubResource("icon_speed")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="SpeedValue" type="Label" parent="Root/SpeedRow"]
+[node name="SpeedValue" type="Label" parent="Root/VBoxContainer/SpeedRow" unique_id=818037664]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 7
@@ -172,16 +185,13 @@ theme_override_font_sizes/font_size = 26
 text = "%0"
 vertical_alignment = 1
 
-[node name="CooldownRow" type="HBoxContainer" parent="Root"]
+[node name="CooldownRow" type="HBoxContainer" parent="Root/VBoxContainer" unique_id=1394208277]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 123.0
-offset_right = 290.0
-offset_bottom = 171.0
+layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 3
 
-[node name="CooldownIcon" type="TextureRect" parent="Root/CooldownRow"]
+[node name="CooldownIcon" type="TextureRect" parent="Root/VBoxContainer/CooldownRow" unique_id=1190108324]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -190,10 +200,9 @@ texture = SubResource("icon_cd_down")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="CooldownValue" type="Label" parent="Root/CooldownRow"]
+[node name="CooldownValue" type="Label" parent="Root/VBoxContainer/CooldownRow" unique_id=892944810]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 7
@@ -202,16 +211,13 @@ theme_override_font_sizes/font_size = 26
 text = "%0"
 vertical_alignment = 1
 
-[node name="DodgeRow" type="HBoxContainer" parent="Root"]
+[node name="DodgeRow" type="HBoxContainer" parent="Root/VBoxContainer" unique_id=2038011990]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 162.0
-offset_right = 290.0
-offset_bottom = 210.0
+layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 3
 
-[node name="DodgeIcon" type="TextureRect" parent="Root/DodgeRow"]
+[node name="DodgeIcon" type="TextureRect" parent="Root/VBoxContainer/DodgeRow" unique_id=323109920]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -220,10 +226,9 @@ texture = SubResource("icon_dodge")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="DodgeValue" type="Label" parent="Root/DodgeRow"]
+[node name="DodgeValue" type="Label" parent="Root/VBoxContainer/DodgeRow" unique_id=1412337550]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 7
@@ -232,13 +237,13 @@ theme_override_font_sizes/font_size = 26
 text = "%0"
 vertical_alignment = 1
 
-[node name="ClassLabel" type="Label" parent="Root"]
+[node name="ClassLabel" type="Label" parent="Root" unique_id=1346180107]
 unique_name_in_owner = true
-offset_left = 123.0
-offset_top = 204.0
-offset_right = 300.0
-offset_bottom = 228.0
-mouse_filter = 2
+layout_mode = 0
+offset_left = 158.0
+offset_top = 153.0
+offset_right = 335.0
+offset_bottom = 177.0
 theme_override_colors/font_color = Color(0.78, 0.8, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 5
@@ -247,16 +252,17 @@ theme_override_font_sizes/font_size = 13
 text = "SMALL LV1"
 vertical_alignment = 1
 
-[node name="SpecialRow" type="HBoxContainer" parent="Root"]
+[node name="SpecialRow" type="HBoxContainer" parent="Root" unique_id=1800423350]
 unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 240.0
-offset_right = 290.0
-offset_bottom = 288.0
+layout_mode = 0
+offset_left = 155.0
+offset_top = 189.0
+offset_right = 325.0
+offset_bottom = 237.0
 mouse_filter = 2
 theme_override_constants/separation = 3
 
-[node name="SpecialIcon" type="TextureRect" parent="Root/SpecialRow"]
+[node name="SpecialIcon" type="TextureRect" parent="Root/SpecialRow" unique_id=1836753594]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
@@ -265,10 +271,9 @@ texture = SubResource("icon_skull")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="SpecialValue" type="Label" parent="Root/SpecialRow"]
+[node name="SpecialValue" type="Label" parent="Root/SpecialRow" unique_id=1122308073]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0, 1)
 theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 7
@@ -277,12 +282,14 @@ theme_override_font_sizes/font_size = 26
 text = "%0"
 vertical_alignment = 1
 
-[node name="Portrait" type="TextureRect" parent="Root"]
+[node name="Portrait" type="TextureRect" parent="Root" unique_id=218914444]
 unique_name_in_owner = true
-offset_left = -6.0
-offset_top = 192.0
-offset_right = 102.0
-offset_bottom = 300.0
+layout_mode = 0
+offset_left = -19.0
+offset_top = 95.0
+offset_right = 246.0
+offset_bottom = 360.0
 mouse_filter = 2
+texture = SubResource("AtlasTexture_qqcod")
 expand_mode = 1
 stretch_mode = 5

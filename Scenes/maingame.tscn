@@ -84,6 +84,8 @@ script = ExtResource("5_gt3je")
 grid_map_path = NodePath("../GridMap")
 unit_scene = ExtResource("6_3pmx8")
 class_registry = ExtResource("7_u50mg")
+neutral_spawn_count = 25
+rival_bot_count = 8
 
 [node name="MatchIntroController" type="Node3D" parent="." unique_id=1228612676]
 script = ExtResource("8_cbgmd")

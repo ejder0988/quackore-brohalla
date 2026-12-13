@@ -149,7 +149,8 @@ func receive_player_hit(attacker: Node3D, hit_dir: Vector3, is_heavy: bool = fal
 		_break(flat_dir, attacker)
 		return
 
-	ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(false), global_position, -5.0, 0.12)
+	if not (is_instance_valid(AudioManager) and AudioManager.play_prop_hit(global_position)):
+		ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(false), global_position, -5.0, 0.12)
 	HitFeedbackController.trigger_player_hit(false, flat_dir)
 	_spawn_debris(flat_dir, randi_range(2, 3), true)
 	_play_hit_reaction(flat_dir)
@@ -191,7 +192,8 @@ func _break(flat_dir: Vector3, attacker: Node3D) -> void:
 	var parent_node: Node = get_parent()
 	var center: Vector3 = global_position + Vector3(0.0, _sprite_height * 0.45, 0.0)
 
-	ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(true), global_position, -1.0, 0.1)
+	if not (is_instance_valid(AudioManager) and AudioManager.play_prop_break(global_position)):
+		ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(true), global_position, -1.0, 0.1)
 	HitFeedbackController.trigger_player_hit(true, flat_dir)
 	if attacker is Player:
 		(attacker as Player).trigger_camera_shake(0.16, 0.12, flat_dir)

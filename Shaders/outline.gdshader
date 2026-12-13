@@ -22,7 +22,13 @@ float sample_frame_alpha(vec2 uv) {
 	return texture(sprite_texture, uv).a;
 }
 
+// Darbe eğimi (Game Feel): sprite'ın üst kısmı yumruk yönüne yatar, alt kenar (ayaklar) sabit kalır.
+// Billboard öncesi yerel uzayda uygulanır; yerel +X her zaman kamera sağıdır (flip_h UV'yi çevirir).
+instance uniform float impact_skew = 0.0;
+instance uniform float skew_pivot_y = 0.0;
+
 void vertex() {
+	VERTEX.x += (VERTEX.y - skew_pivot_y) * impact_skew;
 	if (billboard_mode == 1) {
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
 			INV_VIEW_MATRIX[0],

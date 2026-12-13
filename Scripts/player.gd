@@ -96,6 +96,8 @@ signal controlled_body_changed()
 
 ## Belirli aralıklarla otomatik tetiklenen sınıf yeteneği (sahnede yoksa _ready'de kodla eklenir).
 var class_ability: ClassAbilityComponent = null
+## Hareketsiz beklemede ekran dışı düşmanları gösteren hissetme modu (sahnede yoksa _ready'de kodla eklenir).
+var sense_focus: SenseFocusComponent = null
 
 var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 var is_game_over: bool = false
@@ -174,6 +176,8 @@ func _ready() -> void:
 	if is_instance_valid(bounce_animator) and is_instance_valid(step_dust):
 		if not bounce_animator.step_landed.is_connected(step_dust.trigger_dust):
 			bounce_animator.step_landed.connect(step_dust.trigger_dust)
+	if is_instance_valid(bounce_animator) and not bounce_animator.step_landed.is_connected(_on_step_landed_sfx):
+		bounce_animator.step_landed.connect(_on_step_landed_sfx)
 	melee_combat_component.pre_attack_windup = 0.0
 	set_facing_dir(facing_dir)
 
@@ -194,6 +198,7 @@ func _ready() -> void:
 			SquadManager.unit_converted.connect(_on_squad_unit_converted)
 	_setup_focus_command()
 	_ensure_class_ability()
+	_ensure_sense_focus()
 
 
 func _ensure_class_ability() -> void:
@@ -203,6 +208,42 @@ func _ensure_class_ability() -> void:
 		class_ability.name = "ClassAbilityComponent"
 		add_child(class_ability)
 	class_ability.setup(self)
+
+
+func _ensure_sense_focus() -> void:
+	sense_focus = get_node_or_null("SenseFocusComponent") as SenseFocusComponent
+	if sense_focus == null:
+		sense_focus = SenseFocusComponent.new()
+		sense_focus.name = "SenseFocusComponent"
+		add_child(sense_focus)
+
+
+## Hissetme modunu çalışma zamanında açar/kapatır (kalıcı kayıt için SenseFocusComponent.set_global_sense_enabled).
+func set_sense_enabled(enabled: bool) -> void:
+	if is_instance_valid(sense_focus):
+		sense_focus.set_sense_enabled(enabled)
+
+
+## Hissetme modu için "boşta" kontrolü: blok, saldırı pozu, hitstop, dodge, yetenek veya odak emri yoksa true.
+func is_sense_idle() -> bool:
+	if _q_held or _is_focus_drag_held or _dodge_phase != 0:
+		return false
+	if is_instance_valid(melee_combat_component):
+		if melee_combat_component.is_manual_blocking or melee_combat_component.is_in_hitstop() \
+				or melee_combat_component.is_facing_locked():
+			return false
+	if is_instance_valid(class_ability) and class_ability.is_driving_movement():
+		return false
+	return true
+
+
+## Lider devri, asker değiştirme veya kamera kayması sürerken hissetme modu tetiklenmez.
+func is_sense_context_ready() -> bool:
+	if _is_transferring_leader or _is_switching_control:
+		return false
+	if _camera_glide_tween != null and _camera_glide_tween.is_valid() and _camera_glide_tween.is_running():
+		return false
+	return true
 
 
 func _cancel_class_ability() -> void:
@@ -755,6 +796,13 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+## Adım sesi (SoundLibrary > Yürüme - Oyuncu).
+func _on_step_landed_sfx(strength: float) -> void:
+	if is_game_over or not is_instance_valid(AudioManager):
+		return
+	AudioManager.play_footstep(global_position, true, strength)
+
+
 func _on_damaged(amount: float, _current_hp: float, _max_hp: float) -> void:
 	_record_damage_event(amount, health_component.last_attacker)
 	if is_pivot_mode():
@@ -770,6 +818,9 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 func _on_died(_victim: Node3D, killer: Node3D, _killer_faction_id: int) -> void:
 	if _is_transferring_leader or is_pivot_mode():
 		return
+	# Deathcam mevcut kamera size'ını baz aldığı için hissetme yakınlaşması önce anında geri alınır.
+	if is_instance_valid(sense_focus):
+		sense_focus.cancel_sense_immediately()
 
 	# Oyuncunun safına kattığı başka adamları varsa kontrol en yakın askere smooth animasyonla geçer.
 	var successor: Node3D = SquadManager.get_nearest_squad_member(faction_id, global_position, self)
@@ -899,6 +950,9 @@ func _trigger_game_over(killer: Node3D = null) -> void:
 			body_visual.set_game_over_visual()
 	if is_instance_valid(AudioManager) and AudioManager.has_method("play_player_death"):
 		AudioManager.call("play_player_death")
+	# Deathcam: öldüren düşmanın yumruğu çok güçlü duyulsun, ölüm hissedilsin.
+	if is_instance_valid(AudioManager) and not is_pivot_mode():
+		AudioManager.play_killing_blow(killer)
 	var report: Dictionary = _build_death_report(killer)
 	if is_pivot_mode():
 		report["army_wiped"] = true

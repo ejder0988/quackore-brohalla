@@ -6,6 +6,7 @@ extends CanvasLayer
 ##  - Mezar taşı: normal ölüm, kuru kafa: bir fraksiyon lideri öldü.
 ##  - Sarı el: kurban öldüren tarafa katıldı (recruit).
 ## İsimler fraksiyon rengiyle yazılır. Oyuncunun kendi ölümü de akışa düşer.
+##  - Oyuncunun kendi öldürmeleri altın çerçeveli, büyük, parlayarak girer ve daha uzun kalır.
 
 @export var row_scene: PackedScene = null
 @export_range(1, 12) var max_rows: int = 6
@@ -16,9 +17,18 @@ extends CanvasLayer
 @export_range(0.01, 1.0, 0.01, "suffix:sn") var slide_in_duration: float = 0.18
 @export var show_neutral_vs_neutral: bool = true
 
+@export_group("Oyuncu Öldürmesi")
+## Oyuncunun kendi öldürmeleri bu kadar daha uzun ekranda kalır.
+@export_range(1.0, 3.0, 0.1) var player_kill_lifetime_mult: float = 1.6
+## Girişte satırın büyüyüp oturduğu ölçek (1 = efekt yok).
+@export_range(1.0, 2.0, 0.05) var player_kill_punch_scale: float = 1.35
+@export_range(0.05, 1.0, 0.01, "suffix:sn") var player_kill_punch_duration: float = 0.3
+## Satır girerken bir anlık parlama (modulate) gücü.
+@export_range(0.0, 2.0, 0.05) var player_kill_flash: float = 0.8
+
 @onready var _feed: VBoxContainer = %Feed
 
-var _rows: Array[Dictionary] = []   # {node: Control, t: float}
+var _rows: Array[Dictionary] = []   # {node: Control, t: float, player: bool}
 var _tracked_player: Player = null
 
 
@@ -51,9 +61,18 @@ func _process(delta: float) -> void:
 			continue
 		var enter: float = clampf(t / slide_in_duration, 0.0, 1.0)
 		node.position.x = (1.0 - enter) * slide_in_distance
-		if t > row_lifetime:
-			node.modulate.a = 1.0 - clampf((t - row_lifetime) / fade_duration, 0.0, 1.0)
-			if t > row_lifetime + fade_duration:
+		var is_player_kill: bool = row.get("player", false) == true
+		var lifetime: float = row_lifetime * (player_kill_lifetime_mult if is_player_kill else 1.0)
+		if is_player_kill:
+			var p: float = clampf(t / player_kill_punch_duration, 0.0, 1.0)
+			var s: float = lerpf(player_kill_punch_scale, 1.0, 1.0 - pow(1.0 - p, 3.0))
+			node.pivot_offset = Vector2(node.size.x, node.size.y * 0.5)
+			node.scale = Vector2.ONE * s
+			var fl: float = (1.0 - p) * player_kill_flash
+			node.modulate = Color(1.0 + fl, 1.0 + fl, 1.0 + fl * 0.6, node.modulate.a)
+		if t > lifetime:
+			node.modulate.a = 1.0 - clampf((t - lifetime) / fade_duration, 0.0, 1.0)
+			if t > lifetime + fade_duration:
 				node.queue_free()
 				_rows.remove_at(i)
 
@@ -119,7 +138,10 @@ func push_entry(victim: Node3D, victim_faction_id: int, killer: Node3D, killer_f
 		was_recruited,
 		was_leader
 	)
-	_rows.append({"node": row, "t": 0.0})
+	var is_player_kill: bool = killer is Player and victim != killer
+	if is_player_kill:
+		row.set_player_kill(true)
+	_rows.append({"node": row, "t": 0.0, "player": is_player_kill})
 	while _rows.size() > max_rows:
 		var old: Dictionary = _rows.pop_front()
 		var old_node: Control = old["node"] as Control

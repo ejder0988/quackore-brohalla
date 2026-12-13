@@ -23,6 +23,7 @@ class MeleeHitData:
 	var hit_direction: Vector3 = Vector3.RIGHT
 	var knockback_multiplier: float = 1.0
 	var is_instant_death: bool = false
+	var is_crit: bool = false
 
 	func _init(
 		p_damage: float,
@@ -31,7 +32,8 @@ class MeleeHitData:
 		p_attacker_faction_id: int,
 		p_hit_direction: Vector3,
 		p_knockback_multiplier: float = 1.0,
-		p_is_instant_death: bool = false
+		p_is_instant_death: bool = false,
+		p_is_crit: bool = false
 	) -> void:
 		damage = p_damage
 		attacker = p_attacker
@@ -40,6 +42,7 @@ class MeleeHitData:
 		hit_direction = p_hit_direction
 		knockback_multiplier = p_knockback_multiplier
 		is_instant_death = p_is_instant_death
+		is_crit = p_is_crit
 
 @export var enabled: bool = true
 @export var faction_id: int = 0
@@ -85,6 +88,37 @@ class MeleeHitData:
 @export_range(0.0, 1.0) var knockback_resistance: float = 0.0
 @export var knockback_dealt_multiplier: float = 1.0
 
+@export_group("Vuruş Hissiyatı (Game Feel)")
+## Kritik / anında öldürme / bitirici darbede kurban tepkisi (titreme + ezilme) çarpanı.
+@export_range(1.0, 2.0, 0.05) var heavy_impact_reaction_mult: float = 1.45
+## Ağır gövdeli kurban (knockback_resistance) bu oranda daha az sarsılır (kütle hissi).
+@export_range(0.0, 1.0, 0.05) var mass_reaction_damping: float = 0.5
+## Kritik / bitirici darbede beyaz silüet flaşının süresi (normal isabet 0.15 sn).
+@export_range(0.1, 0.5, 0.01, "suffix:sn") var heavy_flash_duration: float = 0.24
+@export_subgroup("Knockback Sürtünme Tozu")
+@export var knockback_dust_enabled: bool = true
+## Açıkken toz yalnızca oyuncunun vurduğu / vurulduğu darbelerde çıkar (sürü savaşında kaos olmasın).
+@export var knockback_dust_player_only: bool = true
+## Bu itme şiddetinin altındaki darbeler toz çıkarmaz.
+@export_range(0.5, 10.0, 0.1) var knockback_dust_min_impulse: float = 2.4
+@export_range(0.35, 2.0, 0.05) var knockback_dust_strength: float = 1.15
+@export_subgroup("Kütle Farkı Geri Sekmesi")
+@export var mass_recoil_enabled: bool = true
+## Kurbanın knockback direnci saldırgandan en az bu kadar fazlaysa (ör. Zayıf -> Şişman) saldırgan geri seker.
+@export_range(0.05, 1.0, 0.05) var mass_recoil_threshold: float = 0.3
+## Geri sekme itmesi (kütle farkıyla ölçeklenir; milimetrik kalmalı).
+@export_range(0.0, 6.0, 0.1) var mass_recoil_impulse: float = 2.0
+@export_subgroup("Ses Pitch Dinamiği")
+## Oyuncunun art arda isabetlerinde her vuruşta eklenen ton yükselişi.
+@export_range(0.0, 0.1, 0.005) var combo_pitch_step: float = 0.025
+@export_range(0.0, 0.4, 0.01) var combo_pitch_max: float = 0.14
+## Bu süreden uzun ara verilirse kombo tonu sıfırlanır (gerçek zaman).
+@export_range(0.2, 2.0, 0.05, "suffix:sn") var combo_window: float = 0.9
+## Kritik / bitirici darbede pitch çarpanı (daha pes, tok).
+@export_range(0.5, 1.0, 0.01) var heavy_hit_pitch_mult: float = 0.86
+## knockback_resistance = 1 olan ağır gövdede uygulanacak pes çarpanı (aradaki değerler doğrusal).
+@export_range(0.5, 1.0, 0.01) var heavy_body_pitch_mult: float = 0.86
+
 @export_group("Vuruş VFX (Smear / Darbe)")
 @export var punch_smear_enabled: bool = true
 ## Normal yumruk hilalinin iç bant rengi (dış kenar her zaman beyazdır).
@@ -110,6 +144,8 @@ class MeleeHitData:
 @export_range(-24.0, 12.0, 0.5) var sfx_volume_db: float = 0.0
 @export_range(-12.0, 24.0, 0.5) var hit_sfx_volume_boost_db: float = 6.0
 @export_range(0.0, 12.0, 0.25) var hit_sfx_gain_variation_db: float = 2.5
+## Dodge sesine eklenen ekstra güç (dB).
+@export_range(-12.0, 24.0, 0.5) var dodge_sfx_volume_boost_db: float = 9.0
 @export_range(0.0, 0.3, 0.01) var sfx_pitch_variation: float = 0.08
 @export var sfx_max_distance: float = 28.0
 
@@ -136,8 +172,16 @@ var _active_pose: BodyVisualComponent.Pose = BodyVisualComponent.Pose.IDLE
 var _dodge_side_sign: float = 1.0
 var _cooldown_scan_timer: float = 0.0
 var _smear_flip: bool = false
+var _combo_count: int = 0
+var _last_combo_hit_msec: int = -100000
+var _owner_step_dust: StepDustComponent = null
 
 var _last_sfx_indices: Dictionary = {}
+## Sınıfa özel vuruş sesleri (UnitClassProfile.class_hit_sounds; örn. Kaslı -> hard hit).
+var _class_hit_sounds: Array[AudioStream] = []
+var _class_hit_volume_boost_db: float = 0.0
+var _class_hit_gain_variation_db: float = 0.0
+var _class_hit_pitch_variation: float = 0.08
 
 const DEFAULT_HIT_SOUNDS: Array[String] = [
 	"res://Sounds/hit1.wav",
@@ -201,6 +245,10 @@ func apply_class_profile(profile: UnitClassProfile, class_level: int = 1) -> voi
 		set_manual_blocking(false)
 	knockback_resistance = profile.knockback_resistance
 	knockback_dealt_multiplier = profile.knockback_dealt_multiplier
+	_class_hit_sounds = profile.class_hit_sounds
+	_class_hit_volume_boost_db = profile.class_hit_volume_boost_db
+	_class_hit_gain_variation_db = profile.class_hit_gain_variation_db
+	_class_hit_pitch_variation = profile.class_hit_pitch_variation
 	sync_detection_radius()
 
 
@@ -251,6 +299,49 @@ func play_dodge_sfx() -> void:
 
 func play_attack_sfx() -> void:
 	_play_random_sfx(attack_sounds, &"attack")
+
+
+func has_class_hit_sounds() -> bool:
+	return not _class_hit_sounds.is_empty()
+
+
+## Bu karakterin isabet sesi havuzu (sınıf sesi varsa o, yoksa normal vuruş sesleri). Deathcam kullanır.
+func get_impact_sound_pool() -> Array[AudioStream]:
+	return _class_hit_sounds if not _class_hit_sounds.is_empty() else hit_sounds
+
+
+## Saldıranın sınıfına özel vuruş sesini (örn. Kaslı -> hard hit) her seferinde farklı gain/pitch ile çalar.
+func play_class_hit_sfx(pitch_mult: float = 1.0) -> void:
+	_play_random_sfx(_class_hit_sounds, &"class_hit", pitch_mult)
+
+
+## Saldırgan tarafında çağrılır: oyuncunun art arda isabetlerinde tonu hafifçe yükseltir,
+## ağır darbede ve ağır gövdeli kurbanda pesleştirir. Kombo sayacını ilerletir.
+func consume_hit_pitch_scale(is_heavy: bool, victim_knockback_resistance: float) -> float:
+	var pitch: float = 1.0
+	if _owner_node is Player:
+		var now_msec: int = Time.get_ticks_msec()
+		if now_msec - _last_combo_hit_msec <= int(combo_window * 1000.0):
+			_combo_count += 1
+		else:
+			_combo_count = 0
+		_last_combo_hit_msec = now_msec
+		pitch += minf(combo_pitch_max, float(_combo_count) * combo_pitch_step)
+	if is_heavy:
+		pitch *= heavy_hit_pitch_mult
+	pitch *= lerpf(1.0, heavy_body_pitch_mult, clampf(victim_knockback_resistance, 0.0, 1.0))
+	return pitch
+
+
+## Kendisinden çok daha ağır bir gövdeye vuran saldırganın milimetrik geri sekmesi.
+func apply_mass_recoil(away_dir: Vector3, mass_diff: float) -> void:
+	if not mass_recoil_enabled or not is_instance_valid(_owner_node):
+		return
+	var k: float = clampf(mass_diff / 0.65, 0.35, 1.0)
+	if _owner_node.has_method("apply_knockback_impulse"):
+		_owner_node.call("apply_knockback_impulse", away_dir * (mass_recoil_impulse * k))
+	if is_instance_valid(_body_visual):
+		_body_visual.play_impact_reaction(away_dir, 0.3 * k, _owner_node is Player)
 
 
 func is_in_hitstop() -> bool:
@@ -386,6 +477,7 @@ func _physics_tick(delta: float) -> void:
 			if is_instance_valid(_body_visual):
 				var back_local: Vector3 = (_owner_node.global_transform.basis.inverse() * (-facing_dir)).normalized()
 				_body_visual.play_punch_lunge(back_local, 0.12, pre_attack_windup * 0.7, 0.05)
+				_body_visual.play_attack_anticipation(pre_attack_windup)
 		else:
 			_perform_melee_attack(targets)
 
@@ -607,6 +699,7 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		var lunge_out: float = minf(0.06, _pose_timer * 0.35)
 		var lunge_ret: float = maxf(0.05, _pose_timer - lunge_out)
 		_body_visual.play_punch_lunge(local_dir, lunge_distance, lunge_out, lunge_ret)
+		_body_visual.play_attack_release()
 
 	for target: Node3D in targets:
 		if not is_instance_valid(target):
@@ -642,12 +735,15 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 				faction_id,
 				hit_dir,
 				knockback_dealt_multiplier,
-				triggered_instant_death
+				triggered_instant_death,
+				is_crit
 			)
 			var outcome: HitOutcome = target_combat.receive_melee_hit(hit_data)
 			if outcome == HitOutcome.BLOCKED:
 				hit_blocked.emit(_owner_node, target)
 			elif outcome == HitOutcome.DODGED:
+				if is_instance_valid(AudioManager):
+					AudioManager.play_miss_whoosh(_owner_node.global_position)
 				hit_dodged.emit(_owner_node, target)
 			elif outcome == HitOutcome.HIT:
 				hit_landed.emit(target, final_attack_damage)
@@ -789,14 +885,23 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 
 	_set_pose(BodyVisualComponent.Pose.BLOCK)
 	_pose_timer = maxf(_pose_timer, block_pose_duration)
-	_play_random_sfx(block_sounds, &"block")
+	if not block_sounds.is_empty():
+		_play_random_sfx(block_sounds, &"block")
+	elif is_instance_valid(AudioManager):
+		AudioManager.play_block(_owner_node.global_position)
 
 	if is_instance_valid(_body_visual):
 		_body_visual.play_guard_flash()
 
 	var kb_scale: float = clampf(1.0 - knockback_resistance, 0.1, 1.0) * hit_data.knockback_multiplier
+	var guard_impulse: Vector3 = hit_data.hit_direction * (guard_pushback_impulse * kb_scale)
 	if _owner_node.has_method("apply_knockback_impulse"):
-		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (guard_pushback_impulse * kb_scale))
+		_owner_node.call("apply_knockback_impulse", guard_impulse)
+	var player_in_clash: bool = hit_data.attacker is Player or _owner_node is Player
+	# Blokta geriye kayan savunanın ayak altından sürtünme tozu.
+	if knockback_dust_enabled and (player_in_clash or not knockback_dust_player_only):
+		if guard_impulse.length() >= knockback_dust_min_impulse:
+			_emit_knockback_dust(knockback_dust_strength)
 
 	if is_instance_valid(hit_data.attacker_combat):
 		hit_data.attacker_combat.apply_blocked_recoil(-hit_data.hit_direction, block_hitstop_duration)
@@ -807,6 +912,10 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 		if is_instance_valid(hit_data.attacker):
 			midpoint = hit_data.attacker.global_position.lerp(_owner_node.global_position, 0.5)
 		CombatEffects.spawn_block_clash(scene_root, midpoint)
+		if player_in_clash:
+			var vfx_pool: CombatVFXPool = CombatVFXPool.get_pool(_owner_node)
+			if vfx_pool != null:
+				vfx_pool.spawn_impact_light(midpoint + Vector3(0.0, impact_height_offset, 0.0), 0.8)
 
 	# Yalnızca Player saldıran veya savunan ise Hit Stop + Screen Shake tetiklenir.
 	if hit_data.attacker is Player:
@@ -823,17 +932,13 @@ func _handle_blocked_hit(hit_data: MeleeHitData, to_attacker: Vector3) -> void:
 
 
 func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
-	if is_instance_valid(_body_visual):
-		_body_visual.play_hit_flash()
-
-	if not hit_sounds.is_empty():
-		_play_random_sfx(hit_sounds, &"hit")
-	elif is_instance_valid(hit_data.attacker_combat) and not hit_data.attacker_combat.hit_sounds.is_empty():
-		_play_random_sfx(hit_data.attacker_combat.hit_sounds, &"hit")
+	var attacker_combat: MeleeCombatComponent = hit_data.attacker_combat if is_instance_valid(hit_data.attacker_combat) else null
+	var player_involved: bool = hit_data.attacker is Player or _owner_node is Player
 
 	var kb_scale: float = clampf(1.0 - knockback_resistance, 0.1, 1.0) * hit_data.knockback_multiplier
+	var kb_impulse: Vector3 = hit_data.hit_direction * (hit_knockback_impulse * kb_scale)
 	if _owner_node.has_method("apply_knockback_impulse"):
-		_owner_node.call("apply_knockback_impulse", hit_data.hit_direction * (hit_knockback_impulse * kb_scale))
+		_owner_node.call("apply_knockback_impulse", kb_impulse)
 
 	var effective_damage: float = hit_data.damage
 	# Rakip botlar oyuncuya ve oyuncu ordusuna karşı daha güçsüz vurur; oyuncu ise rakip botlara biraz daha fazla vurur.
@@ -857,21 +962,64 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		and not _owner_health.is_invulnerable()
 		and effective_damage >= _owner_health.current_hp
 	)
+	var is_heavy: bool = was_lethal or hit_data.is_crit or hit_data.is_instant_death
+
+	# --- Kurban görsel tepkisi: beyaz silüet flaşı + yönlü titreme + ezilip geriye yatma ---
+	if is_instance_valid(_body_visual):
+		_body_visual.play_hit_flash(heavy_flash_duration if is_heavy else 0.15)
+		var reaction: float = (heavy_impact_reaction_mult if is_heavy else 1.0) \
+			* (1.0 - clampf(knockback_resistance, 0.0, 1.0) * mass_reaction_damping)
+		_body_visual.play_impact_reaction(hit_data.hit_direction, reaction, player_involved)
+
+	# --- Katmanlı vuruş sesi: kombo ile yükselen, ağır darbede / ağır gövdede pesleşen ton ---
+	var pitch_mult: float = 1.0
+	if attacker_combat != null:
+		pitch_mult = attacker_combat.consume_hit_pitch_scale(is_heavy, knockback_resistance)
+	if attacker_combat != null and attacker_combat.has_class_hit_sounds():
+		attacker_combat.play_class_hit_sfx(pitch_mult)
+	elif not hit_sounds.is_empty():
+		_play_random_sfx(hit_sounds, &"hit", pitch_mult)
+	elif attacker_combat != null and not attacker_combat.hit_sounds.is_empty():
+		_play_random_sfx(attacker_combat.hit_sounds, &"hit", pitch_mult)
+
+	# --- Knockback sürtünme tozu (mevcut toz havuzu) ---
+	if knockback_dust_enabled and (player_involved or not knockback_dust_player_only):
+		if kb_impulse.length() >= knockback_dust_min_impulse:
+			_emit_knockback_dust(knockback_dust_strength * (1.25 if is_heavy else 1.0))
+
+	# --- Kütle farkı: hafif saldırgan ağır gövdeye vurunca milimetrik geri seker ---
+	if attacker_combat != null and attacker_combat.mass_recoil_enabled:
+		var mass_diff: float = knockback_resistance - attacker_combat.knockback_resistance
+		if mass_diff >= attacker_combat.mass_recoil_threshold:
+			attacker_combat.apply_mass_recoil(-hit_data.hit_direction, mass_diff)
 
 	var scene_root: Node = _get_vfx_parent()
 	if scene_root != null:
-		_spawn_hit_impact(hit_data, was_lethal)
+		_spawn_hit_impact(hit_data, was_lethal, player_involved)
 		CombatEffects.spawn_blood_splash(scene_root, _owner_node.global_position, hit_data.hit_direction, was_lethal)
 
 	var owner_max_hp: float = _owner_health.max_hp if _owner_health != null else 100.0
 
 	_owner_health.take_damage(effective_damage, hit_data.attacker, hit_data.attacker_faction_id)
 
-	# Yalnızca Player etkileşiminde merkezi Hit Stop ve yönlü Screen Shake uygula.
+	# Yalnızca Player etkileşiminde merkezi Hit Stop, yönlü Screen Shake ve Zoom Punch uygula.
 	if hit_data.attacker is Player:
-		HitFeedbackController.trigger_player_hit(was_lethal, hit_data.hit_direction)
+		HitFeedbackController.trigger_player_hit(was_lethal, hit_data.hit_direction, is_heavy)
 	elif _owner_node is Player:
 		HitFeedbackController.trigger_player_damaged(effective_damage, owner_max_hp, hit_data.hit_direction)
+
+
+## Sert darbeyle geriye kayan birimin ayak altından kısa sürtünme tozu (StepDust GPU havuzu; düğüm üretmez).
+func _emit_knockback_dust(strength: float) -> void:
+	if not StepDustComponent.particles_globally_enabled or not is_instance_valid(_owner_node):
+		return
+	if not is_instance_valid(_owner_step_dust):
+		_owner_step_dust = _owner_node.get_node_or_null("StepDustComponent") as StepDustComponent
+		if _owner_step_dust == null:
+			return
+	if not BodyVisualComponent.is_point_on_screen(self, _owner_node.global_position):
+		return
+	_owner_step_dust.trigger_dust(strength)
 
 
 ## PUNCH pozuna geçildiği anda karakterin önünde piksel hilal (havuzdan, yeni düğüm üretmez).
@@ -893,7 +1041,7 @@ func _spawn_punch_smear(is_heavy: bool) -> void:
 
 
 ## Bloklanmamış isabette temas noktasında 35°'lik yönlü kıvılcım + 0.06 sn beyaz piksel yıldız.
-func _spawn_hit_impact(hit_data: MeleeHitData, was_lethal: bool) -> void:
+func _spawn_hit_impact(hit_data: MeleeHitData, was_lethal: bool, player_involved: bool = false) -> void:
 	if not CombatEffects.particles_globally_enabled:
 		return
 	var pool: CombatVFXPool = CombatVFXPool.get_pool(_owner_node)
@@ -909,7 +1057,12 @@ func _spawn_hit_impact(hit_data: MeleeHitData, was_lethal: bool) -> void:
 		intensity = 1.45
 	elif hit_data.attacker is Player:
 		intensity = 1.15
+	if hit_data.is_crit:
+		intensity = maxf(intensity, 1.35)
 	pool.spawn_hit_impact(contact, punch_dir, intensity)
+	# Temas ışığı yalnızca oyuncu etkileşiminde (uzak bot savaşları ışık bütçesini tüketmez).
+	if player_involved:
+		pool.spawn_impact_light(contact, intensity)
 
 
 func play_recruit_pose(duration: float = 0.45) -> void:
@@ -999,7 +1152,7 @@ func _get_combat_component(node: Node3D) -> MeleeCombatComponent:
 	return SquadManager.get_unit_combat(node)
 
 
-func _play_random_sfx(pool: Array[AudioStream], category: StringName) -> void:
+func _play_random_sfx(pool: Array[AudioStream], category: StringName, pitch_mult: float = 1.0) -> void:
 	if pool.is_empty():
 		return
 	var valid_indices: Array[int] = []
@@ -1019,11 +1172,20 @@ func _play_random_sfx(pool: Array[AudioStream], category: StringName) -> void:
 
 	var stream: AudioStream = pool[chosen_idx]
 	var final_volume_db: float = sfx_volume_db
+	var pitch_var: float = sfx_pitch_variation
 	if category == &"hit":
 		final_volume_db += hit_sfx_volume_boost_db
 		if hit_sfx_gain_variation_db > 0.001:
 			final_volume_db += randf_range(-hit_sfx_gain_variation_db, hit_sfx_gain_variation_db)
-	var pitch_val: float = clampf(1.0 + randf_range(-sfx_pitch_variation, sfx_pitch_variation), 0.5, 2.0) if sfx_pitch_variation > 0.001 else 1.0
+	elif category == &"class_hit":
+		final_volume_db += hit_sfx_volume_boost_db + _class_hit_volume_boost_db
+		if _class_hit_gain_variation_db > 0.001:
+			final_volume_db += randf_range(-_class_hit_gain_variation_db, _class_hit_gain_variation_db)
+		pitch_var = _class_hit_pitch_variation
+	elif category == &"dodge":
+		final_volume_db += dodge_sfx_volume_boost_db
+	var pitch_val: float = (1.0 + randf_range(-pitch_var, pitch_var)) if pitch_var > 0.001 else 1.0
+	pitch_val = clampf(pitch_val * pitch_mult, 0.5, 2.0)
 	var sound_pos: Vector3 = _owner_node.global_position if is_instance_valid(_owner_node) else global_position
 
 	if is_instance_valid(AudioManager) and AudioManager.has_method("play_3d_stream"):

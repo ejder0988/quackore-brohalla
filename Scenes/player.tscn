@@ -13,9 +13,11 @@
 [ext_resource type="Script" uid="uid://d4nn5xj1a6lvw" path="res://Scripts/Components/bounce_animator_component.gd" id="10_bounce"]
 [ext_resource type="Script" uid="uid://bpe04k16ueq7t" path="res://Scripts/Components/step_dust_component.gd" id="11_dust"]
 [ext_resource type="Script" uid="uid://cpjsmmvgubnh5" path="res://Scripts/Components/sprite_outline_sync.gd" id="12_outline_sync"]
-[ext_resource type="AudioStream" uid="uid://bemy3awyvrakg" path="res://Sounds/hit4.wav" id="14_fd4e3"]
 [ext_resource type="AudioStream" uid="uid://cbgls015mde24" path="res://Sounds/dodge1.wav" id="14_h4iuc"]
+[ext_resource type="AudioStream" uid="uid://uektgujl50es" path="res://Sounds/hit 5.wav" id="14_qqcod"]
 [ext_resource type="AudioStream" uid="uid://cnp1lf8tpr8ka" path="res://Sounds/dodge2.wav" id="15_fd4e3"]
+[ext_resource type="AudioStream" uid="uid://87nurv3qgdau" path="res://Sounds/hit 6.wav" id="15_igrcy"]
+[ext_resource type="Script" path="res://Scripts/Components/sense_focus_component.gd" id="16_sense"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_f60y1"]
 
@@ -104,5 +106,9 @@ script = ExtResource("4_health")
 [node name="MeleeCombatComponent" type="Node3D" parent="." unique_id=1248832665]
 script = ExtResource("5_combat")
 pre_attack_windup = 0.0
-hit_sounds = Array[AudioStream]([ExtResource("14_fd4e3")])
+hit_sounds = Array[AudioStream]([ExtResource("14_qqcod"), ExtResource("15_igrcy")])
 dodge_sounds = Array[AudioStream]([ExtResource("14_h4iuc"), ExtResource("15_fd4e3")])
+hit_sfx_volume_boost_db = 12.0
+
+[node name="SenseFocusComponent" type="Node3D" parent="."]
+script = ExtResource("16_sense")

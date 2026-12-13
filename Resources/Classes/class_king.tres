@@ -50,6 +50,7 @@ recruit_animation = SubResource("King_Lv1_Recruit")
 damage = 0.85
 attack_cooldown = 1.25
 move_speed = 3.6
+dodge_chance = 0.05
 recruit_chance_bonus = 0.75
 
 [sub_resource type="Resource" id="King_Lv2_Atk1"]
@@ -94,6 +95,7 @@ recruit_animation = SubResource("King_Lv2_Recruit")
 damage = 0.95
 attack_cooldown = 1.22
 move_speed = 3.6
+dodge_chance = 0.06
 recruit_chance_bonus = 0.85
 
 [sub_resource type="Resource" id="King_Lv3_Atk1"]
@@ -139,6 +141,7 @@ max_hp = 4.0
 damage = 1.05
 attack_cooldown = 1.2
 move_speed = 3.65
+dodge_chance = 0.07
 recruit_chance_bonus = 0.92
 
 [sub_resource type="Resource" id="King_Lv4_Atk1"]
@@ -184,6 +187,7 @@ max_hp = 4.0
 damage = 1.15
 attack_cooldown = 1.18
 move_speed = 3.7
+dodge_chance = 0.08
 recruit_chance_bonus = 0.96
 
 [sub_resource type="Resource" id="King_Lv5_Atk1"]
@@ -229,6 +233,7 @@ max_hp = 5.0
 damage = 1.25
 attack_cooldown = 1.15
 move_speed = 3.75
+dodge_chance = 0.1
 recruit_chance_bonus = 1.0
 
 [resource]
@@ -238,6 +243,7 @@ display_name = "King"
 punch_animation = ExtResource("2_punch_clip")
 levels = Array[ExtResource("3_level_data")]([SubResource("King_Level_1"), SubResource("King_Level_2"), SubResource("King_Level_3"), SubResource("King_Level_4"), SubResource("King_Level_5")])
 move_speed = 3.6
+dodge_chance = 0.05
 damage = 0.85
 attack_cooldown = 1.25
 attack_range = 2.05

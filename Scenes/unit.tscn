@@ -13,7 +13,8 @@
 [ext_resource type="Shader" uid="uid://nuid64jxekhf" path="res://Shaders/outline.gdshader" id="11_outline_shader"]
 [ext_resource type="Script" uid="uid://cpjsmmvgubnh5" path="res://Scripts/Components/sprite_outline_sync.gd" id="12_outline_sync"]
 [ext_resource type="AudioStream" uid="uid://dbvp7g0gfgwfp" path="res://Sounds/hit1.wav" id="13_6ji75"]
-[ext_resource type="AudioStream" uid="uid://bemy3awyvrakg" path="res://Sounds/hit4.wav" id="14_yfaal"]
+[ext_resource type="AudioStream" uid="uid://uektgujl50es" path="res://Sounds/hit 5.wav" id="14_yfaal"]
+[ext_resource type="AudioStream" uid="uid://87nurv3qgdau" path="res://Sounds/hit 6.wav" id="15_4jen7"]
 [ext_resource type="AudioStream" uid="uid://cbgls015mde24" path="res://Sounds/dodge1.wav" id="15_x6ah4"]
 [ext_resource type="AudioStream" uid="uid://cnp1lf8tpr8ka" path="res://Sounds/dodge2.wav" id="16_4jen7"]
 
@@ -88,5 +89,6 @@ script = ExtResource("3_health")
 [node name="MeleeCombatComponent" type="Node3D" parent="." unique_id=718161238]
 script = ExtResource("4_combat")
 attack_sounds = Array[AudioStream]([ExtResource("13_6ji75")])
-hit_sounds = Array[AudioStream]([ExtResource("14_yfaal")])
+hit_sounds = Array[AudioStream]([ExtResource("14_yfaal"), ExtResource("15_4jen7")])
 dodge_sounds = Array[AudioStream]([ExtResource("15_x6ah4"), ExtResource("16_4jen7")])
+hit_sfx_volume_boost_db = 12.5

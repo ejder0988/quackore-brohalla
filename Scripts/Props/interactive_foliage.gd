@@ -34,6 +34,8 @@ var _overlapping_bodies: Array[Node3D] = []
 var _bend_vec: Vector2 = Vector2.ZERO      # (pitch_x_rad, roll_z_rad)
 var _bend_vel: Vector2 = Vector2.ZERO
 var _rustle_cooldown: float = 0.0
+## Hışırtı sesi için (çalı başına) bekleme; aynı çalıda üst üste ses çalmasın.
+var _rustle_sfx_cooldown_until_msec: int = 0
 
 
 func _ready() -> void:
@@ -108,6 +110,10 @@ func _on_body_entered(body: Node3D) -> void:
 		_bend_vel += Vector2(local_away.z, -local_away.x) * 3.8
 
 	set_process(true)
+
+	if _rustle_sfx_cooldown_until_msec <= Time.get_ticks_msec() and body is CharacterBody3D and is_instance_valid(AudioManager):
+		_rustle_sfx_cooldown_until_msec = Time.get_ticks_msec() + 350
+		AudioManager.play_bush_rustle(global_position, body is Player)
 
 	if emit_rustle_particles and _rustle_cooldown <= 0.0 and _rustle_particles != null:
 		if not is_instance_valid(SquadManager) or SquadManager.is_gameplay_active():

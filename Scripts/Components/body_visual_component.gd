@@ -128,6 +128,42 @@ enum Pose {
 		if is_node_ready():
 			_enforce_pixel_billboard()
 
+@export_group("Katılım Geri Bildirimi")
+## Takıma katılma anındaki parlama süresi (sn).
+@export_range(0.05, 0.3, 0.01, "suffix:sn") var recruit_flash_duration: float = 0.13
+## Parlama yoğunluğu (takım rengi beyaza karıştırılıp bu çarpanla parlatılır).
+@export_range(1.0, 4.0, 0.05) var recruit_flash_strength: float = 2.4
+## İlk ezilme (squash) miktarı: X genişler, Y kısalır.
+@export_range(0.0, 0.6, 0.01) var recruit_squash_amount: float = 0.28
+## Ardından gelen uzama (stretch) miktarı: Y uzar, X daralır.
+@export_range(0.0, 0.6, 0.01) var recruit_stretch_amount: float = 0.22
+## Squash & stretch zıplamasının toplam süresi (sn).
+@export_range(0.1, 0.8, 0.01, "suffix:sn") var recruit_bounce_duration: float = 0.36
+
+@export_group("Darbe Tepkisi (Game Feel)")
+## Hit-stop donması boyunca kurbanın kamera ekseninde sağ-sol titreme genliği (metre).
+@export_range(0.0, 0.15, 0.005) var victim_jitter_amplitude: float = 0.05
+## Oyuncunun vurduğu / vurulduğu darbelerde titreme genlik çarpanı.
+@export_range(0.5, 2.0, 0.05) var player_jitter_multiplier: float = 1.2
+## Titreme süresi (gerçek zaman). Hit-stop süresini biraz aşmalı ki donma boyunca hep titresin.
+@export_range(0.02, 0.3, 0.005, "suffix:sn") var victim_jitter_duration: float = 0.09
+## Darbe anında ezilme miktarı (X daralır, Y uzar). Ayaklar yerde sabit kalır.
+@export_range(0.0, 0.4, 0.01) var impact_squash_amount: float = 0.14
+## Darbe yönünde geriye yatma (outline shader skew; yükseklik başına yatay kayma oranı).
+@export_range(0.0, 0.6, 0.01) var impact_tilt_skew: float = 0.22
+## Yaylanarak toparlanma süresi (oyun zamanı: hit-stop sırasında ezik pozda donar, sonra yaylanır).
+@export_range(0.04, 0.4, 0.01, "suffix:sn") var impact_recover_duration: float = 0.12
+## Toparlanmadaki yay salınım sayısı (yüksek = daha jöle).
+@export_range(0.5, 3.0, 0.1) var impact_spring_cycles: float = 1.4
+@export_subgroup("Saldırı Öncesi Gerilme (Anticipation)")
+@export var enable_attack_anticipation: bool = true
+## Windup sırasında çömelme (X genişler, Y kısalır).
+@export_range(0.0, 0.25, 0.01) var anticipation_squash: float = 0.08
+## Yumruk çıktığı an dikey esneme (Y uzar, X daralır).
+@export_range(0.0, 0.25, 0.01) var release_stretch: float = 0.10
+@export_range(0.04, 0.3, 0.01, "suffix:sn") var release_recover_duration: float = 0.10
+@export_group("")
+
 var current_pose: Pose = Pose.IDLE
 var facing_dir: Vector3 = Vector3.RIGHT
 var instant_death_animation: SpriteAnimationClip = null
@@ -147,8 +183,30 @@ var _base_tint: Color = Color.WHITE
 var _lunge_offset: Vector3 = Vector3.ZERO
 var _shake_offset: Vector3 = Vector3.ZERO
 var _bounce_offset: Vector3 = Vector3.ZERO
+var _squash_offset: Vector3 = Vector3.ZERO
+var _base_sprite_scale: Vector3 = Vector3.ONE
+var _sprite_bottom_local_y: float = 0.0
 var _shake_timer: float = 0.0
 var _shake_intensity: float = 0.0
+
+# Darbe titreşimi (gerçek zamanlı, kare başına işaret değiştirir -> yüksek frekans)
+var _jitter_offset: Vector3 = Vector3.ZERO
+var _jitter_axis_local: Vector3 = Vector3.RIGHT
+var _jitter_amp: float = 0.0
+var _jitter_sign: float = 1.0
+var _jitter_start_usec: int = 0
+var _jitter_end_usec: int = 0
+
+# Ölçek / eğim darbesi (impact squash, anticipation, release). Oyun zamanıyla ilerler.
+var _pulse_active: bool = false
+var _pulse_t: float = 0.0
+var _pulse_duration: float = 0.12
+var _pulse_scale_peak: Vector2 = Vector2.ZERO
+var _pulse_skew_peak: float = 0.0
+var _pulse_cycles: float = 1.4
+var _pulse_ramp_in: bool = false
+var _skew_applied: bool = false
+var _skew_pivot_y: float = 0.0
 
 var _anim_clip: SpriteAnimationClip = null
 var _anim_time: float = 0.0
@@ -160,6 +218,7 @@ var _next_punch_clip_index: int = 0
 var _lunge_tween: Tween = null
 var _flash_tween: Tween = null
 var _resume_tween: Tween = null
+var _squash_tween: Tween = null
 
 
 func _ready() -> void:
@@ -168,6 +227,7 @@ func _ready() -> void:
 		_health_bar = _sprite.get_node_or_null("HealthBar3D") as HealthBar3D
 		_fallback_texture = _sprite.texture
 		_base_sprite_position = _sprite.position
+		_base_sprite_scale = _sprite.scale
 		_base_tint = _sprite.modulate
 		_enforce_pixel_billboard()
 		_refresh_sprite_frame()
@@ -210,6 +270,12 @@ func _process(delta: float) -> void:
 		if _shake_timer > 0.0:
 			_shake_timer = maxf(0.0, _shake_timer - delta)
 		_offscreen_anim_delta += delta
+		# Görünmeyen birimde darbe efektleri anında baz değere döner (takılı ölçek/eğim kalmaz).
+		if _pulse_active:
+			_end_pulse()
+		if _jitter_end_usec != 0:
+			_jitter_end_usec = 0
+			_jitter_offset = Vector3.ZERO
 		return
 	if _offscreen_anim_delta > 0.0:
 		delta += _offscreen_anim_delta
@@ -217,6 +283,11 @@ func _process(delta: float) -> void:
 
 	_update_camera_relative_flip()
 	_advance_pose_animation(delta)
+
+	if _pulse_active:
+		_tick_pulse(delta)
+	if _jitter_end_usec != 0:
+		_tick_jitter()
 
 	if _shake_timer > 0.0:
 		_shake_timer = maxf(0.0, _shake_timer - delta)
@@ -229,7 +300,7 @@ func _process(delta: float) -> void:
 		else:
 			_shake_offset = Vector3.ZERO
 
-	var target_pos: Vector3 = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset
+	var target_pos: Vector3 = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset + _squash_offset + _jitter_offset
 	if not _sprite.position.is_equal_approx(target_pos):
 		_sprite.position = target_pos
 
@@ -461,6 +532,192 @@ func play_conversion_pop(faction_color: Color) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
+## Takıma katılma anı: kısa takım renginde parlama + ayaklar yerde kalacak şekilde squash & stretch.
+func play_recruit_feedback(faction_color: Color) -> void:
+	if not is_instance_valid(_sprite):
+		return
+
+	# 1. Kısa parlama (0.1–0.15 sn)
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	var flash_color: Color = faction_color.lerp(Color.WHITE, 0.6) * recruit_flash_strength
+	flash_color.a = 1.0
+	_sprite.modulate = flash_color
+	_flash_tween = create_tween()
+	_flash_tween.tween_property(_sprite, "modulate", _base_tint, recruit_flash_duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	# 2. Squash & stretch (sprite ölçeği; billboard shader ölçeği korur)
+	if _squash_tween != null and _squash_tween.is_valid():
+		_squash_tween.kill()
+	_sprite_bottom_local_y = _sprite.get_aabb().position.y
+	var squash: float = recruit_squash_amount
+	var stretch: float = recruit_stretch_amount
+	var d: float = recruit_bounce_duration
+	_set_squash_scale(Vector2(1.0 + squash, 1.0 - squash))
+	_squash_tween = create_tween()
+	_squash_tween.tween_method(_set_squash_scale, Vector2(1.0 + squash, 1.0 - squash),
+		Vector2(1.0 - stretch * 0.6, 1.0 + stretch), d * 0.35) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_squash_tween.tween_method(_set_squash_scale, Vector2(1.0 - stretch * 0.6, 1.0 + stretch),
+		Vector2.ONE, d * 0.65) \
+		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+func _set_squash_scale(mult: Vector2) -> void:
+	if not is_instance_valid(_sprite):
+		return
+	_sprite.scale = Vector3(_base_sprite_scale.x * mult.x, _base_sprite_scale.y * mult.y, _base_sprite_scale.z)
+	# Ölçek sprite merkezinden uygulanır; alt kenarı (ayakları) sabit tutmak için Y'yi telafi et.
+	_squash_offset = Vector3(0.0, _sprite_bottom_local_y * _base_sprite_scale.y * (1.0 - mult.y), 0.0)
+	_sprite.position = _base_sprite_position + _lunge_offset + _shake_offset + _bounce_offset + _squash_offset + _jitter_offset
+
+
+## Bloklanmamış darbe tepkisi: hit-stop boyunca kamera ekseninde yüksek frekanslı titreme +
+## yumruk yönünde ezilip geriye yatma, ardından yaylanarak toparlanma.
+## world_dir: saldırgandan kurbana XZ yönü, strength: ~1 normal, >1 ağır (kritik/öldürücü), <1 ağır gövde.
+func play_impact_reaction(world_dir: Vector3, strength: float = 1.0, player_involved: bool = false) -> void:
+	if not is_instance_valid(_sprite):
+		return
+	var k: float = clampf(strength, 0.0, 2.0)
+	if k <= 0.001 or not is_point_on_screen(self, _sprite.global_position):
+		return
+
+	var cam_right: Vector3 = _cached_cam_right if _cached_cam_valid else Vector3.RIGHT
+	var side: float = signf(Vector3(world_dir.x, 0.0, world_dir.z).dot(cam_right))
+	if side == 0.0:
+		side = 1.0 if randf() < 0.5 else -1.0
+
+	# Rastgele hit-flash sarsıntısı yerine yönlü, ritmik titreme kullanılır.
+	_shake_timer = 0.0
+	_shake_offset = Vector3.ZERO
+	if victim_jitter_amplitude > 0.0 and victim_jitter_duration > 0.0:
+		var axis: Vector3 = cam_right
+		var parent_3d: Node3D = _sprite.get_parent() as Node3D
+		if parent_3d != null:
+			axis = parent_3d.global_transform.basis.inverse() * cam_right
+			axis.y = 0.0
+		_jitter_axis_local = axis.normalized() if axis.length_squared() > 0.0001 else Vector3.RIGHT
+		_jitter_amp = victim_jitter_amplitude * k * (player_jitter_multiplier if player_involved else 1.0)
+		_jitter_sign = side
+		_jitter_start_usec = Time.get_ticks_usec()
+		_jitter_end_usec = _jitter_start_usec + maxi(1, int(victim_jitter_duration * 1000000.0))
+
+	var sq: float = impact_squash_amount * k
+	_start_pulse(Vector2(-sq, sq * 0.6), impact_tilt_skew * k * side, impact_recover_duration, impact_spring_cycles, false)
+
+
+## Windup boyunca hafif çömelme (anticipation). Saldırı gelmezse kendiliğinden yaylanarak çözülür.
+func play_attack_anticipation(windup_duration: float) -> void:
+	if not enable_attack_anticipation or anticipation_squash <= 0.0 or not is_instance_valid(_sprite):
+		return
+	if not is_point_on_screen(self, _sprite.global_position):
+		return
+	_start_pulse(Vector2(anticipation_squash, -anticipation_squash), 0.0, maxf(0.04, windup_duration), 1.0, true)
+
+
+## Yumruk çıktığı an kısa dikey esneme (release); windup çömelmesini keskin şekilde kırar.
+func play_attack_release() -> void:
+	if not enable_attack_anticipation or release_stretch <= 0.0 or not is_instance_valid(_sprite):
+		return
+	if not is_point_on_screen(self, _sprite.global_position):
+		return
+	_start_pulse(Vector2(-release_stretch * 0.6, release_stretch), 0.0, release_recover_duration, 1.2, false)
+
+
+func _start_pulse(scale_peak: Vector2, skew_peak: float, duration: float, cycles: float, ramp_in: bool) -> void:
+	if not is_instance_valid(_sprite):
+		return
+	if _skew_applied and absf(skew_peak) < 0.0001:
+		_apply_skew(0.0)
+	_sprite_bottom_local_y = _sprite.get_aabb().position.y
+	_skew_pivot_y = _sprite_bottom_local_y
+	_pulse_scale_peak = scale_peak
+	_pulse_skew_peak = skew_peak
+	_pulse_duration = maxf(0.01, duration)
+	_pulse_cycles = cycles
+	_pulse_ramp_in = ramp_in
+	_pulse_t = 0.0
+	_pulse_active = true
+	_apply_pulse(_pulse_envelope(0.0))
+
+
+func _tick_pulse(delta: float) -> void:
+	_pulse_t += delta / _pulse_duration
+	if _pulse_t >= 1.0:
+		if _pulse_ramp_in:
+			# Gerilme tamamlandı ama yumruk çıkmadı: tepe pozdan yaylanarak bırak (takılı kalmaz).
+			_pulse_ramp_in = false
+			_pulse_t = 0.0
+		else:
+			_end_pulse()
+			return
+	_apply_pulse(_pulse_envelope(_pulse_t))
+
+
+func _pulse_envelope(t: float) -> float:
+	var u: float = clampf(t, 0.0, 1.0)
+	if _pulse_ramp_in:
+		return sin(u * PI * 0.5)
+	var decay: float = 1.0 - u
+	return decay * decay * cos(u * PI * _pulse_cycles)
+
+
+func _apply_pulse(env: float) -> void:
+	if not _is_recruit_squash_running():
+		_set_squash_scale(Vector2(1.0 + _pulse_scale_peak.x * env, 1.0 + _pulse_scale_peak.y * env))
+	if absf(_pulse_skew_peak) > 0.0001:
+		_apply_skew(_pulse_skew_peak * env)
+
+
+func _apply_skew(value: float) -> void:
+	if _sprite is SpriteOutlineSync:
+		(_sprite as SpriteOutlineSync).set_impact_skew(value, _skew_pivot_y)
+		_skew_applied = absf(value) > 0.00001
+
+
+func _end_pulse() -> void:
+	_pulse_active = false
+	_pulse_t = 0.0
+	if not _is_recruit_squash_running() and is_instance_valid(_sprite):
+		_set_squash_scale(Vector2.ONE)
+		_squash_offset = Vector3.ZERO
+	if _skew_applied:
+		_apply_skew(0.0)
+		_skew_applied = false
+
+
+func _is_recruit_squash_running() -> bool:
+	return _squash_tween != null and _squash_tween.is_valid() and _squash_tween.is_running()
+
+
+func _tick_jitter() -> void:
+	var now: int = Time.get_ticks_usec()
+	if now >= _jitter_end_usec:
+		_jitter_end_usec = 0
+		_jitter_offset = Vector3.ZERO
+		return
+	var span: float = float(maxi(1, _jitter_end_usec - _jitter_start_usec))
+	var p: float = float(now - _jitter_start_usec) / span
+	_jitter_sign = -_jitter_sign
+	_jitter_offset = _jitter_axis_local * (_jitter_amp * _jitter_sign * (1.0 - p))
+
+
+func _reset_impact_feel() -> void:
+	if _pulse_active or _skew_applied:
+		_end_pulse()
+	_jitter_end_usec = 0
+	_jitter_offset = Vector3.ZERO
+
+
+func _reset_squash() -> void:
+	if _squash_tween != null and _squash_tween.is_valid():
+		_squash_tween.kill()
+	_squash_offset = Vector3.ZERO
+	if is_instance_valid(_sprite):
+		_sprite.scale = _base_sprite_scale
+
+
 func play_spawn_pop(accent_color: Color, duration: float = 0.28) -> void:
 	if not is_instance_valid(_sprite):
 		return
@@ -544,6 +801,8 @@ func _kill_visual_tweens() -> void:
 		_lunge_tween.kill()
 	if _flash_tween != null and _flash_tween.is_valid():
 		_flash_tween.kill()
+	_reset_impact_feel()
+	_reset_squash()
 	_lunge_offset = Vector3.ZERO
 	_shake_offset = Vector3.ZERO
 	_shake_timer = 0.0

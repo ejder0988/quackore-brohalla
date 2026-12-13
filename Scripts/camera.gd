@@ -30,6 +30,17 @@ extends Node3D
 @export_range(10.0, 90.0, 1.0, "suffix:Hz") var shake_frequency_hz: float = 42.0
 @export_range(0.1, 1.0, 0.02) var max_shake_intensity: float = 0.42
 
+@export_group("Zoom Punch (Ağır Vuruş)")
+@export var zoom_punch_enabled: bool = true
+## Daralma süresi (gerçek zaman).
+@export_range(0.01, 0.2, 0.005, "suffix:sn") var zoom_punch_in_time: float = 0.035
+## Elastik geri dönüş süresi (gerçek zaman).
+@export_range(0.05, 0.6, 0.01, "suffix:sn") var zoom_punch_return_time: float = 0.18
+## Dönüşteki yay salınımı (0 = salınımsız).
+@export_range(0.0, 2.5, 0.1) var zoom_punch_spring_cycles: float = 1.3
+## Üst üste binen punch'larda izin verilen azami daralma (ortografik birim).
+@export_range(0.1, 2.0, 0.05) var zoom_punch_max: float = 0.7
+
 @export_group("Ölüm Kamerası (Deathcam)")
 @export_range(2.0, 20.0, 0.5, "suffix:m") var death_cam_max_frame_distance: float = 9.0  # Katil bu mesafeden uzaksa sadece kurbana odaklan
 @export_range(0.0, 60.0, 1.0) var death_cam_max_yaw_deg: float = 38.0       # Katil-kurban hattını yataya oturtmak için max dönüş
@@ -61,6 +72,19 @@ var _last_real_usec: int = 0
 var _death_tween: Tween = null
 var _death_zoom_tween: Tween = null
 
+# Zoom punch: kameraya yalnızca kendi payımızı (applied) ekleyip çıkarırız; böylece
+# SenseFocus zoom'u veya başka sistemlerin size değişimleri bozulmaz.
+var _zoom_punch_active: bool = false
+var _zoom_punch_amount: float = 0.0
+var _zoom_punch_elapsed: float = 0.0
+var _zoom_punch_applied: float = 0.0
+
+## Hissetme modu (SenseFocusComponent) tarafından yazılan ek kadraj kayması (h_offset / v_offset).
+## Sarsıntıyla toplanır; sarsıntı yokken doğrudan uygulanır.
+var sense_offset: Vector2 = Vector2.ZERO
+## Hissetme modunda eklenen ek eğim (derece, pozitif = daha alçak açı).
+var sense_pitch_offset: float = 0.0
+
 
 func _ready() -> void:
 	base_yaw = rotation_degrees.y
@@ -74,6 +98,7 @@ func _exit_tree() -> void:
 	if _death_zoom_tween != null and _death_zoom_tween.is_valid():
 		_death_zoom_tween.kill()
 	reset_screen_shake()
+	reset_zoom_punch()
 
 
 ## Deathcam kamera hareketi (DeathCamController tarafından çağrılır). Zaman ölçeğine dokunmaz;
@@ -135,6 +160,8 @@ func play_death_cam(
 
 	if not is_instance_valid(camera_3d):
 		return
+	# Deathcam size'ı mutlak değerlerle tween'ler; önce zoom punch payını geri ver.
+	reset_zoom_punch()
 	_death_tween.tween_property(camera_3d, "rotation_degrees:z", roll, total * 0.8) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
@@ -212,8 +239,8 @@ func reset_screen_shake() -> void:
 	_shake_elapsed = 0.0
 	_shake_kick_dir_2d = Vector2.ZERO
 	if is_instance_valid(camera_3d):
-		camera_3d.h_offset = 0.0
-		camera_3d.v_offset = 0.0
+		camera_3d.h_offset = sense_offset.x
+		camera_3d.v_offset = sense_offset.y
 
 
 func _process(delta: float) -> void:
@@ -223,10 +250,16 @@ func _process(delta: float) -> void:
 
 	if _shake_active:
 		_update_screen_shake(unscaled_dt)
+	elif is_instance_valid(camera_3d):
+		camera_3d.h_offset = sense_offset.x
+		camera_3d.v_offset = sense_offset.y
+
+	if _zoom_punch_active:
+		_update_zoom_punch(unscaled_dt)
 
 	if not input_enabled:
 		rotation_degrees.y = base_yaw + tilt_yaw
-		pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch, -89.0, 0.0)
+		pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch + sense_pitch_offset, -89.0, 0.0)
 		return
 
 	# 1. Yön tuşlarıyla ana açıyı (base) güncelle
@@ -251,7 +284,7 @@ func _process(delta: float) -> void:
 
 	# 3. Ana açı + eğim açısını birleştirip uygula
 	rotation_degrees.y = base_yaw + tilt_yaw
-	pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch, -89.0, 0.0)
+	pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch + sense_pitch_offset, -89.0, 0.0)
 
 
 func _update_screen_shake(unscaled_dt: float) -> void:
@@ -287,8 +320,62 @@ func _apply_shake_offsets(progress: float) -> void:
 		cos(_shake_phase * 1.37) * 0.72 + sin(_shake_phase * 2.51) * 0.28
 	) * tremor_mag
 
-	camera_3d.h_offset = clampf(kick_offset.x + tremor.x, -max_shake_intensity, max_shake_intensity)
-	camera_3d.v_offset = clampf(kick_offset.y + tremor.y, -max_shake_intensity, max_shake_intensity)
+	camera_3d.h_offset = clampf(kick_offset.x + tremor.x, -max_shake_intensity, max_shake_intensity) + sense_offset.x
+	camera_3d.v_offset = clampf(kick_offset.y + tremor.y, -max_shake_intensity, max_shake_intensity) + sense_offset.y
+
+
+## Ağır vuruşta kadrajı çok kısa daraltıp elastik şekilde geri bırakır (gerçek zamanlı).
+## amount: ortografik size birimi (perspektifte kamera z mesafesi olarak uygulanır).
+func add_zoom_punch(amount: float) -> void:
+	if not zoom_punch_enabled or amount <= 0.001 or not is_instance_valid(camera_3d):
+		return
+	# Deathcam kendi zoom tween'ini oynatırken dokunma.
+	if _death_zoom_tween != null and _death_zoom_tween.is_valid() and _death_zoom_tween.is_running():
+		return
+	var current: float = _zoom_punch_applied
+	_zoom_punch_amount = minf(zoom_punch_max, maxf(amount, current + amount * 0.35))
+	_zoom_punch_elapsed = 0.0
+	_zoom_punch_active = true
+
+
+func reset_zoom_punch() -> void:
+	_zoom_punch_active = false
+	_zoom_punch_amount = 0.0
+	_zoom_punch_elapsed = 0.0
+	_set_zoom_punch_offset(0.0)
+
+
+func _update_zoom_punch(unscaled_dt: float) -> void:
+	_zoom_punch_elapsed += unscaled_dt
+	var in_t: float = maxf(0.001, zoom_punch_in_time)
+	var out_t: float = maxf(0.01, zoom_punch_return_time)
+	var offset: float
+	if _zoom_punch_elapsed < in_t:
+		var a: float = _zoom_punch_elapsed / in_t
+		var from: float = _zoom_punch_applied
+		offset = lerpf(from, _zoom_punch_amount, 1.0 - (1.0 - a) * (1.0 - a))
+	else:
+		var u: float = (_zoom_punch_elapsed - in_t) / out_t
+		if u >= 1.0:
+			reset_zoom_punch()
+			return
+		var decay: float = 1.0 - u
+		offset = _zoom_punch_amount * decay * decay * cos(u * PI * zoom_punch_spring_cycles)
+	_set_zoom_punch_offset(offset)
+
+
+func _set_zoom_punch_offset(offset: float) -> void:
+	if not is_instance_valid(camera_3d):
+		_zoom_punch_applied = 0.0
+		return
+	var diff: float = offset - _zoom_punch_applied
+	if absf(diff) < 0.00001:
+		return
+	if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		camera_3d.size = maxf(0.05, camera_3d.size - diff)
+	else:
+		camera_3d.position.z -= diff
+	_zoom_punch_applied = offset
 
 
 func _project_world_dir_to_camera_2d(world_dir: Vector3) -> Vector2:

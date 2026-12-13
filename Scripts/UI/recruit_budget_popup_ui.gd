@@ -15,7 +15,9 @@ const GOLD_FRAME: int = 10
 @export_range(4.0, 40.0, 1.0) var frames_per_second: float = 17.0
 @export_range(0.2, 6.0, 0.1, "suffix:sn") var hold_duration: float = 2.6
 ## Kart kenarı ile ikon arasındaki iç boşluk.
-@export_range(0.0, 32.0, 1.0) var card_padding: float = 10.0
+@export_range(0.0, 32.0, 1.0) var card_padding: float = 3.0
+## Her 32px karenin kenarlarından kırpılan boş (şeffaf) piksel; kartı ikona sıkı oturtur.
+@export_range(0, 12, 1) var frame_inset: int = 4
 @export_range(0.0, 80.0, 1.0) var screen_margin: float = 22.0
 @export var gold_color: Color = Color(1.0, 0.82, 0.24, 1.0)
 @export var play_chime: bool = true
@@ -247,7 +249,8 @@ func _build_frames() -> void:
 	for i: int in range(count):
 		var at := AtlasTexture.new()
 		at.atlas = SHEET
-		at.region = Rect2(i * FRAME_SIZE, 0, FRAME_SIZE, FRAME_SIZE)
+		var inset: int = clampi(frame_inset, 0, FRAME_SIZE / 2 - 1)
+		at.region = Rect2(i * FRAME_SIZE + inset, inset, FRAME_SIZE - inset * 2, FRAME_SIZE - inset * 2)
 		_frames.append(at)
 
 
@@ -259,7 +262,7 @@ func _build_ui() -> void:
 	_panel_style.bg_color = Color(0.10, 0.09, 0.13, 0.78)
 	_panel_style.border_color = gold_color
 	_panel_style.set_border_width_all(2)
-	_panel_style.set_corner_radius_all(10)
+	_panel_style.set_corner_radius_all(6)
 	_panel_style.content_margin_left = card_padding
 	_panel_style.content_margin_right = card_padding
 	_panel_style.content_margin_top = card_padding
@@ -274,7 +277,7 @@ func _build_ui() -> void:
 	_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_icon.custom_minimum_size = Vector2.ONE * float(FRAME_SIZE) * icon_scale
+	_icon.custom_minimum_size = Vector2.ONE * float(FRAME_SIZE - frame_inset * 2) * icon_scale
 	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(_icon)
 

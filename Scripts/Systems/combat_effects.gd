@@ -557,6 +557,67 @@ static func spawn_spawn_puff(parent: Node, world_pos: Vector3, accent_color: Col
 	ring_tween.chain().tween_callback(ring.queue_free)
 
 
+## Takıma katılma halkası: ayak altından dışa doğru büyüyüp saydamlaşan Unshaded halka.
+## Paylaşımlı mesh + tek materyal, iki Tween; GPU partikülü kullanmaz.
+static func spawn_recruit_ripple(
+	parent: Node,
+	world_pos: Vector3,
+	ring_color: Color,
+	duration: float = 0.45,
+	end_scale: float = 2.6
+) -> void:
+	if not is_instance_valid(parent):
+		return
+
+	var ring := MeshInstance3D.new()
+	ring.layers = 4
+	ring.mesh = _get_recruit_ring()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring_mat.albedo_color = Color(ring_color.r, ring_color.g, ring_color.b, 0.95)
+	ring.material_override = ring_mat
+
+	parent.add_child(ring)
+	ring.global_position = world_pos + Vector3(0.0, 0.04, 0.0)
+	ring.scale = Vector3(0.35, 1.0, 0.35)
+
+	var t: Tween = ring.create_tween().set_parallel(true)
+	t.tween_property(ring, "scale", Vector3(end_scale, 1.0, end_scale), duration) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(ring_mat, "albedo_color:a", 0.0, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.chain().tween_callback(ring.queue_free)
+
+
+static var _shared_recruit_ring: ArrayMesh = null
+
+
+static func _get_recruit_ring() -> ArrayMesh:
+	if _shared_recruit_ring != null:
+		return _shared_recruit_ring
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_in: float = 0.40
+	var r_out: float = 0.50
+	var segs: int = 28
+	for i: int in range(segs):
+		var a0: float = (TAU * float(i)) / float(segs)
+		var a1: float = (TAU * float(i + 1)) / float(segs)
+		var in0 := Vector3(cos(a0) * r_in, 0.0, sin(a0) * r_in)
+		var out0 := Vector3(cos(a0) * r_out, 0.0, sin(a0) * r_out)
+		var in1 := Vector3(cos(a1) * r_in, 0.0, sin(a1) * r_in)
+		var out1 := Vector3(cos(a1) * r_out, 0.0, sin(a1) * r_out)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(in0); st.add_vertex(out0); st.add_vertex(out1)
+		st.add_vertex(in0); st.add_vertex(out1); st.add_vertex(in1)
+	_shared_recruit_ring = st.commit()
+	return _shared_recruit_ring
+
+
 ## Eski dağınık darbe kıvılcımı yerine CombatVFXPool'un yönlü kıvılcım + piksel yıldızını kullanır
 ## (sınıf yeteneği / fırlatma çarpması gibi melee dışı çağıranlar için uyumluluk sarmalayıcısı).
 static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vector3, _accent_color: Color) -> void:
@@ -815,6 +876,9 @@ static func spawn_blood_splash(
 	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active() and SquadManager.match_state != SquadManager.MatchState.GAME_OVER:
 		return
 
+	if is_instance_valid(AudioManager):
+		AudioManager.play_blood_splash(world_pos, is_lethal)
+
 	var flat_dir := Vector3(hit_direction.x, 0.0, hit_direction.z)
 	if flat_dir.length_squared() < 0.0001:
 		flat_dir = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized()
@@ -950,6 +1014,9 @@ static func spawn_enemy_dismemberment(
 		return false
 
 	var piece_count: int = randi_range(10, 15)
+
+	if is_instance_valid(AudioManager):
+		AudioManager.play_gore_burst(source_sprite.global_position)
 
 	var idx_clean: int = _active_gibs.size() - 1
 	while idx_clean >= 0:

@@ -35,17 +35,27 @@ signal dynamic_unit_spawned(unit: Unit, is_rival_leader: bool)
 @export_range(2.0, 30.0, 0.5, "suffix:m") var min_spawn_distance_from_player: float = 9.0
 @export_range(0.0, 2.0, 0.05, "suffix:sn") var respawn_invulnerability_time: float = 0.4
 
-@export_group("Rakip Bot Renkleri (Kırmızısız Rastgele Palet)")
-## Hasar yeme efekti kırmızı olduğu için kırmızı/pembe tonları hariç yüksek kontrastlı palet.
+@export_group("Rakip Bot Renkleri (Koyu/Doygun Benzersiz Palet)")
+## Kırmızı düşmanlarla karışmayan, parlak zeminde kaybolmayan koyu/doygun renk havuzu.
+## Her aktif rakip takıma bu havuzdan benzersiz bir renk atanır.
 @export var rival_bot_colors: Array[Color] = [
-	Color(1.00, 0.80, 0.16, 1.0),
-	Color(0.68, 0.36, 1.00, 1.0),
-	Color(0.28, 0.92, 0.42, 1.0),
-	Color(1.00, 0.58, 0.14, 1.0),
-	Color(0.18, 0.90, 0.72, 1.0),
-	Color(0.46, 0.54, 1.00, 1.0),
-	Color(0.76, 0.96, 0.22, 1.0),
-	Color(0.86, 0.54, 1.00, 1.0)
+	Color("#1565C0"), # Kobalt Mavi
+	Color("#7B1FA2"), # Koyu Mor
+	Color("#00894B"), # Zümrüt Yeşili
+	Color("#00838F"), # Koyu Turkuaz
+	Color("#AD1457"), # Koyu Macenta
+	Color("#D84315"), # Yanık Turuncu
+	Color("#26282E")  # Kömür Siyahı
+]
+
+const DEFAULT_RIVAL_COLOR_POOL: Array[Color] = [
+	Color("#1565C0"),
+	Color("#7B1FA2"),
+	Color("#00894B"),
+	Color("#00838F"),
+	Color("#AD1457"),
+	Color("#D84315"),
+	Color("#26282E")
 ]
 
 var has_spawned: bool = false
@@ -564,30 +574,18 @@ func _resolve_class_registry() -> UnitClassRegistry:
 
 func _rebuild_shuffled_rival_colors() -> void:
 	_shuffled_rival_colors.clear()
+	# Havuz el ile seçilmiş koyu tonlardan oluşur; sadece tekrar eden girdileri ayıkla.
 	for col: Color in rival_bot_colors:
-		if not _is_red_or_player_color(col):
+		var is_duplicate: bool = false
+		for existing: Color in _shuffled_rival_colors:
+			if existing.is_equal_approx(col):
+				is_duplicate = true
+				break
+		if not is_duplicate:
 			_shuffled_rival_colors.append(col)
 	if _shuffled_rival_colors.is_empty():
-		_shuffled_rival_colors = [
-			Color(1.00, 0.80, 0.16, 1.0),
-			Color(0.68, 0.36, 1.00, 1.0),
-			Color(0.28, 0.92, 0.42, 1.0),
-			Color(1.00, 0.58, 0.14, 1.0),
-			Color(0.18, 0.90, 0.72, 1.0),
-			Color(0.46, 0.54, 1.00, 1.0),
-			Color(0.76, 0.96, 0.22, 1.0),
-			Color(0.86, 0.54, 1.00, 1.0)
-		]
+		_shuffled_rival_colors = DEFAULT_RIVAL_COLOR_POOL.duplicate()
 	_shuffled_rival_colors.shuffle()
-
-
-func _is_red_or_player_color(col: Color) -> bool:
-	var h: float = col.h
-	var s: float = col.s
-	# Kırmızı ve kırmızıya yakın pembe/bordo tonlarını dışla (hasar flaşıyla karışmasın)
-	if s > 0.25 and (h < 0.075 or h > 0.87):
-		return true
-	return false
 
 
 func _pick_random_unused_rival_color() -> Color:

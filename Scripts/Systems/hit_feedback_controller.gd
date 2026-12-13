@@ -52,6 +52,19 @@ static var instance: HitFeedbackController = null
 @export_range(0.0, 0.5, 0.01) var dodge_shake_intensity: float = 0.13
 @export_range(0.01, 0.3, 0.01, "suffix:sn") var dodge_shake_duration: float = 0.10
 
+@export_group("Zoom Punch (Sadece Oyuncu)")
+@export var zoom_punch_enabled: bool = true
+## Normal oyuncu vuruşu (0 = kapalı; sık vuruşlarda göz yormasın diye varsayılan kapalı).
+@export_range(0.0, 1.0, 0.01) var normal_hit_zoom_punch: float = 0.0
+## Kritik / anında öldürme gibi ağır vuruşlar.
+@export_range(0.0, 1.0, 0.01) var heavy_hit_zoom_punch: float = 0.32
+## Bitirici (öldürücü) darbe.
+@export_range(0.0, 1.0, 0.01) var kill_hit_zoom_punch: float = 0.45
+## Oyuncunun yumruğu bloka çarptığında (blok kırma / clash).
+@export_range(0.0, 1.0, 0.01) var block_clash_zoom_punch: float = 0.28
+## Oyuncu ağır hasar aldığında (heavy_damage_hp_ratio eşiği).
+@export_range(0.0, 1.0, 0.01) var player_heavy_damage_zoom_punch: float = 0.22
+
 var _hit_stop_active: bool = false
 var _hit_stop_start_msec: int = 0
 var _hit_stop_end_msec: int = 0
@@ -98,9 +111,9 @@ func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 		force_reset()
 
 
-static func trigger_player_hit(is_kill: bool, punch_dir: Vector3 = Vector3.ZERO) -> void:
+static func trigger_player_hit(is_kill: bool, punch_dir: Vector3 = Vector3.ZERO, is_heavy: bool = false) -> void:
 	if is_instance_valid(instance):
-		instance.play_player_hit(is_kill, punch_dir)
+		instance.play_player_hit(is_kill, punch_dir, is_heavy)
 
 
 static func trigger_player_block_clash(player_was_attacker: bool, punch_dir: Vector3 = Vector3.ZERO) -> void:
@@ -125,16 +138,18 @@ static func reset_all() -> void:
 		Engine.time_scale = 1.0
 
 
-func play_player_hit(is_kill: bool, punch_dir: Vector3 = Vector3.ZERO) -> void:
+func play_player_hit(is_kill: bool, punch_dir: Vector3 = Vector3.ZERO, is_heavy: bool = false) -> void:
 	if not enabled or not _is_gameplay_running():
 		return
 
 	if is_kill:
 		trigger_hit_stop(kill_hit_time_scale, kill_hit_stop_duration)
 		trigger_screen_shake(kill_hit_shake_intensity, kill_hit_shake_duration, punch_dir)
+		trigger_zoom_punch(kill_hit_zoom_punch)
 	else:
 		trigger_hit_stop(normal_hit_time_scale, normal_hit_stop_duration)
 		trigger_screen_shake(normal_hit_shake_intensity, normal_hit_shake_duration, punch_dir)
+		trigger_zoom_punch(heavy_hit_zoom_punch if is_heavy else normal_hit_zoom_punch)
 
 
 func play_player_block_clash(player_was_attacker: bool, punch_dir: Vector3 = Vector3.ZERO) -> void:
@@ -144,6 +159,7 @@ func play_player_block_clash(player_was_attacker: bool, punch_dir: Vector3 = Vec
 	if player_was_attacker:
 		trigger_hit_stop(block_hit_time_scale, block_hit_stop_duration)
 		trigger_screen_shake(block_shake_intensity, block_shake_duration, punch_dir)
+		trigger_zoom_punch(block_clash_zoom_punch)
 	else:
 		if player_defend_block_hit_stop_duration > 0.001:
 			trigger_hit_stop(block_hit_time_scale, player_defend_block_hit_stop_duration)
@@ -157,8 +173,10 @@ func play_player_damaged(damage_amount: float, max_hp: float, hit_dir: Vector3 =
 	trigger_screen_shake(player_damaged_shake_intensity, player_damaged_shake_duration, hit_dir)
 
 	var ratio: float = damage_amount / maxf(1.0, max_hp)
-	if enable_heavy_damage_hit_stop and ratio >= heavy_damage_hp_ratio and player_damaged_hit_stop_duration > 0.001:
-		trigger_hit_stop(player_damaged_time_scale, player_damaged_hit_stop_duration)
+	if ratio >= heavy_damage_hp_ratio:
+		if enable_heavy_damage_hit_stop and player_damaged_hit_stop_duration > 0.001:
+			trigger_hit_stop(player_damaged_time_scale, player_damaged_hit_stop_duration)
+		trigger_zoom_punch(player_heavy_damage_zoom_punch)
 
 
 func play_player_dodge(dash_dir: Vector3 = Vector3.ZERO) -> void:
@@ -202,11 +220,20 @@ func trigger_screen_shake(intensity: float, duration: float, punch_dir: Vector3 
 		rig.add_screen_shake(intensity, duration, punch_dir)
 
 
+func trigger_zoom_punch(amount: float) -> void:
+	if not enabled or not zoom_punch_enabled or amount <= 0.001 or not _is_gameplay_running():
+		return
+	var rig: CameraRig = _resolve_player_camera_rig()
+	if rig != null:
+		rig.add_zoom_punch(amount)
+
+
 func force_reset() -> void:
 	_clear_hit_stop()
 	var rig: CameraRig = _resolve_player_camera_rig()
 	if rig != null:
 		rig.reset_screen_shake()
+		rig.reset_zoom_punch()
 
 
 func _clear_hit_stop() -> void:
