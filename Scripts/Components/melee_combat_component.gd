@@ -314,7 +314,6 @@ func get_impact_sound_pool() -> Array[AudioStream]:
 func play_class_hit_sfx(pitch_mult: float = 1.0) -> void:
 	_play_random_sfx(_class_hit_sounds, &"class_hit", pitch_mult)
 
-
 ## Saldırgan tarafında çağrılır: oyuncunun art arda isabetlerinde tonu hafifçe yükseltir,
 ## ağır darbede ve ağır gövdeli kurbanda pesleştirir. Kombo sayacını ilerletir.
 func consume_hit_pitch_scale(is_heavy: bool, victim_knockback_resistance: float) -> float:
@@ -746,6 +745,8 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 					AudioManager.play_miss_whoosh(_owner_node.global_position)
 				hit_dodged.emit(_owner_node, target)
 			elif outcome == HitOutcome.HIT:
+				if _owner_node is Player:
+					StatsManager.record_player_hit(is_crit, triggered_instant_death)
 				hit_landed.emit(target, final_attack_damage)
 		else:
 			var target_health: HealthComponent = target_health_for_bonus
@@ -759,6 +760,7 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 				target_health.take_damage(final_dmg, _owner_node, faction_id)
 				if _owner_node is Player:
 					HitFeedbackController.trigger_player_hit(was_lethal, hit_dir)
+					StatsManager.record_player_hit(is_crit, triggered_instant_death)
 				hit_landed.emit(target, final_dmg)
 
 	if current_target != null and not _is_valid_target(current_target):

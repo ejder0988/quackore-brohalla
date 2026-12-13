@@ -8,7 +8,7 @@
 [ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="4_anim_clip"]
 [ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="4_card_script"]
 [ext_resource type="Texture2D" uid="uid://c5kjkweytniqd" path="res://Sprites/TREECHaseprite V1.png" id="5_tree"]
-[ext_resource type="AudioStream" uid="uid://pwuu0vmc2i78" path="res://Sounds/hard hit.mp3" id="6_hardhit"]
+[ext_resource type="AudioStream" uid="uid://0b61yvka70sg" path="res://Sounds/hard hit.wav" id="7_hardhit_wav"]
 
 [sub_resource type="Resource" id="Med_Lv1_Atk1"]
 script = ExtResource("4_anim_clip")
@@ -134,7 +134,6 @@ instant_death_chance = 0.48
 script = ExtResource("1_profile")
 class_type = 1
 display_name = "Mascular"
-class_hit_sounds = Array[AudioStream]([ExtResource("6_hardhit")])
 punch_animation = ExtResource("2_punch_clip")
 levels = Array[ExtResource("3_level_data")]([SubResource("Medium_Level_1"), SubResource("Medium_Level_2"), SubResource("Medium_Level_3"), SubResource("Medium_Level_4"), SubResource("Medium_Level_5")])
 max_hp = 4.0
@@ -144,3 +143,4 @@ instant_death_chance = 0.15
 knockback_resistance = 0.25
 knockback_dealt_multiplier = 1.35
 power_weight = 1.15
+class_hit_sounds = Array[AudioStream]([ExtResource("7_hardhit_wav")])

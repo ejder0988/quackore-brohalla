@@ -87,6 +87,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pause_menu.toggle_menu()
 
 
+## Ayarlar (duraklatma) panelini açar; ana menüdeki "Ayarlar" butonu kullanır.
+func open_settings_menu() -> void:
+	if is_instance_valid(_pause_menu):
+		_pause_menu.open_menu()
+
+
 func set_master_volume(linear_value: float) -> void:
 	master_volume = clampf(linear_value, 0.0, 1.0)
 	if master_volume > 0.001 and is_muted:

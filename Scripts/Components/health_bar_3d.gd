@@ -20,7 +20,24 @@ const DEFAULT_MAX_HEART_TEXTURE: Texture2D = preload("res://Resources/Icons/icon
 @export_range(1, 50) var max_visible_hearts: int = 24
 @export var hide_when_full: bool = false
 
+@export_group("Gecikmeli Kalp İzi (Chip)")
+## Kaybedilen kalpler anında silinmez: kısa parlayıp soluk iz olarak kalır, sonra küçülerek söner.
+@export var chip_trail_enabled: bool = true
+## İlk anlık parlama süresi (gerçek zaman).
+@export_range(0.0, 0.2, 0.005, "suffix:sn") var chip_flash_duration: float = 0.05
+## Parlama dahil izin bekleme süresi (gerçek zaman).
+@export_range(0.05, 0.8, 0.01, "suffix:sn") var chip_hold_duration: float = 0.25
+## Bekleme sonrası sönme/küçülme süresi.
+@export_range(0.03, 0.5, 0.01, "suffix:sn") var chip_fade_duration: float = 0.14
+@export var chip_flash_color: Color = Color(2.4, 2.2, 2.2, 1.0)
+@export var chip_ghost_color: Color = Color(0.42, 0.36, 0.40, 0.9)
+@export_group("")
+
 static var _sprite_center_cache: Dictionary = {}
+
+var _chip_from: int = -1
+var _chip_to: int = -1
+var _chip_start_usec: int = 0
 
 var _heart_sprites: Array[Sprite3D] = []
 var _parent_sprite: Sprite3D = null
@@ -66,6 +83,7 @@ func update_health(current_hp: float, max_hp: float) -> void:
 
 	if clamped_hp <= 0.0001 or (hide_when_full and clamped_hp >= safe_max - 0.001):
 		visible = false
+		_clear_chip()
 		_hide_all_hearts()
 		_last_heart_count = 0
 		_last_top_frac = 0.0
@@ -79,8 +97,22 @@ func update_health(current_hp: float, max_hp: float) -> void:
 
 	if heart_count == _last_heart_count and absf(top_frac - _last_top_frac) < 0.02:
 		return
+	var prev_count: int = _last_heart_count
 	_last_heart_count = heart_count
 	_last_top_frac = top_frac
+
+	if chip_trail_enabled and prev_count > heart_count:
+		# Yeni kayıp: izi mevcut aktif izle birleştir ve bekleme süresini yeniden başlat.
+		_chip_to = maxi(prev_count, _chip_to) if _chip_from >= 0 else prev_count
+		_chip_from = heart_count
+		_chip_to = mini(_chip_to, _heart_sprites.size())
+		_chip_start_usec = Time.get_ticks_usec()
+		set_process(_chip_to > _chip_from)
+	elif _chip_from >= 0 and heart_count > _chip_from:
+		# Can geri geldiyse dolan kalpler izden çıkar.
+		_chip_from = heart_count
+		if _chip_from >= _chip_to:
+			_clear_chip()
 
 	_ensure_heart_pool(heart_count)
 
@@ -104,14 +136,64 @@ func update_health(current_hp: float, max_hp: float) -> void:
 			spr.render_priority = clampi(base_render_priority - i, -128, 127)
 			spr.sorting_offset = float(max_visible_hearts - i) * 0.5
 			spr.texture = top_tex if is_top else normal_tex
+			spr.scale = Vector3.ONE
 			if is_top and top_frac < 0.99:
 				var tint: float = 0.62 + 0.38 * top_frac
 				spr.modulate = Color(1.0, tint, tint, 0.65 + 0.35 * top_frac)
 			else:
 				spr.modulate = Color.WHITE
+		elif _is_chip_index(i):
+			spr.visible = true
 		else:
 			spr.visible = false
+	if _chip_from >= 0:
+		_update_chip_visuals()
 	_sync_horizontal_alignment()
+
+
+func _process(_delta: float) -> void:
+	if _chip_from < 0:
+		set_process(false)
+		return
+	_update_chip_visuals()
+
+
+func _is_chip_index(i: int) -> bool:
+	return _chip_from >= 0 and i >= _chip_from and i < _chip_to
+
+
+## İz kalplerinin rengini/ölçeğini gerçek zamana göre günceller; süre bitince gizleyip temizler.
+func _update_chip_visuals() -> void:
+	var elapsed: float = float(Time.get_ticks_usec() - _chip_start_usec) / 1000000.0
+	var hold: float = maxf(chip_flash_duration, chip_hold_duration)
+	var fade: float = maxf(0.01, chip_fade_duration)
+	if elapsed >= hold + fade:
+		_clear_chip()
+		return
+	var col: Color = chip_flash_color if elapsed < chip_flash_duration else chip_ghost_color
+	var s: float = 1.0
+	if elapsed >= hold:
+		var f: float = clampf((elapsed - hold) / fade, 0.0, 1.0)
+		col.a *= 1.0 - f
+		s = lerpf(1.0, 0.55, f)
+	for i: int in range(maxi(0, _chip_from), mini(_chip_to, _heart_sprites.size())):
+		var spr: Sprite3D = _heart_sprites[i]
+		if is_instance_valid(spr):
+			spr.modulate = col
+			spr.scale = Vector3(s, s, s)
+
+
+func _clear_chip() -> void:
+	if _chip_from >= 0:
+		for i: int in range(maxi(0, _chip_from), mini(_chip_to, _heart_sprites.size())):
+			var spr: Sprite3D = _heart_sprites[i]
+			if is_instance_valid(spr):
+				spr.scale = Vector3.ONE
+				if i >= _last_heart_count:
+					spr.visible = false
+	_chip_from = -1
+	_chip_to = -1
+	set_process(false)
 
 
 func _sync_horizontal_alignment() -> void:

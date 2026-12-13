@@ -86,7 +86,9 @@ func take_damage(amount: float, attacker: Node3D, attacker_faction_id: int) -> v
 		return
 
 	last_attacker = attacker
+	var hp_before: float = current_hp
 	current_hp = maxf(0.0, current_hp - amount)
+	StatsManager.record_damage(self, hp_before - current_hp, attacker, attacker_faction_id)
 	damaged.emit(amount, current_hp, max_hp)
 	health_changed.emit(current_hp, max_hp)
 
@@ -104,6 +106,7 @@ func heal(amount: float) -> float:
 	var healed: float = current_hp - before
 	if healed > 0.0001:
 		health_changed.emit(current_hp, max_hp)
+		StatsManager.record_heal(self, healed)
 	return healed
 
 

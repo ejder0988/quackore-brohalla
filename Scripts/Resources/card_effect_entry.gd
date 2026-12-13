@@ -31,7 +31,9 @@ enum EffectType {
 	PLAYER_SLOWDOWN_WALK_PCT,       ## 23: Genel - Slowdown Walk (NERF! Oyuncu yürüme hızını yavaşlatır)
 	PLAYER_MAX_HP_FLAT,             ## 24: Sağlık - Max Kalp Artışı (+N kalp, şapkalı kalp)
 	PLAYER_HEAL_FLAT,               ## 25: Sağlık - Kalp İyileştirme (+N kalp, max canı geçemez)
-	PLAYER_REGEN_LEVEL              ## 26: Sağlık - Regeneration seviyesi (+N seviye, saniyede can yenilenir)
+	PLAYER_REGEN_LEVEL,             ## 26: Sağlık - Regeneration seviyesi (+N seviye, saniyede can yenilenir)
+	SPAWN_ALLY_UNITS,               ## 27: Ordu - Anında N asker kazandırır (oyuncunun mevcut sınıfında, beyaz adam)
+	SPAWN_RANDOM_CLASS_ALLIES       ## 28: Ordu - Anında N sürpriz asker (sınıfı rastgele, siyah ? siluet)
 }
 
 const ICON_ONESHOT_PATH: String = "res://Resources/Icons/icon_oneshot.tres"
@@ -58,6 +60,8 @@ const ICON_KING_RECRUIT_PATH: String = "res://Resources/Icons/icon_king_recruit.
 @export var icon: Texture2D = null
 ## Boş bırakılırsa sadece kısa değer (örn: +%10, -%15, +1) yazılır.
 @export var custom_label: String = ""
+## 0 ise sabit değer kullanılır. value değerinden büyükse kart alındığında value..random_max_value arası rastgele değer çekilir (sürpriz kartlar).
+@export var random_max_value: float = 0.0
 
 
 func get_value_text() -> String:
@@ -65,6 +69,8 @@ func get_value_text() -> String:
 		return custom_label.strip_edges()
 
 	var abs_val: float = absf(value)
+	if has_random_range():
+		return "?"
 	var val_str: String = "%d" % int(round(abs_val)) if is_equal_approx(abs_val, round(abs_val)) else "%.1f" % abs_val
 	var sign_str: String = "+" if value >= 0.0 else "-"
 
@@ -85,8 +91,21 @@ func get_value_text() -> String:
 			return "%s%s" % [sign_str, val_str]
 		EffectType.HEAL_ALLY_UNITS_COUNT:
 			return "+%d" % maxi(1, int(round(abs_val)))
+		EffectType.SPAWN_ALLY_UNITS, EffectType.SPAWN_RANDOM_CLASS_ALLIES:
+			return "+%d" % maxi(1, int(round(abs_val)))
 		_:
 			return "%s%%%s" % [sign_str, val_str]
+
+
+func has_random_range() -> bool:
+	return random_max_value > value
+
+
+## Kart alındığında uygulanacak değer (rastgele aralık varsa o aralıktan çekilir).
+func roll_value() -> float:
+	if has_random_range():
+		return randf_range(value, random_max_value)
+	return value
 
 
 func get_display_text() -> String:
@@ -123,7 +142,7 @@ static func get_default_icon_path(p_type: EffectType, p_value: float = 1.0) -> S
 			return ICON_INSTANT_DEATH_PATH
 		EffectType.PLAYER_KING_RECRUIT_PCT:
 			return ICON_KING_RECRUIT_PATH
-		EffectType.PLAYER_RECRUIT_CHANCE_PCT:
+		EffectType.PLAYER_RECRUIT_CHANCE_PCT, EffectType.SPAWN_ALLY_UNITS, EffectType.SPAWN_RANDOM_CLASS_ALLIES:
 			return ICON_RECRUIT_PATH
 		EffectType.HEAL_ALLY_UNITS_COUNT, EffectType.HEAL_ALL_UNITS_PCT, EffectType.HEAL_PLAYER_PCT, EffectType.PLAYER_HEAL_FLAT, EffectType.PLAYER_REGEN_LEVEL:
 			return ICON_HEAL_PATH

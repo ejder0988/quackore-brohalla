@@ -352,8 +352,8 @@ func _update_zoom_punch(unscaled_dt: float) -> void:
 	var offset: float
 	if _zoom_punch_elapsed < in_t:
 		var a: float = _zoom_punch_elapsed / in_t
-		var from: float = _zoom_punch_applied
-		offset = lerpf(from, _zoom_punch_amount, 1.0 - (1.0 - a) * (1.0 - a))
+		var start_offset: float = _zoom_punch_applied
+		offset = lerpf(start_offset, _zoom_punch_amount, 1.0 - (1.0 - a) * (1.0 - a))
 	else:
 		var u: float = (_zoom_punch_elapsed - in_t) / out_t
 		if u >= 1.0:

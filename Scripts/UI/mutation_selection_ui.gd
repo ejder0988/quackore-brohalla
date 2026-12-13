@@ -4,6 +4,9 @@ extends CanvasLayer
 signal upgrade_card_chosen(card: UpgradeCardData)
 
 const CARD_SIZE: Vector2 = Vector2(236.0, 316.0)
+## Cards.png kartları (47x80 piksel) bu tam sayı katıyla, filtresiz (pixel-perfect) büyütülür.
+const CARD_ART_SCALE: float = 4.0
+const CARD_ART_HOVER_TINT: Color = Color(1.12, 1.12, 1.12, 1.0)
 const BUFF_TEXT_COLOR: Color = Color(0.50, 0.96, 0.66, 1.0)
 const NERF_TEXT_COLOR: Color = Color(1.0, 0.44, 0.48, 1.0)
 
@@ -21,6 +24,7 @@ var _cards_container: HBoxContainer = null
 
 var _card_panels: Array[PanelContainer] = []
 var _card_styles: Array[StyleBoxFlat] = []
+var _card_is_art: Array[bool] = []
 var _card_hover_tweens: Dictionary = {}
 var _open_tween: Tween = null
 var _close_tween: Tween = null
@@ -118,6 +122,7 @@ func _build_ui() -> void:
 func _rebuild_upgrade_cards(cards: Array[UpgradeCardData]) -> void:
 	_card_panels.clear()
 	_card_styles.clear()
+	_card_is_art.clear()
 	_card_hover_tweens.clear()
 
 	if _cards_container == null:
@@ -134,7 +139,53 @@ func _rebuild_upgrade_cards(cards: Array[UpgradeCardData]) -> void:
 		idx += 1
 
 
+## Cards.png kartı: kartın resmi olduğu gibi (düz) gösterilir; çerçeve/yazı eklenmez.
+func _create_art_card_slot(data: UpgradeCardData, card_idx: int) -> Control:
+	var art_size: Vector2 = data.card_art.get_size() * CARD_ART_SCALE
+
+	var slot := Control.new()
+	slot.custom_minimum_size = art_size
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var card := PanelContainer.new()
+	card.position = Vector2.ZERO
+	card.size = art_size
+	card.custom_minimum_size = art_size
+	card.pivot_offset = art_size * 0.5
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.tooltip_text = data.title
+
+	# Tween kodu stil bekliyor; görünmez bir stil verilir (resmin arkasına bir şey çizilmez).
+	var card_style := StyleBoxFlat.new()
+	card_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	card_style.border_color = Color(0.0, 0.0, 0.0, 0.0)
+	card.add_theme_stylebox_override("panel", card_style)
+	slot.add_child(card)
+
+	var art := TextureRect.new()
+	art.texture = data.card_art
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size = art_size
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(art)
+
+	card.mouse_entered.connect(_on_card_hover.bind(card_idx, true))
+	card.mouse_exited.connect(_on_card_hover.bind(card_idx, false))
+	card.gui_input.connect(_on_card_gui_input.bind(card_idx, data))
+
+	_card_panels.append(card)
+	_card_styles.append(card_style)
+	_card_is_art.append(true)
+	return slot
+
+
 func _create_card_slot(data: UpgradeCardData, card_idx: int) -> Control:
+	if data.card_art != null:
+		return _create_art_card_slot(data, card_idx)
+
 	# Dış sabit slot: HBoxContainer yerleşimini korurken iç paneli pürüzsüz animasyonla oynatır.
 	var slot := Control.new()
 	slot.custom_minimum_size = CARD_SIZE
@@ -198,6 +249,7 @@ func _create_card_slot(data: UpgradeCardData, card_idx: int) -> Control:
 
 	_card_panels.append(card)
 	_card_styles.append(card_style)
+	_card_is_art.append(false)
 	return slot
 
 
@@ -322,6 +374,11 @@ func _on_card_hover(card_idx: int, hovered: bool) -> void:
 
 	tw.tween_property(card, "scale", target_scale, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(card, "position:y", target_y, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _card_is_art[card_idx]:
+		# Resimli kartta arka plan yok: hafif parlatma ile vurgulanır.
+		tw.tween_property(card, "modulate", CARD_ART_HOVER_TINT if hovered else Color.WHITE, 0.18) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		return
 	tw.tween_property(style, "bg_color", target_bg, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(style, "border_color", target_border, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
@@ -353,7 +410,8 @@ func _play_select_and_close(selected_idx: int, data: UpgradeCardData) -> void:
 		var card: PanelContainer = _card_panels[i]
 		var style: StyleBoxFlat = _card_styles[i]
 		if i == selected_idx:
-			_close_tween.tween_property(style, "border_color", CARD_BORDER_SELECTED, 0.14)
+			if not _card_is_art[i]:
+				_close_tween.tween_property(style, "border_color", CARD_BORDER_SELECTED, 0.14)
 			_close_tween.tween_property(card, "scale", Vector2(1.09, 1.09), 0.18) \
 				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			_close_tween.tween_property(card, "modulate:a", 0.0, 0.24) \

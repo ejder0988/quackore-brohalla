@@ -103,9 +103,9 @@ script = ExtResource("3_hearts")
 [node name="SwordMeter" type="Control" parent="Root" unique_id=155106370]
 unique_name_in_owner = true
 anchors_preset = 0
-offset_left = 107.0
+offset_left = 117.0
 offset_top = -58.0
-offset_right = 155.0
+offset_right = 165.0
 offset_bottom = 134.0
 mouse_filter = 2
 script = ExtResource("4_sword")

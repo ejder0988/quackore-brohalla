@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="UpgradeCardData" format=3 uid="uid://b1anqkklsno1r"]
+
+[ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="1_card"]
+[ext_resource type="Script" uid="uid://dh8bghthbo2rg" path="res://Scripts/Resources/card_effect_entry.gd" id="2_effect"]
+[ext_resource type="Texture2D" uid="uid://bgs8oa0dloitx" path="res://Sprites/Cards.png" id="3_sheet"]
+
+[sub_resource type="AtlasTexture" id="CardArt"]
+atlas = ExtResource("3_sheet")
+region = Rect2(112, 688, 47, 80)
+
+[sub_resource type="Resource" id="Effect_1"]
+script = ExtResource("2_effect")
+effect_type = 18
+value = 18
+
+[resource]
+script = ExtResource("1_card")
+id = "medium_death_3"
+title = "Cellat"
+tag = "ÖZEL • MEDIUM"
+card_art = SubResource("CardArt")
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_1")])

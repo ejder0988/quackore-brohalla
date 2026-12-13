@@ -202,6 +202,8 @@ func _apply_effect(collector: Node3D, hc: HealthComponent) -> void:
 			var healed: float = hc.heal(amount)
 			if healed <= 0.0:
 				return
+			if collector is Player:
+				StatsManager.add_stat("apples_collected")
 			FloatingText3D.spawn(parent_node, fx_pos, "+%s CAN" % _format_amount(healed), APPLE_COLOR.lerp(Color.WHITE, 0.15))
 			CombatEffects.spawn_spawn_puff(parent_node, collector.global_position, Color(0.45, 1.0, 0.45, 1.0))
 			_flash_collector(collector, Color(0.55, 1.0, 0.55, 1.0))

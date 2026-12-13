@@ -197,6 +197,7 @@ func _break(flat_dir: Vector3, attacker: Node3D) -> void:
 	HitFeedbackController.trigger_player_hit(true, flat_dir)
 	if attacker is Player:
 		(attacker as Player).trigger_camera_shake(0.16, 0.12, flat_dir)
+		StatsManager.add_stat("props_broken")
 
 	_spawn_debris(flat_dir, randi_range(debris_piece_count.x, maxi(debris_piece_count.x, debris_piece_count.y)), false)
 	CombatEffects.spawn_spawn_puff(parent_node, global_position, dust_color)

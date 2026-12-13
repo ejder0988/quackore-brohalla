@@ -2,6 +2,7 @@ class_name GameOverUI
 extends CanvasLayer
 
 signal restart_requested()
+signal main_menu_requested()
 
 var _root: Control = null
 var _backdrop: ColorRect = null
@@ -112,6 +113,13 @@ func _build_ui() -> void:
 		restart_requested.emit()
 	)
 	_vbox.add_child(_restart_btn)
+
+	var menu_btn: Button = _restart_btn.duplicate(0) as Button  # 0: sinyal bağlantıları kopyalanmaz
+	menu_btn.text = "Ana Menü"
+	menu_btn.pressed.connect(func() -> void:
+		main_menu_requested.emit()
+	)
+	_vbox.add_child(menu_btn)
 
 	_hint_label = Label.new()
 	_hint_label.text = "Ctrl + R"

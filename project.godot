@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="TheBond"
-run/main_scene="uid://beqlsw5x3w6c8"
+run/main_scene="res://Scenes/main_menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -22,6 +22,7 @@ PerformanceDebugOverlay="*res://Scripts/Systems/performance_debug_overlay.gd"
 ProgressionManager="*res://Scenes/Systems/progression_manager.tscn"
 GameManager="*res://Scripts/Systems/game_manager.gd"
 AudioManager="*res://Scripts/Systems/audio_manager.gd"
+StatsManager="*res://Scripts/Systems/stats_manager.gd"
 
 [display]
 

@@ -16,20 +16,12 @@
 [ext_resource type="Script" uid="uid://bekg1i5nmnwyv" path="res://Scripts/Resources/rival_round_scaling.gd" id="15_rival_round"]
 [ext_resource type="Script" uid="uid://cm0dqy36jemq0" path="res://Scripts/Resources/card_recipe_rule.gd" id="16_recipe"]
 [ext_resource type="Script" uid="uid://hv620vnfl3q6" path="res://Scripts/Resources/card_stat_roll_entry.gd" id="17_stat_roll"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/player_stats_hud.tscn" id="90_stats_hud"]
+[ext_resource type="PackedScene" uid="uid://bu0a31en7eja0" path="res://Scenes/UI/player_stats_hud.tscn" id="90_stats_hud"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/kill_feed_ui.tscn" id="91_kill_feed"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/squad_roster_ui.tscn" id="92_roster"]
 
 [sub_resource type="Resource" id="RivalRound_1"]
 script = ExtResource("15_rival_round")
-rival_recruit_pct = 62.0
-leader_hp_mult = 1.35
-leader_damage_mult = 1.28
-leader_speed_mult = 1.05
-leader_block_bonus = 0.1
-follower_hp_mult = 1.08
-follower_damage_mult = 1.08
-follower_speed_mult = 1.02
 
 [sub_resource type="Resource" id="RivalRound_2"]
 script = ExtResource("15_rival_round")
@@ -77,9 +69,7 @@ follower_speed_mult = 1.1
 
 [sub_resource type="Resource" id="Recipe_1SmallBuff"]
 script = ExtResource("16_recipe")
-recipe_name = "1 Küçük Buff"
 weight_pct = 22.0
-small_buff_count = 1
 
 [sub_resource type="Resource" id="Recipe_1MedBuff"]
 script = ExtResource("16_recipe")
@@ -134,7 +124,6 @@ large_nerf = 0.0
 script = ExtResource("17_stat_roll")
 effect_type = 21
 roll_weight = 14.0
-small_buff = 8.0
 medium_buff = 14.0
 large_buff = 22.0
 allow_as_nerf = false
@@ -232,11 +221,10 @@ rival_round_table = Array[ExtResource("15_rival_round")]([SubResource("RivalRoun
 card_recipes = Array[ExtResource("16_recipe")]([SubResource("Recipe_1SmallBuff"), SubResource("Recipe_1MedBuff"), SubResource("Recipe_2SmallBuff"), SubResource("Recipe_1MedBuff1SmallNerf"), SubResource("Recipe_2MedBuff1SmallNerf"), SubResource("Recipe_1LargeBuff1MedNerf")])
 general_stat_pool = Array[ExtResource("17_stat_roll")]([SubResource("StatRoll_Dodge"), SubResource("StatRoll_CooldownDown"), SubResource("StatRoll_SlowdownEverything"), SubResource("StatRoll_Recruit"), SubResource("StatRoll_MaxHeart"), SubResource("StatRoll_HealHeart"), SubResource("StatRoll_BrokeBone"), SubResource("StatRoll_CooldownUp"), SubResource("StatRoll_SlowdownWalk")])
 general_round_cards = Array[ExtResource("7_card_script")]([ExtResource("8_gen1"), ExtResource("9_gen2"), ExtResource("10_gen3"), ExtResource("11_gen4"), ExtResource("12_gen5"), ExtResource("13_gen6"), ExtResource("14_gen7")])
-cards_offered_per_pick = 3
 map_scenes = Array[PackedScene]([ExtResource("3_map_grass"), ExtResource("4_map_rainforest"), ExtResource("5_map_desert"), ExtResource("6_map_snow")])
 
-[node name="PlayerStatsHUD" parent="." instance=ExtResource("90_stats_hud")]
+[node name="PlayerStatsHUD" parent="." unique_id=44422690 instance=ExtResource("90_stats_hud")]
 
-[node name="KillFeedUI" parent="." instance=ExtResource("91_kill_feed")]
+[node name="KillFeedUI" parent="." unique_id=1800330658 instance=ExtResource("91_kill_feed")]
 
-[node name="SquadRosterUI" parent="." instance=ExtResource("92_roster")]
+[node name="SquadRosterUI" parent="." unique_id=1554608199 instance=ExtResource("92_roster")]

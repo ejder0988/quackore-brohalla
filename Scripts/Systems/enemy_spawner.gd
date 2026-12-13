@@ -760,6 +760,17 @@ func _is_far_enough(pos: Vector3, existing: Array[Vector3], min_dist_sq: float) 
 # --- Debug (F3 paneli) ----------------------------------------------------------
 
 ## world_pos çevresinde en yakın yürünebilir hücreye tarafsız bir birim doğurur (debug).
+## Asker kartları için: oyuncunun yanında birim doğurur, oyuncu fraksiyonuna katar ve canını doldurur.
+func spawn_player_ally_near(world_pos: Vector3, class_type: UnitClassProfile.UnitClassType) -> Unit:
+	var unit: Unit = debug_spawn_unit_near(world_pos, class_type)
+	if unit == null:
+		return null
+	SquadManager.convert_unit(unit, SquadManager.PLAYER_FACTION_ID)
+	unit.health_component.reset_health()
+	CombatEffects.spawn_spawn_puff(self, unit.global_position, SquadManager.get_faction_color(SquadManager.PLAYER_FACTION_ID))
+	return unit
+
+
 func debug_spawn_unit_near(world_pos: Vector3, class_type: UnitClassProfile.UnitClassType, min_offset: float = 1.6, max_offset: float = 3.2) -> Unit:
 	var scene_to_spawn: PackedScene = _resolve_unit_scene()
 	var registry: UnitClassRegistry = _resolve_class_registry()

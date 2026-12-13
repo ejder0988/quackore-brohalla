@@ -1,8 +1,14 @@
-[gd_resource type="Resource" script_class="SoundLibrary" format=3]
+[gd_resource type="Resource" script_class="SoundLibrary" format=3 uid="uid://dh5cp77x77hoj"]
 
-[ext_resource type="Script" path="res://Scripts/Resources/sound_library.gd" id="1_lib"]
+[ext_resource type="Script" uid="uid://dh6m2p4febal0" path="res://Scripts/Resources/sound_library.gd" id="1_lib"]
 [ext_resource type="AudioStream" uid="uid://8167tvwex4px" path="res://Sounds/whoosh.mp3" id="2_whoosh"]
+[ext_resource type="AudioStream" uid="uid://4bxn8del7hjb" path="res://Sounds/hitting object.wav" id="3_prop_hit"]
+[ext_resource type="AudioStream" uid="uid://lr3qp2yir74" path="res://Sounds/broke object.wav" id="4_prop_break"]
 
 [resource]
 script = ExtResource("1_lib")
 miss_whoosh_sounds = Array[AudioStream]([ExtResource("2_whoosh")])
+prop_hit_sounds = Array[AudioStream]([ExtResource("3_prop_hit")])
+prop_hit_volume_db = 12.0
+prop_break_sounds = Array[AudioStream]([ExtResource("4_prop_break")])
+prop_break_volume_db = 12.0

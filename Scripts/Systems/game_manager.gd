@@ -15,6 +15,10 @@ signal biome_changed(new_biome: BiomeType, display_name: String)
 signal player_spawned(player: Player, biome: BiomeType)
 
 const PLAYER_SCENE: PackedScene = preload("res://Scenes/player.tscn")
+## "Yeniden Başla" (Game Over / Duraklatma menüsü / Ctrl+R) her zaman bu sahneyi açar.
+const RESTART_SCENE_PATH: String = "res://Scenes/maingame.tscn"
+## Ana menü (başarımlar ve istatistikler burada).
+const MAIN_MENU_SCENE_PATH: String = "res://Scenes/main_menu.tscn"
 
 const BIOME_DEFS: Array[Dictionary] = [
 	{
@@ -81,6 +85,29 @@ func _unhandled_input(event: InputEvent) -> void:
 func restart_game() -> void:
 	if _is_transitioning:
 		return
+	_abort_current_run()
+	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("reset_progression"):
+		ProgressionManager.call("reset_progression")
+	if RESTART_SCENE_PATH.is_empty() or not ResourceLoader.exists(RESTART_SCENE_PATH):
+		transition_to_biome(BiomeType.GRASSLAND)
+		return
+	_transition_to_scene_path(RESTART_SCENE_PATH, _detect_biome_from_path(RESTART_SCENE_PATH))
+
+
+## Aktif koşuyu bırakıp ana menüye döner.
+func go_to_main_menu() -> void:
+	if _is_transitioning:
+		return
+	_abort_current_run()
+	_transition_to_scene_path(MAIN_MENU_SCENE_PATH, current_biome)
+
+
+func is_in_main_menu() -> bool:
+	var tree: SceneTree = get_tree()
+	return tree != null and tree.current_scene != null and tree.current_scene.scene_file_path == MAIN_MENU_SCENE_PATH
+
+
+func _abort_current_run() -> void:
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		tree.paused = false
@@ -89,9 +116,8 @@ func restart_game() -> void:
 	HitFeedbackController.reset_all()
 	if is_instance_valid(_game_over_ui):
 		_game_over_ui.hide_game_over()
-	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("reset_progression"):
-		ProgressionManager.call("reset_progression")
-	transition_to_biome(BiomeType.GRASSLAND)
+	if is_instance_valid(StatsManager):
+		StatsManager.end_run(false)
 
 
 func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
@@ -117,6 +143,7 @@ func _build_game_over_ui() -> void:
 	_game_over_ui = GameOverUI.new()
 	_game_over_ui.name = "GameOverUI"
 	_game_over_ui.restart_requested.connect(restart_game)
+	_game_over_ui.main_menu_requested.connect(go_to_main_menu)
 	add_child(_game_over_ui)
 
 
@@ -164,8 +191,11 @@ func transition_to_next_biome() -> void:
 func transition_to_biome(target_biome: BiomeType) -> void:
 	if _is_transitioning:
 		return
-	var scene_path: String = get_biome_scene_path(target_biome)
-	if scene_path.is_empty():
+	_transition_to_scene_path(get_biome_scene_path(target_biome), target_biome)
+
+
+func _transition_to_scene_path(scene_path: String, target_biome: BiomeType) -> void:
+	if _is_transitioning or scene_path.is_empty():
 		return
 
 	_is_transitioning = true
@@ -215,10 +245,16 @@ func _initialize_biome_scene(scene_root: Node) -> void:
 	if _initialized_scene_id == sid:
 		return
 	if not _is_gameplay_biome_scene(scene_root):
+		# Menü gibi oynanış dışı sahneye geçildiyse kararmayı kaldır.
+		if _is_transitioning and scene_root == get_tree().current_scene:
+			_is_transitioning = false
+			_fade_to(0.0, 0.28)
 		return
 
 	_initialized_scene_id = sid
 	current_biome = _detect_biome_from_path(scene_root.scene_file_path)
+	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("set_gameplay_ui_visible"):
+		ProgressionManager.call("set_gameplay_ui_visible", true)
 
 	ensure_player_spawned(scene_root)
 

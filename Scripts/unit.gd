@@ -78,6 +78,23 @@ enum AIState {
 @export_range(0.15, 1.2, 0.01, "suffix:sn") var recruit_ring_duration: float = 0.45
 @export_range(1.0, 5.0, 0.05) var recruit_ring_end_scale: float = 2.6
 
+@export_group("Duvar Çarpması (Wall Slam)")
+## Sert knockback ile savrulan birim duvara / ada kenarına çarparsa tok ses + toz + ezilme + geri sekme.
+@export var wall_slam_enabled: bool = true
+## Açıkken yalnızca oyuncunun savurduğu birimlerde tetiklenir (uzak bot savaşları sessiz kalır).
+@export var wall_slam_player_only: bool = true
+## Bu şiddetin altındaki itmeler slam'e hazırlanmaz.
+@export_range(1.0, 12.0, 0.1) var wall_slam_min_impulse: float = 3.0
+## Beklenen yer değiştirmenin bu oranından azı gerçekleşirse "duvara çarptı" sayılır.
+@export_range(0.05, 0.9, 0.05) var wall_slam_block_ratio: float = 0.35
+## Çarpma sonrası geri sekme (kalan knockback hızının oranı).
+@export_range(0.0, 1.0, 0.05) var wall_slam_rebound: float = 0.35
+## Ek sekme hasarı (0 = kapalı; denge bozulmasın diye varsayılan kapalı).
+@export_range(0.0, 3.0, 0.05) var wall_slam_damage: float = 0.0
+## Çarpma sesinin pitch'i (kurbanın isabet sesi pes çalınarak tok "güm" elde edilir).
+@export_range(0.4, 1.0, 0.01) var wall_slam_pitch: float = 0.6
+@export_range(-12.0, 12.0, 0.5) var wall_slam_volume_db: float = 1.0
+
 @export_group("Outline")
 @export var uniform_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0):
 	set(value):
@@ -119,6 +136,7 @@ var _current_target: Node3D = null
 var _provoked_target: Node3D = null
 var _provoked_timer: float = 0.0
 var _knockback_velocity: Vector3 = Vector3.ZERO
+var _slam_armed: bool = false
 var _dodge_phase: int = 0
 var _dodge_phase_timer: float = 0.0
 var _dodge_start_pos: Vector3 = Vector3.ZERO
@@ -352,6 +370,7 @@ func set_facing_dir(dir_xz: Vector3) -> void:
 
 func apply_knockback_impulse(impulse: Vector3) -> void:
 	_knockback_velocity = Vector3(impulse.x, 0.0, impulse.z)
+	_slam_armed = wall_slam_enabled and _knockback_velocity.length() >= wall_slam_min_impulse
 
 
 ## Ultra Instinct bumerang sıyrılma: 3 birim geriye fırla -> kısa bekle -> eski konuma dön (dönüşte hasar almaz).
@@ -849,12 +868,71 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, target_xz.x, step)
 	velocity.z = move_toward(velocity.z, target_xz.z, step)
 
+	var pre_move_pos: Vector3 = global_position
+	var expected_step: float = Vector2(velocity.x, velocity.z).length() * delta
+
 	# Yerde hareketsiz duran birim (ör. saldırı pozunda) için pahalı move_and_slide çağrısını atla.
 	if is_on_floor() and absf(velocity.x) < 0.001 and absf(velocity.z) < 0.001 and absf(velocity.y) < 0.001:
 		velocity = Vector3.ZERO
 	elif not _try_open_area_move(delta):
 		move_and_slide()
+	if _slam_armed:
+		_check_wall_slam(pre_move_pos, expected_step)
 	_update_stuck_detection(delta, desired_move_xz)
+
+
+## Savrulan birim beklenenden çok daha az yol aldıysa (duvar / ada kenarı engeli) tek seferlik slam tetikler.
+func _check_wall_slam(pre_move_pos: Vector3, expected_step: float) -> void:
+	if _knockback_velocity.length() < wall_slam_min_impulse * 0.5:
+		_slam_armed = false
+		return
+	if expected_step < 0.004:
+		return
+	var moved: float = Vector2(global_position.x - pre_move_pos.x, global_position.z - pre_move_pos.z).length()
+	if moved >= expected_step * wall_slam_block_ratio:
+		return
+	_slam_armed = false
+
+	var last_attacker: Node3D = health_component.last_attacker if is_instance_valid(health_component) else null
+	if wall_slam_player_only and not (is_instance_valid(last_attacker) and last_attacker is Player):
+		return
+
+	var slam_dir: Vector3 = _knockback_velocity.normalized()
+	_knockback_velocity = -_knockback_velocity * wall_slam_rebound
+	velocity.x = _knockback_velocity.x
+	velocity.z = _knockback_velocity.z
+
+	if BodyVisualComponent.is_point_on_screen(self, global_position):
+		if is_instance_valid(step_dust):
+			step_dust.trigger_dust(1.6)
+		if is_instance_valid(body_visual):
+			# Duvara yapışıp geri yaylanma: darbe yönünün tersine ezilme.
+			body_visual.play_impact_reaction(-slam_dir, 0.85, true)
+		_play_wall_slam_sfx()
+
+	if wall_slam_damage > 0.0 and is_instance_valid(health_component) and is_instance_valid(last_attacker):
+		var atk_faction: int = int(last_attacker.call("get_faction_id")) if last_attacker.has_method("get_faction_id") else 0
+		health_component.take_damage(wall_slam_damage, last_attacker, atk_faction)
+
+
+func _play_wall_slam_sfx() -> void:
+	if not is_instance_valid(AudioManager) or not is_instance_valid(melee_combat_component):
+		return
+	var pool: Array[AudioStream] = melee_combat_component.get_impact_sound_pool()
+	if pool.is_empty():
+		return
+	var stream: AudioStream = pool[randi() % pool.size()]
+	if stream == null:
+		return
+	AudioManager.play_3d_stream(
+		stream,
+		global_position,
+		wall_slam_volume_db,
+		wall_slam_pitch * randf_range(0.95, 1.05),
+		24.0,
+		6.0,
+		maxf(3.0, wall_slam_volume_db + 3.0)
+	)
 
 
 ## Izgara tabanlı hareket: birimler birbirleriyle çarpışmaz; tek engel GridMap kareleri (boşluk duvarı,

@@ -14,6 +14,8 @@ var _mute_btn: Button = null
 var _sense_btn: Button = null
 var _anim_tween: Tween = null
 var _is_open: bool = false
+## Ana menüde açıldığında gizlenen butonlar (Yeniden Başla, Ana Menüye Dön).
+var _ingame_only_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -36,6 +38,9 @@ func open_menu() -> void:
 	_is_open = true
 	visible = true
 	_sync_from_audio_manager()
+	var in_menu: bool = is_instance_valid(GameManager) and GameManager.is_in_main_menu()
+	for btn: Button in _ingame_only_buttons:
+		btn.visible = not in_menu
 
 	var tree: SceneTree = get_tree()
 	if tree != null:
@@ -193,6 +198,16 @@ func _build_ui() -> void:
 			GameManager.call("restart_game")
 	)
 	btn_row.add_child(restart_btn)
+	_ingame_only_buttons.append(restart_btn)
+
+	var menu_btn := _make_button("Ana Menüye Dön")
+	menu_btn.pressed.connect(func() -> void:
+		close_menu()
+		if is_instance_valid(GameManager) and GameManager.has_method("go_to_main_menu"):
+			GameManager.call("go_to_main_menu")
+	)
+	vbox.add_child(menu_btn)
+	_ingame_only_buttons.append(menu_btn)
 
 
 func _add_slider_section(parent: VBoxContainer, label_text: String, callback: Callable) -> Array:
