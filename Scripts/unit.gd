@@ -501,6 +501,8 @@ func apply_class_change(profile: UnitClassProfile, new_level: int = 1) -> void:
 		bounce_animator.apply_class_profile(profile)
 	if is_instance_valid(step_dust):
 		step_dust.apply_class_profile(profile)
+	if is_instance_valid(faction_ring):
+		faction_ring.set_class_type(profile.class_type)
 	_apply_rival_leader_bonuses(is_faction_leader, false)
 	if is_instance_valid(melee_combat_component) and melee_combat_component.has_method("sync_detection_radius"):
 		melee_combat_component.sync_detection_radius()
@@ -1630,6 +1632,7 @@ func _separation_push_from(ally_pos: Vector3, my_pos: Vector3) -> Vector3:
 
 
 func _apply_faction_visuals(faction_color: Color) -> void:
+	faction_ring.set_class_type(get_class_type())
 	faction_ring.set_faction_color(faction_color)
 	facing_indicator.set_indicator_color(faction_color)
 
@@ -1844,13 +1847,13 @@ func _on_died(_victim: Node3D, killer: Node3D, killer_faction_id: int) -> void:
 		SquadManager.unregister_leader(old_faction_id, self)
 
 	if forced_explode:
-		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, false)
+		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, false, killer)
 	elif killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
 		var recruit_chance: float = 0.25
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_recruit_chance_for_faction"):
 			recruit_chance = float(ProgressionManager.call("get_recruit_chance_for_faction", killer_faction_id, killer))
 		var did_recruit: bool = randf() < recruit_chance
-		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, did_recruit)
+		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, did_recruit, killer)
 		if did_recruit:
 			SquadManager.convert_unit(self, killer_faction_id)
 			if was_bot_leader:

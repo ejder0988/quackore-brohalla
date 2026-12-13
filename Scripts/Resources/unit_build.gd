@@ -20,6 +20,11 @@ var knockback_res_bonus: float = 0.0
 var crit_chance: float = 0.0
 var recruit_bonus: float = 0.0
 var regen_level: int = 0
+## Bu askerin toplam öldürme/dövme sayısı.
+var kill_count: int = 0
+## Bu bar boyunca yaptığı öldürme/dövme (kills_per_unit_level'da durur, stoklanmaz; bar sonunda sıfırlanır).
+## Eşiğe ulaştıysa bar dolunca bir kez seviye atlar (Small son seviyede ise sınıf seçimi).
+var round_kills: int = 0
 ## Bu askerin seçtiği kart sayısı.
 var card_count: int = 0
 

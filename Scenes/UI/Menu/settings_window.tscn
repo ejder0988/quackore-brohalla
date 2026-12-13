@@ -1,9 +1,58 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://c337jkqlwjlgy"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menu/settings_window.gd" id="1_script"]
-[ext_resource type="Theme" path="res://Resources/UI/main_menu_theme.tres" id="2_theme"]
+[ext_resource type="Script" uid="uid://bn04rktxl1rse" path="res://Scripts/UI/Menu/settings_window.gd" id="1_script"]
+[ext_resource type="Texture2D" uid="uid://c2adap2rqux6c" path="res://Sprites/mainmenu/mainmenu background.png" id="3_bg"]
 
-[node name="SettingsWindow" type="Control"]
+[sub_resource type="StyleBoxFlat" id="row_style"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0, 0, 0, 0.35)
+
+[sub_resource type="StyleBoxFlat" id="panel_style"]
+content_margin_left = 24.0
+content_margin_top = 24.0
+content_margin_right = 24.0
+content_margin_bottom = 24.0
+bg_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="StyleBoxFlat" id="tabs_style"]
+content_margin_left = 12.0
+content_margin_top = 12.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+bg_color = Color(0, 0, 0, 0.3)
+
+[sub_resource type="StyleBoxFlat" id="tabbar_bg_style"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0, 0, 0, 0.15)
+
+[sub_resource type="StyleBoxFlat" id="tab_unselected_style"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0, 0, 0, 0.3)
+
+[sub_resource type="StyleBoxFlat" id="tab_hovered_style"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0, 0, 0, 0.45)
+
+[sub_resource type="StyleBoxFlat" id="tab_selected_style"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0, 0, 0, 0.6)
+
+[node name="SettingsWindow" type="Control" unique_id=1262891014]
 process_mode = 3
 layout_mode = 3
 anchors_preset = 15
@@ -11,10 +60,10 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = ExtResource("2_theme")
 script = ExtResource("1_script")
+row_style = SubResource("row_style")
 
-[node name="Backdrop" type="ColorRect" parent="."]
+[node name="Backdrop" type="ColorRect" parent="." unique_id=1104523798]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -23,7 +72,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.02, 0.02, 0.04, 0.62)
 
-[node name="Panel" type="PanelContainer" parent="."]
+[node name="Panel" type="PanelContainer" parent="." unique_id=1388894709]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -36,24 +85,32 @@ offset_right = 620.0
 offset_bottom = 460.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_type_variation = &"WindowPanel"
+theme_override_styles/panel = SubResource("panel_style")
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
+[node name="BgTexture" type="TextureRect" parent="Panel" unique_id=1144989106]
+modulate = Color(1, 1, 1, 0.12)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("3_bg")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="VBox" type="VBoxContainer" parent="Panel" unique_id=926904588]
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="Header" type="HBoxContainer" parent="Panel/VBox"]
+[node name="Header" type="HBoxContainer" parent="Panel/VBox" unique_id=1413760792]
 layout_mode = 2
 theme_override_constants/separation = 20
 
-[node name="Title" type="Label" parent="Panel/VBox/Header"]
+[node name="Title" type="Label" parent="Panel/VBox/Header" unique_id=338620578]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"HeaderLabel"
 text = "AYARLAR"
 
-[node name="CloseButton" type="Button" parent="Panel/VBox/Header"]
+[node name="CloseButton" type="Button" parent="Panel/VBox/Header" unique_id=33807728]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(56, 56)
 layout_mode = 2
@@ -61,68 +118,75 @@ mouse_default_cursor_shape = 2
 theme_type_variation = &"CloseButton"
 text = "X"
 
-[node name="Tabs" type="TabContainer" parent="Panel/VBox"]
+[node name="Tabs" type="TabContainer" parent="Panel/VBox" unique_id=1758077237]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
-current_tab = 0
+theme_override_styles/panel = SubResource("tabs_style")
+theme_override_styles/tabbar_background = SubResource("tabbar_bg_style")
+theme_override_styles/tab_unselected = SubResource("tab_unselected_style")
+theme_override_styles/tab_hovered = SubResource("tab_hovered_style")
+theme_override_styles/tab_selected = SubResource("tab_selected_style")
+current_tab = 3
 
-[node name="OYNANIŞ" type="ScrollContainer" parent="Panel/VBox/Tabs"]
+[node name="OYNANIŞ" type="ScrollContainer" parent="Panel/VBox/Tabs" unique_id=1424046429]
+visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
+metadata/_tab_index = 0
 
-[node name="GuideList" type="VBoxContainer" parent="Panel/VBox/Tabs/OYNANIŞ"]
+[node name="GuideList" type="VBoxContainer" parent="Panel/VBox/Tabs/OYNANIŞ" unique_id=1500704709]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="SES" type="ScrollContainer" parent="Panel/VBox/Tabs"]
+[node name="SES" type="ScrollContainer" parent="Panel/VBox/Tabs" unique_id=1727171782]
+visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
+metadata/_tab_index = 1
 
-[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/SES"]
+[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/SES" unique_id=770139539]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="MasterRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List"]
+[node name="MasterRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List" unique_id=1560747992]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MasterRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MasterRow" unique_id=178977743]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox" unique_id=815567847]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox/Texts" unique_id=212172139]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Ana Ses"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox/Texts" unique_id=1253260197]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Tüm seslerin genel seviyesi."
 autowrap_mode = 3
 
-[node name="MasterSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox"]
+[node name="MasterSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox" unique_id=2073287760]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
-min_value = 0
-max_value = 100
-step = 1
-value = 100
+value = 100.0
 
-[node name="MasterValue" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox"]
+[node name="MasterValue" type="Label" parent="Panel/VBox/Tabs/SES/List/MasterRow/HBox" unique_id=884185403]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
@@ -131,43 +195,41 @@ theme_override_font_sizes/font_size = 20
 text = "%100"
 horizontal_alignment = 2
 
-[node name="SfxRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List"]
+[node name="SfxRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List" unique_id=765841067]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/SfxRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/SfxRow" unique_id=343119915]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox" unique_id=852162608]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox/Texts" unique_id=1611051012]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Efektler"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox/Texts" unique_id=470833194]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Vuruş, adım, kart ve arayüz sesleri."
 autowrap_mode = 3
 
-[node name="SfxSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox"]
+[node name="SfxSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox" unique_id=1517403737]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
-min_value = 0
-max_value = 100
-step = 1
-value = 100
+value = 100.0
 
-[node name="SfxValue" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox"]
+[node name="SfxValue" type="Label" parent="Panel/VBox/Tabs/SES/List/SfxRow/HBox" unique_id=944199920]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
@@ -176,43 +238,41 @@ theme_override_font_sizes/font_size = 20
 text = "%100"
 horizontal_alignment = 2
 
-[node name="MusicRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List"]
+[node name="MusicRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List" unique_id=1694620690]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MusicRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MusicRow" unique_id=716628294]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox" unique_id=1183157223]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox/Texts" unique_id=1102177680]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Müzik"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox/Texts" unique_id=1801103272]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Menü ve oyun içi müzik."
 autowrap_mode = 3
 
-[node name="MusicSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox"]
+[node name="MusicSlider" type="HSlider" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox" unique_id=1168744245]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
-min_value = 0
-max_value = 100
-step = 1
-value = 100
+value = 100.0
 
-[node name="MusicValue" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox"]
+[node name="MusicValue" type="Label" parent="Panel/VBox/Tabs/SES/List/MusicRow/HBox" unique_id=358313316]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
@@ -221,78 +281,82 @@ theme_override_font_sizes/font_size = 20
 text = "%100"
 horizontal_alignment = 2
 
-[node name="MuteRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List"]
+[node name="MuteRow" type="PanelContainer" parent="Panel/VBox/Tabs/SES/List" unique_id=1707517134]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MuteRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/SES/List/MuteRow" unique_id=1453514706]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox" unique_id=1722531208]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox/Texts" unique_id=623671351]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Sesi Kapat"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox/Texts" unique_id=661428710]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Tüm sesleri geçici olarak susturur."
 autowrap_mode = 3
 
-[node name="MuteCheck" type="CheckButton" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox"]
+[node name="MuteCheck" type="CheckButton" parent="Panel/VBox/Tabs/SES/List/MuteRow/HBox" unique_id=752232760]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="GÖRÜNTÜ" type="ScrollContainer" parent="Panel/VBox/Tabs"]
+[node name="GÖRÜNTÜ" type="ScrollContainer" parent="Panel/VBox/Tabs" unique_id=2074659064]
+visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
+metadata/_tab_index = 2
 
-[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ"]
+[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ" unique_id=1285513068]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="DisplayHeader" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="DisplayHeader" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=473374362]
 layout_mode = 2
 theme_type_variation = &"HeaderLabel"
 theme_override_font_sizes/font_size = 18
 text = "EKRAN"
 
-[node name="WindowModeRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="WindowModeRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=492093368]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow" unique_id=490473372]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox" unique_id=980988828]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox/Texts" unique_id=1739299801]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Pencere Modu"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox/Texts" unique_id=1835626675]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Kenarsız tam ekran, alt-tab için en rahatıdır."
 autowrap_mode = 3
 
-[node name="WindowModeOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox"]
+[node name="WindowModeOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/WindowModeRow/HBox" unique_id=536175835]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 52)
 layout_mode = 2
@@ -306,32 +370,33 @@ popup/item_1/id = 1
 popup/item_2/text = "Tam Ekran"
 popup/item_2/id = 2
 
-[node name="ResolutionRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="ResolutionRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=352937234]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow" unique_id=2082881669]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox" unique_id=1057801452]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox/Texts" unique_id=2079503612]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Çözünürlük"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox/Texts" unique_id=1324186932]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Sadece pencere modunda geçerlidir."
 autowrap_mode = 3
 
-[node name="ResolutionOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox"]
+[node name="ResolutionOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ResolutionRow/HBox" unique_id=397895383]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 52)
 layout_mode = 2
@@ -347,63 +412,65 @@ popup/item_2/id = 2
 popup/item_3/text = "2560 x 1440"
 popup/item_3/id = 3
 
-[node name="VsyncRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="VsyncRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=934896478]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow" unique_id=1815888862]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox" unique_id=1281800673]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox/Texts" unique_id=634295454]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Dikey Senkron (VSync)"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox/Texts" unique_id=1149542204]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Ekran yırtılmasını önler; az da olsa gecikme ekler."
 autowrap_mode = 3
 
-[node name="VsyncCheck" type="CheckButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox"]
+[node name="VsyncCheck" type="CheckButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/VsyncRow/HBox" unique_id=1228006792]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="FpsLimitRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="FpsLimitRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=2077735510]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow" unique_id=1187211982]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox" unique_id=1035285626]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox/Texts" unique_id=262778392]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "FPS Sınırı"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox/Texts" unique_id=263310458]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Bilgisayarın ısınıyorsa sınırla."
 autowrap_mode = 3
 
-[node name="FpsLimitOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox"]
+[node name="FpsLimitOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/FpsLimitRow/HBox" unique_id=1782731415]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 52)
 layout_mode = 2
@@ -425,49 +492,49 @@ popup/item_5/id = 5
 popup/item_6/text = "240"
 popup/item_6/id = 6
 
-[node name="QualityHeader" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="QualityHeader" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=1274380848]
 layout_mode = 2
 theme_type_variation = &"HeaderLabel"
 theme_override_font_sizes/font_size = 18
 text = "KALİTE"
 
-[node name="RenderScaleRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="RenderScaleRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=1879321479]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow" unique_id=235889931]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox" unique_id=611125389]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox/Texts" unique_id=814631043]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "3D Çözünürlük Ölçeği"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox/Texts" unique_id=2052414226]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Düşürmek performansı artırır; arayüz net kalır."
 autowrap_mode = 3
 
-[node name="RenderScaleSlider" type="HSlider" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox"]
+[node name="RenderScaleSlider" type="HSlider" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox" unique_id=195964549]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
-min_value = 50
-max_value = 100
-step = 5
-value = 100
+min_value = 50.0
+step = 5.0
+value = 100.0
 
-[node name="RenderScaleValue" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox"]
+[node name="RenderScaleValue" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/RenderScaleRow/HBox" unique_id=1175827804]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
@@ -476,32 +543,33 @@ theme_override_font_sizes/font_size = 20
 text = "%100"
 horizontal_alignment = 2
 
-[node name="AntiAliasRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="AntiAliasRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=2011912023]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow" unique_id=224769838]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox" unique_id=934282276]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox/Texts" unique_id=718016526]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Kenar Yumuşatma"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox/Texts" unique_id=1268448208]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Piksel kenarlarındaki tırtıkları azaltır."
 autowrap_mode = 3
 
-[node name="AntiAliasOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox"]
+[node name="AntiAliasOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/AntiAliasRow/HBox" unique_id=968188025]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 52)
 layout_mode = 2
@@ -517,32 +585,33 @@ popup/item_2/id = 2
 popup/item_3/text = "MSAA 4x"
 popup/item_3/id = 3
 
-[node name="ShadowRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="ShadowRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=1674648549]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow" unique_id=819795470]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox" unique_id=1539974343]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox/Texts" unique_id=1414759128]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Gölge Kalitesi"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox/Texts" unique_id=1563686095]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Gölgelerin keskinliği ve yumuşaklığı."
 autowrap_mode = 3
 
-[node name="ShadowOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox"]
+[node name="ShadowOption" type="OptionButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShadowRow/HBox" unique_id=1783470110]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 52)
 layout_mode = 2
@@ -556,83 +625,84 @@ popup/item_1/id = 1
 popup/item_2/text = "Yüksek"
 popup/item_2/id = 2
 
-[node name="ShowFpsRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List"]
+[node name="ShowFpsRow" type="PanelContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List" unique_id=1401635894]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow" unique_id=1457388013]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox" unique_id=648811983]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox/Texts" unique_id=214476427]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "FPS Göster"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox/Texts" unique_id=1671127481]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Sol üst köşede kare hızını gösterir."
 autowrap_mode = 3
 
-[node name="ShowFpsCheck" type="CheckButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox"]
+[node name="ShowFpsCheck" type="CheckButton" parent="Panel/VBox/Tabs/GÖRÜNTÜ/List/ShowFpsRow/HBox" unique_id=946792938]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="GENEL" type="ScrollContainer" parent="Panel/VBox/Tabs"]
+[node name="GENEL" type="ScrollContainer" parent="Panel/VBox/Tabs" unique_id=1150566583]
 layout_mode = 2
 horizontal_scroll_mode = 0
+metadata/_tab_index = 3
 
-[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL"]
+[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL" unique_id=671790603]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="ShakeRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List"]
+[node name="ShakeRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List" unique_id=1361727104]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow" unique_id=948942628]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox" unique_id=1801121625]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox/Texts" unique_id=127111766]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Ekran Sarsıntısı"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox/Texts" unique_id=1666734995]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Vuruş ve patlamalarda kamera sarsıntısının gücü."
 autowrap_mode = 3
 
-[node name="ShakeSlider" type="HSlider" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox"]
+[node name="ShakeSlider" type="HSlider" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox" unique_id=737241123]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
-min_value = 0
-max_value = 100
-step = 5
-value = 100
+step = 5.0
+value = 100.0
 
-[node name="ShakeValue" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox"]
+[node name="ShakeValue" type="Label" parent="Panel/VBox/Tabs/GENEL/List/ShakeRow/HBox" unique_id=1380470494]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
@@ -641,354 +711,327 @@ theme_override_font_sizes/font_size = 20
 text = "%100"
 horizontal_alignment = 2
 
-[node name="SenseRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List"]
+[node name="SenseRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List" unique_id=930988541]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/SenseRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/SenseRow" unique_id=270818462]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox" unique_id=956796119]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox/Texts" unique_id=64036903]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Düşman Sezgisi"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox/Texts" unique_id=560875627]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Hareketsiz beklerken ekran dışındaki yakın düşmanları gösterir."
 autowrap_mode = 3
 
-[node name="SenseCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox"]
+[node name="SenseCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/SenseRow/HBox" unique_id=1440712210]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="BloodRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List"]
+[node name="BloodRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List" unique_id=1652601185]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/BloodRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/BloodRow" unique_id=1016180262]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox" unique_id=395080307]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox/Texts" unique_id=2140987005]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Kan Lekeleri"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox/Texts" unique_id=806103253]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Zemindeki kan izlerini gösterir."
 autowrap_mode = 3
 
-[node name="BloodCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox"]
+[node name="BloodCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/BloodRow/HBox" unique_id=1633907627]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="FocusPauseRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List"]
+[node name="FocusPauseRow" type="PanelContainer" parent="Panel/VBox/Tabs/GENEL/List" unique_id=23108498]
 layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow"]
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow" unique_id=1188373400]
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox"]
+[node name="Texts" type="VBoxContainer" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox" unique_id=254436444]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox/Texts"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox/Texts" unique_id=412805701]
 layout_mode = 2
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Odak Kaybında Duraklat"
 
-[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox/Texts"]
+[node name="Hint" type="Label" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox/Texts" unique_id=553022270]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 theme_override_font_sizes/font_size = 14
 text = "Oyun penceresinden çıkınca oyunu otomatik duraklatır."
 autowrap_mode = 3
 
-[node name="FocusPauseCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox"]
+[node name="FocusPauseCheck" type="CheckButton" parent="Panel/VBox/Tabs/GENEL/List/FocusPauseRow/HBox" unique_id=200480346]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 
-[node name="KONTROLLER" type="ScrollContainer" parent="Panel/VBox/Tabs"]
+[node name="KONTROLLER" type="ScrollContainer" parent="Panel/VBox/Tabs" unique_id=531682954]
+visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
+metadata/_tab_index = 4
 
-[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER"]
+[node name="List" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER" unique_id=1401207210]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="KeysHeader" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="KeysHeader" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=1515855779]
 layout_mode = 2
 theme_type_variation = &"HeaderLabel"
 theme_override_font_sizes/font_size = 18
 text = "KLAVYE"
 
-[node name="KeysHint" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="KeysHint" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=1293378230]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 text = "Değiştirmek için bir tuşa tıkla, ardından yeni tuşa bas. ESC iptal eder."
 
-[node name="Bindings" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="Bindings" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=1243805352]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="MoveUpRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
+[node name="MoveUpRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings" unique_id=610082283]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow" unique_id=131223122]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow/HBox" unique_id=1512517074]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "İleri"
 
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow/HBox"]
+[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveUpRow/HBox" unique_id=548125729]
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "W"
 metadata/action = "move_up"
 
-[node name="MoveDownRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
+[node name="MoveDownRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings" unique_id=1747940528]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow" unique_id=1495453913]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow/HBox" unique_id=2116543411]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Geri"
 
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow/HBox"]
+[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveDownRow/HBox" unique_id=911017417]
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "S"
 metadata/action = "move_down"
 
-[node name="MoveLeftRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
+[node name="MoveLeftRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings" unique_id=1883866903]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow" unique_id=202461501]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow/HBox" unique_id=706657130]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Sol"
 
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow/HBox"]
+[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveLeftRow/HBox" unique_id=420994635]
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "A"
 metadata/action = "move_left"
 
-[node name="MoveRightRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
+[node name="MoveRightRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings" unique_id=930227903]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow" unique_id=69200972]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow/HBox" unique_id=1174657144]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Sağ"
 
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow/HBox"]
+[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/MoveRightRow/HBox" unique_id=2021927065]
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "D"
 metadata/action = "move_right"
 
-[node name="JumpRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
+[node name="SwitchRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings" unique_id=1911569031]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow" unique_id=586374932]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/JumpRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/JumpRow/HBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"KaLabel"
-theme_override_font_sizes/font_size = 19
-text = "Zıpla"
-
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/JumpRow/HBox"]
-custom_minimum_size = Vector2(220, 48)
-layout_mode = 2
-mouse_default_cursor_shape = 2
-text = "SPACE"
-metadata/action = "jump"
-
-[node name="BlockRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
-layout_mode = 2
-
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/BlockRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/BlockRow/HBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"KaLabel"
-theme_override_font_sizes/font_size = 19
-text = "Blok"
-
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/BlockRow/HBox"]
-custom_minimum_size = Vector2(220, 48)
-layout_mode = 2
-mouse_default_cursor_shape = 2
-text = "SHIFT"
-metadata/action = "block"
-
-[node name="SwitchRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings"]
-layout_mode = 2
-
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow/HBox" unique_id=769862236]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Kontrol Değiştir (Bas / Basılı Tut)"
 
-[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow/HBox"]
+[node name="KeyButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List/Bindings/SwitchRow/HBox" unique_id=419833559]
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "Q"
 metadata/action = "switch_control"
 
-[node name="ResetBindingsButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="ResetBindingsButton" type="Button" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=1042157565]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 8
 mouse_default_cursor_shape = 2
 text = "TUŞLARI SIFIRLA"
 
-[node name="MouseHeader" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="MouseHeader" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=325438687]
 layout_mode = 2
 theme_type_variation = &"HeaderLabel"
 theme_override_font_sizes/font_size = 18
 text = "FARE"
 
-[node name="MouseInfo" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List"]
+[node name="MouseInfo" type="VBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List" unique_id=92586458]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="LeftClickRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo"]
+[node name="LeftClickRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo" unique_id=750847780]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow" unique_id=2073353458]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow/HBox" unique_id=884981548]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Sol Tık"
 
-[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow/HBox"]
+[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/LeftClickRow/HBox" unique_id=1132324527]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 text = "Hedef seç (ordun odaklanır)"
 
-[node name="RightClickRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo"]
+[node name="RightClickRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo" unique_id=1135365536]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow" unique_id=594391113]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow/HBox" unique_id=1839699309]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "Sağ Tık"
 
-[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow/HBox"]
+[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/RightClickRow/HBox" unique_id=183013716]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 text = "Hedefi bırak"
 
-[node name="EscRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo"]
+[node name="EscRow" type="PanelContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo" unique_id=978391687]
+layout_mode = 2
+theme_override_styles/panel = SubResource("row_style")
+
+[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow" unique_id=1159869661]
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow"]
-layout_mode = 2
-
-[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow/HBox"]
+[node name="Name" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow/HBox" unique_id=1542776577]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"KaLabel"
 theme_override_font_sizes/font_size = 19
 text = "ESC"
 
-[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow/HBox"]
+[node name="Value" type="Label" parent="Panel/VBox/Tabs/KONTROLLER/List/MouseInfo/EscRow/HBox" unique_id=1461365566]
 layout_mode = 2
 theme_type_variation = &"DescLabel"
 text = "Duraklat / Oynanış"
 
-[node name="Footer" type="HBoxContainer" parent="Panel/VBox"]
+[node name="Footer" type="HBoxContainer" parent="Panel/VBox" unique_id=2125802644]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Hint" type="Label" parent="Panel/VBox/Footer"]
+[node name="Hint" type="Label" parent="Panel/VBox/Footer" unique_id=1503955201]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"DescLabel"
 text = "Değişiklikler anında uygulanır ve kaydedilir."
 
-[node name="DefaultsButton" type="Button" parent="Panel/VBox/Footer"]
+[node name="DefaultsButton" type="Button" parent="Panel/VBox/Footer" unique_id=603918769]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_default_cursor_shape = 2
 tooltip_text = "Görüntü ve oynanış ayarlarını varsayılana döndürür."
+mouse_default_cursor_shape = 2
 text = "VARSAYILANLAR"
 
-[node name="PauseActions" type="HBoxContainer" parent="Panel/VBox/Footer"]
+[node name="PauseActions" type="HBoxContainer" parent="Panel/VBox/Footer" unique_id=1630274312]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -996,19 +1039,19 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 12
 alignment = 2
 
-[node name="MainMenuButton" type="Button" parent="Panel/VBox/Footer/PauseActions"]
+[node name="MainMenuButton" type="Button" parent="Panel/VBox/Footer/PauseActions" unique_id=1231102373]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "ANA MENÜ"
 
-[node name="RestartButton" type="Button" parent="Panel/VBox/Footer/PauseActions"]
+[node name="RestartButton" type="Button" parent="Panel/VBox/Footer/PauseActions" unique_id=456941424]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_default_cursor_shape = 2
 text = "YENİDEN BAŞLA"
 
-[node name="ResumeButton" type="Button" parent="Panel/VBox/Footer/PauseActions"]
+[node name="ResumeButton" type="Button" parent="Panel/VBox/Footer/PauseActions" unique_id=2020103015]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_default_cursor_shape = 2

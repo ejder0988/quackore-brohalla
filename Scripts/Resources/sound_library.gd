@@ -85,7 +85,7 @@ extends Resource
 @export_group("Kan Sıçraması")
 ## Kan sıçradığında (her isabetli vuruşta) çalan ses.
 @export var blood_splash_sounds: Array[AudioStream] = []
-@export_range(-40.0, 12.0, 0.5) var blood_splash_volume_db: float = -6.0
+@export_range(-40.0, 12.0, 0.5) var blood_splash_volume_db: float = 3.0
 ## Öldürücü vuruşta kan sesine eklenen ekstra güç (dB).
 @export_range(0.0, 18.0, 0.5) var blood_splash_lethal_boost_db: float = 4.0
 @export_range(0.0, 0.4, 0.01) var blood_splash_pitch_variation: float = 0.12
@@ -105,7 +105,13 @@ extends Resource
 @export_group("Altın / Coin (Sağ Üst Popup)")
 ## Adam kazanınca sağ üstteki altın el animasyonu parladığında çalar. Boşsa eski prosedürel çan sesi çalar.
 @export var coin_gain_sounds: Array[AudioStream] = []
-@export_range(-40.0, 12.0, 0.5) var coin_gain_volume_db: float = -4.0
+@export_range(-40.0, 12.0, 0.5) var coin_gain_volume_db: float = 3.0
+## Oyuncu safına adam katıldığında çalan katılma sesinin seviyesi (dB). Coin sesini bastırmasın diye kısık.
+@export_range(-40.0, 12.0, 0.5) var recruit_player_volume_db: float = -5.0
+## Coin sesi çaldığı an, hâlâ çalan katılma sesi bu kadar kısılır (ducking) — iki ses birbirine karışmaz.
+@export_range(0.0, 30.0, 0.5) var coin_duck_recruit_db: float = 9.0
+## Kısma geçişinin süresi.
+@export_range(0.0, 0.5, 0.01, "suffix:sn") var coin_duck_fade_sec: float = 0.06
 @export_range(0.0, 0.4, 0.01) var coin_gain_pitch_variation: float = 0.04
 ## Art arda kazanılan her altında (combo) pitch bu kadar yükselir.
 @export_range(0.0, 0.2, 0.005) var coin_combo_pitch_step: float = 0.04

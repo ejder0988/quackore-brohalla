@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://ck31shwd45a5p"
+path="res://.godot/imported/draw a card.wav-5d69925a8c29e998852b52045dc8df98.sample"
+
+[deps]
+
+source_file="res://Sounds/draw a card.wav"
+dest_files=["res://.godot/imported/draw a card.wav-5d69925a8c29e998852b52045dc8df98.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

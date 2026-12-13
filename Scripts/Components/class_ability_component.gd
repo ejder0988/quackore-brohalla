@@ -531,7 +531,7 @@ func _do_king_decree(lvl: int) -> void:
 		var is_leader: bool = SquadManager.is_faction_leader_node(target)
 		if not is_leader and not h.is_invulnerable() and h.get_health_ratio() <= convert_ratio:
 			var old_faction: int = h.faction_id
-			SquadManager.notify_enemy_killed(target, old_faction, faction, true)
+			SquadManager.notify_enemy_killed(target, old_faction, faction, true, _player)
 			SquadManager.convert_unit(target, faction)
 			converted += 1
 			continue

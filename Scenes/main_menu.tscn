@@ -2,15 +2,17 @@
 
 [ext_resource type="Script" uid="uid://ckpjkqo10sml4" path="res://Scripts/UI/main_menu.gd" id="1_menu"]
 [ext_resource type="Theme" uid="uid://cxfstaljqbjb6" path="res://Resources/UI/main_menu_theme.tres" id="2_theme"]
-[ext_resource type="Texture2D" uid="uid://lfimp2w0qum7" path="res://Sprites/BUDget.png" id="10_budget"]
+[ext_resource type="Texture2D" uid="uid://q23jfwhki3xf" path="res://Sprites/mainmenu/gamename.png" id="4_trj04"]
+[ext_resource type="Texture2D" uid="uid://c2adap2rqux6c" path="res://Sprites/mainmenu/mainmenu background.png" id="8_yhxw7"]
 [ext_resource type="Script" uid="uid://cmrnrd4ytgueb" path="res://Scripts/UI/Menu/menu_nav_button.gd" id="11_nav"]
+[ext_resource type="Texture2D" uid="uid://dr24am3p7mnyb" path="res://Sprites/mainmenu/mans.png" id="13_5egv6"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/Menu/stats_window.tscn" id="14_stats"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/Menu/shop_window.tscn" id="15_shop"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/Menu/settings_window.tscn" id="16_settings"]
-
-[sub_resource type="AtlasTexture" id="gold_icon"]
-atlas = ExtResource("10_budget")
-region = Rect2(388, 4, 24, 24)
+[ext_resource type="PackedScene" uid="uid://c337jkqlwjlgy" path="res://Scenes/UI/Menu/settings_window.tscn" id="16_settings"]
+[ext_resource type="Texture2D" uid="uid://vsx518r45twq" path="res://Sprites/mainmenu/play.png" id="20_play"]
+[ext_resource type="Texture2D" uid="uid://csgqqudhc6ip5" path="res://Sprites/mainmenu/upgrade.png" id="21_upgrade"]
+[ext_resource type="Texture2D" uid="uid://dymtjjkst8mwv" path="res://Sprites/mainmenu/statistic.png" id="22_stat"]
+[ext_resource type="Texture2D" uid="uid://b5ypj3t2w3txm" path="res://Sprites/mainmenu/settings.png" id="23_settings"]
 
 [node name="MainMenu" type="Control" unique_id=435966601]
 layout_mode = 3
@@ -22,117 +24,35 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_menu")
 
-[node name="HBox" type="HBoxContainer" parent="." unique_id=717896203]
+[node name="Background" type="TextureRect" parent="." unique_id=826271889]
 layout_mode = 1
-anchors_preset = 1
-anchor_left = 1.0
+anchors_preset = 15
 anchor_right = 1.0
-offset_left = -380.0
-offset_top = 40.0
-offset_right = -56.0
-offset_bottom = 136.0
-grow_horizontal = 0
-theme_override_constants/separation = 14
-alignment = 2
-
-[node name="GoldIcon" type="TextureRect" parent="HBox" unique_id=1503817184]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(96, 96)
-layout_mode = 2
-mouse_filter = 2
-texture = SubResource("gold_icon")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="CurrencyLabel" type="Label" parent="HBox" unique_id=228745499]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(90, 0)
-layout_mode = 2
-theme_type_variation = &"ValueLabel"
-theme_override_font_sizes/font_size = 56
-text = "0"
-
-[node name="NavMenu" type="VBoxContainer" parent="." unique_id=1253118147]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 2
-anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 72.0
-offset_top = -440.0
-offset_right = 700.0
-offset_bottom = -64.0
-grow_vertical = 0
-theme_override_constants/separation = 4
-alignment = 2
+grow_horizontal = 2
+grow_vertical = 2
+texture = ExtResource("8_yhxw7")
 
-[node name="PlayButton" type="Button" parent="NavMenu" unique_id=794435928]
+[node name="GameName" type="TextureRect" parent="." unique_id=1426796850]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -410.0
+offset_top = 34.0
+offset_right = 364.0
+offset_bottom = 292.0
+grow_horizontal = 2
+texture = ExtResource("4_trj04")
+
+[node name="QuitButton" type="Button" parent="." unique_id=1746741985]
 unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"PlayButton"
-text = "OYNA"
-alignment = 0
-script = ExtResource("11_nav")
-
-[node name="Marker" type="ColorRect" parent="NavMenu/PlayButton" unique_id=1913801195]
+custom_minimum_size = Vector2(60, 60)
 layout_mode = 0
-offset_right = 20.0
-offset_bottom = 20.0
-mouse_filter = 2
-
-[node name="ShopButton" type="Button" parent="NavMenu" unique_id=276100633]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"NavButton"
-text = "GÜÇLENDİRMELER"
-alignment = 0
-script = ExtResource("11_nav")
-
-[node name="Marker" type="ColorRect" parent="NavMenu/ShopButton" unique_id=1581825908]
-layout_mode = 0
-offset_right = 14.0
-offset_bottom = 14.0
-mouse_filter = 2
-
-[node name="StatsButton" type="Button" parent="NavMenu" unique_id=60298195]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"NavButton"
-text = "İSTATİSTİKLER"
-alignment = 0
-script = ExtResource("11_nav")
-
-[node name="Marker" type="ColorRect" parent="NavMenu/StatsButton" unique_id=1635906578]
-layout_mode = 0
-offset_right = 14.0
-offset_bottom = 14.0
-mouse_filter = 2
-
-[node name="SettingsButton" type="Button" parent="NavMenu" unique_id=1205923990]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"NavButton"
-text = "AYARLAR"
-alignment = 0
-script = ExtResource("11_nav")
-
-[node name="Marker" type="ColorRect" parent="NavMenu/SettingsButton" unique_id=247316390]
-layout_mode = 0
-offset_right = 14.0
-offset_bottom = 14.0
-mouse_filter = 2
-
-[node name="QuitButton" type="Button" parent="NavMenu" unique_id=1746741985]
-unique_name_in_owner = true
-layout_mode = 2
+offset_left = 1680.0
+offset_top = 767.0
+offset_right = 1960.0
+offset_bottom = 1243.0
 size_flags_horizontal = 0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"NavButton"
@@ -140,11 +60,103 @@ text = "ÇIKIŞ"
 alignment = 0
 script = ExtResource("11_nav")
 
-[node name="Marker" type="ColorRect" parent="NavMenu/QuitButton" unique_id=96038914]
+[node name="NavMenu" type="HBoxContainer" parent="." unique_id=238373567]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -773.0
+offset_top = -270.0
+offset_right = 489.0
+offset_bottom = -74.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 4
+alignment = 2
+
+[node name="PlayButton" type="Button" parent="NavMenu" unique_id=794435928]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(240, 130)
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "OYNA"
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PlayButton"
+icon = ExtResource("20_play")
+alignment = 0
+expand_icon = true
+script = ExtResource("11_nav")
+
+[node name="StatsButton" type="Button" parent="NavMenu" unique_id=60298195]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(375, 130)
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "İSTATİSTİKLER"
+mouse_default_cursor_shape = 2
+theme_type_variation = &"NavButton"
+icon = ExtResource("22_stat")
+alignment = 0
+expand_icon = true
+script = ExtResource("11_nav")
+
+[node name="SettingsButton" type="Button" parent="NavMenu" unique_id=1205923990]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(205, 50)
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"NavButton"
+text = "
+"
+icon = ExtResource("23_settings")
+alignment = 0
+expand_icon = true
+script = ExtResource("11_nav")
+
+[node name="ShopButton" type="Button" parent="NavMenu" unique_id=276100633]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(430, 130)
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = "GÜÇLENDİRMELER"
+mouse_default_cursor_shape = 2
+theme_type_variation = &"NavButton"
+icon = ExtResource("21_upgrade")
+alignment = 0
+expand_icon = true
+script = ExtResource("11_nav")
+
+[node name="CurrencyLabel" type="Label" parent="." unique_id=228745499]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(90, 0)
 layout_mode = 0
-offset_right = 14.0
-offset_bottom = 14.0
-mouse_filter = 2
+offset_left = 1432.0
+offset_top = 283.0
+offset_right = 1522.0
+offset_bottom = 346.0
+theme_type_variation = &"ValueLabel"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 37
+text = "0"
+
+[node name="ManSprite" type="TextureRect" parent="." unique_id=540898479]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -368.0
+offset_top = -53.0
+offset_right = 356.28577
+offset_bottom = 454.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = ExtResource("13_5egv6")
 
 [node name="Windows" type="Control" parent="." unique_id=1336585394]
 layout_mode = 1
@@ -159,6 +171,8 @@ mouse_filter = 2
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
+theme = ExtResource("2_theme")
+card_style = null
 
 [node name="ShopWindow" parent="Windows" unique_id=1614715388 instance=ExtResource("15_shop")]
 unique_name_in_owner = true
@@ -169,3 +183,5 @@ layout_mode = 1
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
+theme = ExtResource("2_theme")
+row_style = null

@@ -21,6 +21,8 @@ signal unit_registered(faction_id: int, unit: Node3D)
 signal unit_unregistered(faction_id: int, unit: Node3D)
 signal unit_converted(unit: Node3D, old_faction_id: int, new_faction_id: int)
 signal enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: int, was_recruited: bool)
+## Öldürmeyi yapan beden biliniyorsa (asker başı seviye sayacı için) enemy_killed'dan hemen sonra yayılır.
+signal kill_credited(killer: Node3D, victim: Node3D, old_faction_id: int, killer_faction_id: int)
 signal attack_slot_released(attacker: Node3D)
 signal attack_slot_assigned(attacker: Node3D)
 signal focused_target_changed(faction_id: int, target: Node3D)
@@ -371,8 +373,10 @@ func convert_unit(unit: Node3D, new_faction_id: int) -> void:
 	unit_converted.emit(unit, old_faction_id, new_faction_id)
 
 
-func notify_enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: int, was_recruited: bool) -> void:
+func notify_enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: int, was_recruited: bool, killer: Node3D = null) -> void:
 	enemy_killed.emit(victim, old_faction_id, killer_faction_id, was_recruited)
+	if is_instance_valid(killer):
+		kill_credited.emit(killer, victim, old_faction_id, killer_faction_id)
 
 
 func promote_new_leader(faction_id: int, former_leader_pos: Vector3 = Vector3.ZERO) -> Node3D:

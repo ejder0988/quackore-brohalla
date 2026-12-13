@@ -351,8 +351,6 @@ func _is_owner_idle() -> bool:
 		return false
 	if Input.get_vector("move_left", "move_right", "move_up", "move_down") != Vector2.ZERO:
 		return false
-	if InputMap.has_action("jump") and Input.is_action_pressed("jump"):
-		return false
 	if _player.has_method("is_sense_idle") and not bool(_player.call("is_sense_idle")):
 		return false
 	return true

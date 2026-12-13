@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://wt0rtkc111ju"
+path="res://.godot/imported/aller şakk.wav-53b4395cc0c72035bdce78722c1ca820.sample"
+
+[deps]
+
+source_file="res://Sounds/aller şakk.wav"
+dest_files=["res://.godot/imported/aller şakk.wav-53b4395cc0c72035bdce78722c1ca820.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

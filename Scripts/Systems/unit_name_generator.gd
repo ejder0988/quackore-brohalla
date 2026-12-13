@@ -4,28 +4,32 @@ extends RefCounted
 ## Birimlere rastgele "Ad Soyad" verir (kill feed, ordu listesi ve hover paneli için).
 ## Oyuncunun ismi ayrı tutulur (Player.player_display_name); ileride isim değiştirme ekranı oraya yazabilir.
 
-const DEFAULT_PLAYER_NAME: String = "Player"
+const DEFAULT_PLAYER_NAME: String = "First Soul"
 
-const FIRST_NAMES: Array[String] = [
-	"Ali", "Aras", "Fatih", "Mehmet", "Ahmet", "Mustafa", "Emre", "Burak", "Kerem", "Cem",
-	"Murat", "Hakan", "Serkan", "Okan", "Tolga", "Volkan", "Kaan", "Baris", "Onur", "Deniz",
-	"Yusuf", "Ibrahim", "Halil", "Selim", "Kemal", "Orhan", "Tarik", "Ufuk", "Levent", "Sinan",
-	"Erdem", "Berk", "Arda", "Efe", "Mert", "Eren", "Batu", "Alp", "Tuna", "Koray",
-	"Ayse", "Zeynep", "Elif", "Merve", "Selin", "Ece", "Derya", "Esra", "Gizem", "Irmak",
-]
-
-const LAST_NAMES: Array[String] = [
-	"Yilmaz", "Topal", "Al", "Kaya", "Demir", "Sahin", "Celik", "Yildiz", "Aydin", "Ozturk",
-	"Arslan", "Dogan", "Kilic", "Aslan", "Cetin", "Kara", "Koc", "Kurt", "Ozdemir", "Simsek",
-	"Polat", "Erdogan", "Tekin", "Bulut", "Korkmaz", "Gunes", "Aksoy", "Tas", "Bozkurt", "Unal",
-	"Keskin", "Toprak", "Duman", "Sari", "Ates", "Yavuz", "Turan", "Karaca", "Bal", "Tunc",
+const names: Array[String] = [
+	"Turgut Alp Hoyrazlı", "Asilkan Kabasakal", "Nurettin Çiçekli", "Deniz Toprak",
+	"Egemen Ayvaz", "Ahmet Ata", "Kerem Koçak", "Ali Topal",
+	"Havoc", "PURP1LE", "Batuhan Ayhan", "Kerem Soybay",
+	"Ege Özdemir", "Deren Demirkan", "Belt bezcioğlu", "Mustafa tufan",
+	"Batuhan Meriç", "Mehmet enes", "Bengi Mutlu", "Ege Kesbiç",
+	"Arif Fırat Kayıs", "Hasna Yıldız", "Bora Mert Kalkan", "Kemal Efe Demir",
+	"Çağıl Cömert", "Furkan Süleyman Bozkurt", "Nina arzed", "Oğuz Doğmuş",
+	"Taha Yüksel", "Hamdi Yavuz", "Ege Şentuna", "Kerem Birdal",
+	"Aras Yılmaz", "Erşan Kuneri", "Egemen Efe Elikara", "Maksım Maınagashev",
+	"Oleg Naumov", "Aiexandra Onufriyeva", "Lızaveta Shmykava", "Bozhan Bozanoğlu",
+	"H. Efe Akbulut", "Kaan Bozkurt", "Recep Eren", "Loonalone",
+	"Saeed Aburahma", "Finlay Matthews", "Kadir Karbuz", "Arda Başkurt",
+	"Yiğit alpaslan", "Nazlı Nerih Kozan", "Biray Ezgi Atayeter", "Kenan Keskin",
+	"Cemal Gündoğdu", "Celal Arda Yıldırım", "Teoman Ayyıldız", "Erşah Solmaz",
+	"Alp Çetin", "Mert Şen", "Ali Yakar", "Emirhan Kırker",
+	"Furkan Kağan Yükseler", "Emre özaydın", "Ogün Foan", "Arteka",
+	"Barış Gök"
 ]
 
 
 static func random_name() -> String:
-	var first: String = FIRST_NAMES[randi() % FIRST_NAMES.size()]
-	var last: String = LAST_NAMES[randi() % LAST_NAMES.size()]
-	return "%s %s" % [first, last]
+	var name: String = names[randi() % names.size()]
+	return name
 
 
 ## Herhangi bir birimin (Player / Unit) gösterilecek adını döndürür.

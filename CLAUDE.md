@@ -15,13 +15,13 @@ There is no build system, linter or test suite. All work happens through the God
 - Each `.gd` has a sibling `.gd.uid`; scenes reference resources by `uid://`. When creating a script, Godot generates the `.uid` — don't hand-write UIDs into `.tscn` files unless necessary.
 - Heavy tuning lives in `@export` vars and `.tres` resources (classes, cards, materials), not constants. Prefer adding an export over hardcoding a number.
 - Physics layers: 1 = World, 2 = Units. Render layers: 1 terrain/static, 2 characters, 3 foliage/props.
-- Inputs: WASD move, Space jump, Shift block, Q `switch_control` (tap/hold toggles PIVOT mode).
+- Inputs: only WASD move and Q `switch_control` (attacks are automatic). Hold Q toggles INDIVIDUAL ↔ PIVOT; tap Q swaps squad member in INDIVIDUAL, cycles pivot camera zoom-out steps in PIVOT (`CameraRig.cycle_pivot_zoom`). Space is not a gameplay key, only a "skip scene" key (e.g. deathcam); the boot logo intro (`intro_logo.tscn`) is unskippable, the match-start camera tour can be skipped with Space.
 
 ## Architecture
 
 ### Autoloads (global singletons, see `project.godot`)
 - **SquadManager** (`Scripts/Systems/squad_manager.gd`) — the central hub. Owns `MatchState` (INTRO / PLAYING / LEVEL_UP / GAME_OVER), the faction registry (`FactionData`: leader, color, members), unit registration/conversion, leader promotion, the anti-dogpile attack-slot system, focus targets, and walkable-map queries. Faction IDs: `0` = neutral, `1` = player, `>1` = rival bots. Most cross-system communication goes through its signals (`enemy_killed`, `unit_converted`, `faction_eliminated`, `match_state_changed`, …).
-- **ProgressionManager** (`Scenes/Systems/progression_manager.tscn` → `progression_manager.gd`) — round timer, kill/recruit thresholds for evolution, class selection, build vs. general card phases, room modifiers, and all stat scaling multipliers (army, enemy, rival per-round via `RivalRoundScaling`). It constructs its UI (`ProgressionHUD`, `ClassSelectionUI`, `MutationSelectionUI`) in code with `.new()`.
+- **ProgressionManager** (`Scenes/Systems/progression_manager.tscn` → `progression_manager.gd`) — round bar (fills per unit recruited into the player squad, not by time; each squad member who kills/beats `kills_per_unit_level` (3) enemies during a bar — capped, no stockpiling — levels up once when the bar completes), class selection, build vs. general card phases, room modifiers, and all stat scaling multipliers (army, enemy, rival per-round via `RivalRoundScaling`). It constructs its UI (`ProgressionHUD`, `ClassSelectionUI`, `MutationSelectionUI`) in code with `.new()`.
 - **GameManager** (`Scripts/Systems/game_manager.gd`) — biome definitions (`BIOME_DEFS`: grassland → rainforest → desert → snow, mapped to `Scenes/game*.tscn`), scene transitions with fade, spawning `player.tscn` at each scene's `PlayerSpawn` marker, restart, game-over UI.
 - **AudioManager**, **PerformanceDebugOverlay**.
 - Other systems such as `CombatEffects` and `HitFeedbackController` are `class_name` classes used via static calls, not autoloads.

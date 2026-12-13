@@ -1,20 +1,25 @@
 class_name CameraRig
 extends Node3D
 
-@export_group("Yön Tuşları Ayarları")
-@export var rotation_speed_x: float = 90.0    # Sağ / Sol dönüş hızı (derece/saniye)
-@export var rotation_speed_y: float = 60.0    # Yukarı / Aşağı dönüş hızı (derece/saniye)
-@export var invert_arrow_x: bool = false      # Yön tuşları sağ/sol ters çevirme
-@export var invert_arrow_y: bool = false      # Yön tuşları yukarı/aşağı ters çevirme
+@export_group("Pivot Kamera Uzaklaştırma")
+## Pivot modunda Q'ya her tıklamada kamera bir kademe geri çekilir; son kademeden sonra ilk pozisyona döner.
+@export_range(1, 6, 1) var pivot_zoom_step_count: int = 3
+## Her kademede eklenen kamera boyutu (ortografik size; perspektifte geri çekilme mesafesi).
+@export_range(0.5, 20.0, 0.5) var pivot_zoom_size_step: float = 4.0
+## Kademeler arası geçiş süresi.
+@export_range(0.05, 1.5, 0.05, "suffix:sn") var pivot_zoom_duration: float = 0.35
+## Ortografikte her 1 birim size artışında kameranın kendi ekseninde ne kadar geri itileceği.
+## Kadrajı değiştirmez; en geri kademede zeminin near düzleminde kesilip altının görünmesini önler.
+@export_range(0.0, 4.0, 0.1) var pivot_zoom_ortho_pullback: float = 1.5
+## True: pivottan çıkıp tekrar girince kamera bırakılan kademeye geri gelir.
+@export var pivot_zoom_remember_level: bool = true
+## True: pivottan bireysel moda geçince kamera son uzaklığını korur (ilk pozisyona dönmez).
+@export var pivot_zoom_keep_in_individual: bool = true
 
-@export_group("Dikey Limitler (Yukarı / Aşağı)")
-@export_range(-89.0, 0.0) var min_pitch: float = -70.0  # En fazla ne kadar tepeden bakabilir
-@export_range(-89.0, 0.0) var max_pitch: float = -15.0  # En fazla ne kadar yere yaklaşabilir
-
-@export_group("Yatay Limitler (Sağ / Sol)")
-@export var limit_horizontal: bool = false    # True yaparsan 360 derece dönmez, sınırda durur
-@export var min_yaw: float = -45.0            # Sola en fazla gidebileceği açı
-@export var max_yaw: float = 135.0            # Sağa en fazla gidebileceği açı
+@export_group("Ses Dinleyicisi")
+## True: sesler kameradan değil, kameranın uzaklaştırılmamış (taban) konumundan dinlenir.
+## Pivot uzaklaştırmasında kamera geri çekilse de sesler kısılmaz/kesilmez.
+@export var audio_listener_ignore_pivot_zoom: bool = true
 
 @export_group("WASD Eğim (Tilt) Ayarları")
 @export var yaw_tilt_amount: float = 8.0      # A/D basıldığında sağa/sola kaç derece dönsün
@@ -79,6 +84,18 @@ var _zoom_punch_amount: float = 0.0
 var _zoom_punch_elapsed: float = 0.0
 var _zoom_punch_applied: float = 0.0
 
+# Pivot uzaklaştırması da zoom punch gibi yalnızca kendi payını ekler/çıkarır.
+var _pivot_zoom_level: int = 0
+var _pivot_zoom_active: bool = false
+var _pivot_zoom_current: float = 0.0
+var _pivot_zoom_applied: float = 0.0
+var _pivot_zoom_tween: Tween = null
+var _lighting_rig: LightingAtmosphere = null
+## Pivot uzaklaştırmasından etkilenmeyen ses dinleyicisi (kameranın taban konumunda durur).
+var _audio_listener: AudioListener3D = null
+## Uzaklaştırmasız kamera boyutu (ortografik size / perspektif z); ses menzili ölçeği için.
+var _base_zoom_extent: float = 1.0
+
 ## Hissetme modu (SenseFocusComponent) tarafından yazılan ek kadraj kayması (h_offset / v_offset).
 ## Sarsıntıyla toplanır; sarsıntı yokken doğrudan uygulanır.
 var sense_offset: Vector2 = Vector2.ZERO
@@ -90,6 +107,39 @@ func _ready() -> void:
 	base_yaw = rotation_degrees.y
 	base_pitch = pivot_x.rotation_degrees.x
 	_last_real_usec = Time.get_ticks_usec()
+	_setup_audio_listener()
+
+
+func _setup_audio_listener() -> void:
+	if not audio_listener_ignore_pivot_zoom or not is_instance_valid(camera_3d):
+		return
+	if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		_base_zoom_extent = maxf(0.5, camera_3d.size)
+	else:
+		_base_zoom_extent = maxf(0.5, absf(camera_3d.position.z))
+	_audio_listener = AudioListener3D.new()
+	_audio_listener.name = "AudioListener3D"
+	pivot_x.add_child(_audio_listener)
+	_sync_audio_listener()
+	_audio_listener.make_current()
+
+
+## Dinleyiciyi kameranın pivot uzaklaştırması çıkarılmış konumuna oturtur.
+func _sync_audio_listener() -> void:
+	if not is_instance_valid(_audio_listener) or not is_instance_valid(camera_3d):
+		return
+	var pullback: float = _pivot_zoom_applied
+	if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		pullback *= pivot_zoom_ortho_pullback
+	var t: Transform3D = camera_3d.transform
+	t.origin -= t.basis.z * pullback
+	_audio_listener.transform = t
+
+
+## Pivot uzaklaştırmasıyla görünen alanın taban kadraja oranı (1 = uzaklaştırma yok).
+## AudioManager uzak seslerin menzilini bununla büyütür.
+func get_audio_range_scale() -> float:
+	return maxf(1.0, (_base_zoom_extent + maxf(0.0, _pivot_zoom_applied)) / _base_zoom_extent)
 
 
 func _exit_tree() -> void:
@@ -245,7 +295,7 @@ func reset_screen_shake() -> void:
 		camera_3d.v_offset = sense_offset.y
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	var now_usec: int = Time.get_ticks_usec()
 	var unscaled_dt: float = clampf(float(now_usec - _last_real_usec) / 1_000_000.0, 0.0, 0.05)
 	_last_real_usec = now_usec
@@ -259,32 +309,21 @@ func _process(delta: float) -> void:
 	if _zoom_punch_active:
 		_update_zoom_punch(unscaled_dt)
 
+	_apply_pivot_zoom_offset()
+	_sync_audio_listener()
+
 	if not input_enabled:
 		rotation_degrees.y = base_yaw + tilt_yaw
 		pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch + sense_pitch_offset, -89.0, 0.0)
 		return
 
-	# 1. Yön tuşlarıyla ana açıyı (base) güncelle
-	var arrow_x: float = float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
-	var arrow_y: float = float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))
-
-	if arrow_x != 0.0:
-		var x_dir: float = 1.0 if invert_arrow_x else -1.0
-		base_yaw += arrow_x * rotation_speed_x * delta * x_dir
-		if limit_horizontal:
-			base_yaw = clampf(base_yaw, min_yaw, max_yaw)
-
-	if arrow_y != 0.0:
-		var y_dir: float = 1.0 if invert_arrow_y else -1.0
-		base_pitch = clampf(base_pitch + (arrow_y * rotation_speed_y * delta * y_dir), min_pitch, max_pitch)
-
-	# 2. WASD hareketiyle eğim (tilt) Tween'ini tetikle
+	# 1. WASD hareketiyle eğim (tilt) Tween'ini tetikle
 	var move_input: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if move_input != last_move_input:
 		last_move_input = move_input
 		_animate_camera_tilt(move_input)
 
-	# 3. Ana açı + eğim açısını birleştirip uygula
+	# 2. Ana açı + eğim açısını birleştirip uygula
 	rotation_degrees.y = base_yaw + tilt_yaw
 	pivot_x.rotation_degrees.x = clampf(base_pitch + tilt_pitch + sense_pitch_offset, -89.0, 0.0)
 
@@ -378,6 +417,78 @@ func _set_zoom_punch_offset(offset: float) -> void:
 	else:
 		camera_3d.position.z -= diff
 	_zoom_punch_applied = offset
+
+
+# --- Pivot Kamera Uzaklaştırma ------------------------------------------------
+
+## Pivot modunda Q tıklaması: bir kademe geri çekil; son kademeden sonra ilk pozisyona dön.
+func cycle_pivot_zoom() -> void:
+	_pivot_zoom_level = (_pivot_zoom_level + 1) % (pivot_zoom_step_count + 1)
+	if _pivot_zoom_active:
+		_tween_pivot_zoom_to(float(_pivot_zoom_level) * pivot_zoom_size_step)
+
+
+## Pivot moduna girerken/çıkarken çağrılır. pivot_zoom_keep_in_individual açıksa bireysel modda
+## kamera pivotta bırakılan uzaklıkta kalır; kapalıysa ilk pozisyona döner.
+## Pivota dönünce (pivot_zoom_remember_level açıksa) bırakılan kademeye geri gelir.
+func set_pivot_zoom_active(active: bool) -> void:
+	_pivot_zoom_active = active
+	if active and not pivot_zoom_remember_level:
+		_pivot_zoom_level = 0
+	var keep: bool = active or pivot_zoom_keep_in_individual
+	var target: float = float(_pivot_zoom_level) * pivot_zoom_size_step if keep else 0.0
+	_tween_pivot_zoom_to(target)
+
+
+func get_pivot_zoom_level() -> int:
+	return _pivot_zoom_level
+
+
+func _tween_pivot_zoom_to(target: float) -> void:
+	if _pivot_zoom_tween != null and _pivot_zoom_tween.is_valid():
+		_pivot_zoom_tween.kill()
+	if not is_inside_tree():
+		_pivot_zoom_current = target
+		return
+	_pivot_zoom_tween = create_tween().set_ignore_time_scale(true)
+	_pivot_zoom_tween.tween_property(self, "_pivot_zoom_current", target, pivot_zoom_duration) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _apply_pivot_zoom_offset() -> void:
+	if not is_instance_valid(camera_3d):
+		_pivot_zoom_applied = 0.0
+		return
+	var diff: float = _pivot_zoom_current - _pivot_zoom_applied
+	if absf(diff) < 0.00001:
+		return
+	if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		camera_3d.size = maxf(0.05, camera_3d.size + diff)
+		# Ortografikte geri çekilmek kadrajı değiştirmez; sadece büyüyen görüntünün alt kenarının
+		# zemin altına inip near düzleminde kesilmesini (yerin altını görmeyi) engeller.
+		camera_3d.position.z += diff * pivot_zoom_ortho_pullback
+		_sync_lighting_dof_offset(_pivot_zoom_current * pivot_zoom_ortho_pullback)
+	else:
+		camera_3d.position.z += diff
+		_sync_lighting_dof_offset(_pivot_zoom_current)
+	_pivot_zoom_applied = _pivot_zoom_current
+
+
+## Kamera geri itilince sahnedeki LightingAtmosphere'in DoF odağı da kaysın (yoksa her şey bulanıklaşır).
+func _sync_lighting_dof_offset(offset: float) -> void:
+	if not is_instance_valid(_lighting_rig):
+		var scene_root: Node = get_tree().current_scene if is_inside_tree() else null
+		if scene_root == null:
+			return
+		_lighting_rig = scene_root.get_node_or_null("LightingAtmosphere") as LightingAtmosphere
+		if _lighting_rig == null:
+			for child: Node in scene_root.get_children():
+				if child is LightingAtmosphere:
+					_lighting_rig = child as LightingAtmosphere
+					break
+		if _lighting_rig == null:
+			return
+	_lighting_rig.set_dof_focus_runtime_offset(offset)
 
 
 func _project_world_dir_to_camera_2d(world_dir: Vector3) -> Vector2:

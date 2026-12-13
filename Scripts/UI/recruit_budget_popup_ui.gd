@@ -21,6 +21,8 @@ const GOLD_FRAME: int = 10
 @export_range(0, 12, 1) var frame_inset: int = 4
 @export_range(0.0, 80.0, 1.0) var screen_margin: float = 22.0
 @export var gold_color: Color = Color(1.0, 0.82, 0.24, 1.0)
+## Toplam altın sayısının yazı rengi (HUD yazıları kırmızı).
+@export var total_text_color: Color = Color(1.0, 0.25, 0.25, 1.0)
 @export var play_chime: bool = true
 ## İkonun yanında toplam altın miktarını göster.
 @export var show_total: bool = true
@@ -48,7 +50,6 @@ var _coin_streak: int = 0
 
 var _frames: Array[AtlasTexture] = []
 var _panel: PanelContainer = null
-var _panel_style: StyleBoxFlat = null
 var _icon: TextureRect = null
 var _combo: Label = null
 var _total: Label = null
@@ -197,9 +198,6 @@ func _advance_frames(dt: float) -> void:
 
 func _on_flash() -> void:
 	_punch_control(_panel, 1.12)
-	_panel_style.border_color = Color(1.0, 1.0, 1.0, 1.0)
-	var tw: Tween = create_tween()
-	tw.tween_property(_panel_style, "border_color", gold_color, 0.35)
 	_burst_pixels(14, Color(1.0, 1.0, 1.0, 1.0))
 	if play_chime:
 		# Ses Kütüphanesi > "Altın / Coin" grubu; boşsa eski prosedürel çan.
@@ -303,18 +301,13 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "RecruitPopup"
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel_style = StyleBoxFlat.new()
-	_panel_style.bg_color = Color(0.10, 0.09, 0.13, 0.78)
-	_panel_style.border_color = gold_color
-	_panel_style.set_border_width_all(2)
-	_panel_style.set_corner_radius_all(6)
-	_panel_style.content_margin_left = card_padding
-	_panel_style.content_margin_right = card_padding + (10.0 if show_total else 0.0)
-	_panel_style.content_margin_top = card_padding
-	_panel_style.content_margin_bottom = card_padding
-	_panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
-	_panel_style.shadow_size = 5
-	_panel.add_theme_stylebox_override("panel", _panel_style)
+	# Kart arka planı yok: yalnızca ikon + düz yazı (boş stil, sadece iç boşluk).
+	var empty_style := StyleBoxEmpty.new()
+	empty_style.content_margin_left = card_padding
+	empty_style.content_margin_right = card_padding
+	empty_style.content_margin_top = card_padding
+	empty_style.content_margin_bottom = card_padding
+	_panel.add_theme_stylebox_override("panel", empty_style)
 	add_child(_panel)
 
 	# Kart: solda altın el ikonu, sağında toplam altın sayısı.
@@ -336,8 +329,8 @@ func _build_ui() -> void:
 	_total.visible = show_total
 	_total.add_theme_font_override("font", FONT)
 	_total.add_theme_font_size_override("font_size", total_font_size)
-	_total.add_theme_color_override("font_color", gold_color)
-	_total.add_theme_color_override("font_outline_color", Color(0.12, 0.07, 0.02, 1.0))
+	_total.add_theme_color_override("font_color", total_text_color)
+	_total.add_theme_color_override("font_outline_color", Color(0.12, 0.02, 0.03, 1.0))
 	_total.add_theme_constant_override("outline_size", 8)
 	_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_total.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -546,9 +539,6 @@ func _on_coin_arrived() -> void:
 	_coin_streak += 1
 	_burst_pixels(6, gold_color)
 	_punch_control(_icon, 1.18)
-	_panel_style.border_color = Color(1.0, 1.0, 0.9, 1.0)
-	var tw: Tween = create_tween().set_ignore_time_scale(true)
-	tw.tween_property(_panel_style, "border_color", gold_color, 0.25)
 	var played: bool = is_instance_valid(AudioManager) and AudioManager.play_coin_gain(_coin_streak)
 	if not played:
 		ProceduralSfx.play_ui(ProceduralSfx.get_pickup_pop(), -8.0, 0.05)

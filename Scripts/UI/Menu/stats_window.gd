@@ -3,6 +3,10 @@ extends MenuWindow
 
 ## İstatistikler penceresi: AchievementCatalog.STAT_SECTIONS bölümlerini kartlar halinde listeler.
 
+@export_group("Görünüm")
+## Koddan oluşturulan istatistik kartlarının paneli.
+@export var card_style: StyleBox
+
 @onready var _grid: GridContainer = %Grid
 @onready var _reset_button: Button = %ResetButton
 @onready var _summary: Label = %Summary
@@ -29,7 +33,8 @@ func _rebuild() -> void:
 		]
 	for section: Dictionary in AchievementCatalog.STAT_SECTIONS:
 		var panel := PanelContainer.new()
-		panel.theme_type_variation = &"CardPanel"
+		if card_style != null:
+			panel.add_theme_stylebox_override("panel", card_style)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_grid.add_child(panel)
 

@@ -128,7 +128,7 @@ func _build_ui() -> void:
 	right_vbox.add_child(stats_row)
 
 	_hp_label = _add_stat_chip(stats_row, _icon_heart, Color(1.0, 0.56, 0.60, 1.0))
-	_dmg_label = _add_stat_chip(stats_row, _icon_damage, Color(1.0, 0.84, 0.48, 1.0))
+	_dmg_label = _add_stat_chip(stats_row, _icon_damage, Color(1.0, 0.25, 0.25, 1.0))
 
 	_skills_row = HBoxContainer.new()
 	_skills_row.add_theme_constant_override("separation", 8)

@@ -90,8 +90,6 @@ script = ExtResource("11_dust")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.47, 0)
 layers = 2
 script = ExtResource("6_ring")
-inner_radius = 0.42
-outer_radius = 0.56
 
 [node name="FacingIndicator" type="MeshInstance3D" parent="." unique_id=1113672379]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.46, 0)

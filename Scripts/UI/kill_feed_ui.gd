@@ -1,11 +1,11 @@
 class_name KillFeedUI
 extends CanvasLayer
 
-## Sağ üstte kim kimi öldürdü akışı (sahne: Scenes/UI/kill_feed_ui.tscn).
+## Sağ altta kim kimi öldürdü akışı (sahne: Scenes/UI/kill_feed_ui.tscn).
+## Yeni satırlar en alttan girer, eskiler yukarı kayar.
 ## Akışın konumu/boyutu sahnedeki %Feed kutusundan, satır görünümü row_scene'den (kill_feed_row.tscn) gelir.
 ##  - Mezar taşı: normal ölüm, kuru kafa: bir fraksiyon lideri öldü.
-##  - Sarı el: kurban öldüren tarafa katıldı (recruit).
-## İsimler fraksiyon rengiyle yazılır. Oyuncunun kendi ölümü de akışa düşer.
+## İsimler: bizim taraf mavi, ölen kırmızı, bizim dışımızdaki öldüren beyaz. Oyuncunun kendi ölümü de akışa düşer.
 ##  - Oyuncunun kendi öldürmeleri altın çerçeveli, büyük, parlayarak girer ve daha uzun kalır.
 
 @export var row_scene: PackedScene = null
@@ -16,6 +16,14 @@ extends CanvasLayer
 @export_range(0.0, 300.0, 1.0) var slide_in_distance: float = 60.0
 @export_range(0.01, 1.0, 0.01, "suffix:sn") var slide_in_duration: float = 0.18
 @export var show_neutral_vs_neutral: bool = true
+
+@export_group("İsim Renkleri")
+## Bizim fraksiyonumuzdaki birimlerin ismi (öldüren de ölen de olsa).
+@export var our_name_color: Color = Color(0.35, 0.62, 1.0, 1.0)
+## Ölen (bizden olmayan) birimin ismi.
+@export var victim_name_color: Color = Color(1.0, 0.25, 0.25, 1.0)
+## Bizim dışımızdaki öldürenin ismi.
+@export var killer_name_color: Color = Color(1.0, 1.0, 1.0, 1.0)
 
 @export_group("Oyuncu Öldürmesi")
 ## Oyuncunun kendi öldürmeleri bu kadar daha uzun ekranda kalır.
@@ -132,13 +140,17 @@ func push_entry(victim: Node3D, victim_faction_id: int, killer: Node3D, killer_f
 	if row == null:
 		return
 	_feed.add_child(row)
+	var victim_ours: bool = victim_faction_id == SquadManager.PLAYER_FACTION_ID
+	var killer_ours: bool = killer_faction_id == SquadManager.PLAYER_FACTION_ID and is_instance_valid(killer)
 	row.setup(
 		victim,
 		HudIcons.readable_color(HudIcons.faction_color(victim_faction_id)),
 		killer,
 		HudIcons.readable_color(HudIcons.faction_color(killer_faction_id)),
 		was_recruited,
-		was_leader
+		was_leader,
+		our_name_color if victim_ours else victim_name_color,
+		our_name_color if killer_ours else killer_name_color
 	)
 	var is_player_kill: bool = killer is Player and victim != killer
 	if is_player_kill:

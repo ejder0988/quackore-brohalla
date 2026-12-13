@@ -1,0 +1,25 @@
+[gd_scene format=3 uid="uid://c244n128r6ec5"]
+
+[ext_resource type="Script" uid="uid://djh8md64gp0ra" path="res://Scripts/UI/round_timer_ui.gd" id="1_timer"]
+[ext_resource type="Texture2D" uid="uid://dj0470je17lqr" path="res://Sprites/512X64 LEVEL UPt.png" id="2_sheet"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_timer"]
+atlas = ExtResource("2_sheet")
+region = Rect2(0, 0, 512, 64)
+
+[node name="RoundTimerUI" type="CanvasLayer" unique_id=524077605]
+layer = 50
+script = ExtResource("1_timer")
+
+[node name="Sprite" type="TextureRect" parent="." unique_id=2034591303]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -1240.0
+offset_top = 3.0
+offset_right = 1236.6196
+offset_bottom = 280.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = SubResource("AtlasTexture_timer")
+expand_mode = 1

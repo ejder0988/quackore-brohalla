@@ -19,6 +19,8 @@ const DEFAULT_SKIP_FONT: Font = preload("res://Fonts/ka1.ttf")
 
 @export_group("Kamera Turu Ayarları")
 @export var play_intro_on_ready: bool = true
+## Maç başı kamera turu Space ile geçilebilir ("SPACE" yazısı görünür).
+## (Oyunun açılışındaki logo girişi ayrıdır ve geçilemez: IntroLogo.allow_skip.)
 @export var allow_skip_intro: bool = true
 @export var intro_pullout_duration: float = 2.6
 @export var intro_orbit_duration: float = 5.0
@@ -97,11 +99,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_event: InputEventKey = event as InputEventKey
 		if key_event.pressed and not key_event.echo:
-			var is_skip_key: bool = (
-				key_event.keycode == KEY_SPACE
-				or key_event.keycode == KEY_ENTER
-				or key_event.keycode == KEY_KP_ENTER
-			)
+			# Sahne geçme tuşu Space (oynanışta Space kullanılmaz).
+			var is_skip_key: bool = key_event.keycode == KEY_SPACE
 			if is_skip_key:
 				get_viewport().set_input_as_handled()
 				if _phase == IntroPhase.ORBIT:

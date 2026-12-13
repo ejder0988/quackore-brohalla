@@ -29,19 +29,17 @@ const SHADOW_PRESETS: Array[Vector2i] = [
 	Vector2i(2048, 2),
 ]
 ## Ayarlar panelinde yeniden atanabilen aksiyonlar (sırasıyla) ve görünen adları.
-const REBINDABLE_ACTIONS: Array[String] = ["move_up", "move_down", "move_left", "move_right", "jump", "block", "switch_control"]
+const REBINDABLE_ACTIONS: Array[String] = ["move_up", "move_down", "move_left", "move_right", "switch_control"]
 const ACTION_NAMES: Dictionary = {
 	"move_up": "İleri",
 	"move_down": "Geri",
 	"move_left": "Sol",
 	"move_right": "Sağ",
-	"jump": "Zıpla",
-	"block": "Blok",
 	"switch_control": "Kontrol Değiştir",
 }
 
 @export_group("Görüntü")
-@export var window_mode: WindowMode = WindowMode.WINDOWED
+@export var window_mode: WindowMode = WindowMode.FULLSCREEN
 @export_range(0, 3, 1) var resolution_index: int = 2
 @export var vsync: bool = true
 @export_range(0, 6, 1) var fps_limit_index: int = 0
@@ -206,7 +204,7 @@ func get_screen_shake_scale() -> float:
 
 ## Görüntü + oynanış ayarlarını varsayılana döndürür (ses ve tuşlar hariç).
 func reset_to_defaults() -> void:
-	window_mode = WindowMode.WINDOWED
+	window_mode = WindowMode.FULLSCREEN
 	resolution_index = 2
 	vsync = true
 	fps_limit_index = 0
@@ -292,6 +290,7 @@ func _get_action_physical_key(action: String) -> int:
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display", "window_mode", int(window_mode))
+	cfg.set_value("display", "fullscreen_default_applied", true)
 	cfg.set_value("display", "resolution_index", resolution_index)
 	cfg.set_value("display", "vsync", vsync)
 	cfg.set_value("display", "fps_limit_index", fps_limit_index)
@@ -316,6 +315,9 @@ func load_settings() -> bool:
 	if cfg.load(SETTINGS_PATH) != OK:
 		return false
 	window_mode = clampi(int(cfg.get_value("display", "window_mode", int(window_mode))), 0, 2) as WindowMode
+	# Eski kayıtlar pencereli varsayılanla kaydedildi; tam ekran varsayılanına bir kez geçir.
+	if not bool(cfg.get_value("display", "fullscreen_default_applied", false)):
+		window_mode = WindowMode.FULLSCREEN
 	resolution_index = clampi(int(cfg.get_value("display", "resolution_index", resolution_index)), 0, RESOLUTIONS.size() - 1)
 	vsync = bool(cfg.get_value("display", "vsync", vsync))
 	fps_limit_index = clampi(int(cfg.get_value("display", "fps_limit_index", fps_limit_index)), 0, FPS_LIMITS.size() - 1)

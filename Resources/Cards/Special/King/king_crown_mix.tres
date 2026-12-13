@@ -21,7 +21,7 @@ value = 5
 [sub_resource type="Resource" id="Effect_3"]
 script = ExtResource("2_effect")
 effect_type = 7
-value = 5
+value = 1.0
 is_nerf = true
 
 [resource]

@@ -32,26 +32,6 @@ var _is_glowing: bool = false
 var _glow_time: float = 0.0
 var _flash_tween: Tween = null
 
-# Üst-ortadaki süre animasyonu (dikey sprite sheet). Süreyle senkron, adım adım ilerler:
-# her adımda frames_per_step kare hızlıca oynar, sonra bir sonraki adım zamanına kadar bekler.
-var _timer_rect: TextureRect = null
-var _timer_atlas: AtlasTexture = null
-var _timer_frame_size: Vector2i = Vector2i(512, 64)
-var _timer_frame_count: int = 0
-var _timer_frames_per_step: int = 3
-var _timer_step_fps: float = 18.0
-var _timer_display_scale: float = 1.0
-var _timer_top_margin: float = 12.0
-var _timer_rise_distance: float = 140.0
-var _timer_rise_duration: float = 1.4
-var _timer_shown_frame: int = 0
-var _timer_target_frame: int = 0
-var _timer_frame_accum: float = 0.0
-var _timer_finish_requested: bool = false
-var _timer_rising: bool = false
-var _timer_waiting_reset: bool = false
-var _timer_rise_tween: Tween = null
-
 
 func _ready() -> void:
 	layer = 50
@@ -65,18 +45,18 @@ func _ready() -> void:
 	var vp: Viewport = get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_on_viewport_resized):
 		vp.size_changed.connect(_on_viewport_resized)
-	set_process(true)
+	set_process(false)
 
 
 func _on_viewport_resized() -> void:
 	_update_approach_positions(true)
-	_layout_round_timer()
 
 
 func _process(delta: float) -> void:
-	_tick_round_timer(delta)
+	if not is_instance_valid(_left_sprite) or not is_instance_valid(_right_sprite):
+		set_process(false)
+		return
 
-	var has_sides: bool = is_instance_valid(_left_sprite) and is_instance_valid(_right_sprite)
 	if _is_glowing:
 		_glow_time += delta * 5.0
 		var pulse: float = 0.5 + 0.5 * sin(_glow_time)
@@ -87,157 +67,13 @@ func _process(delta: float) -> void:
 			lerpf(1.0, _glow_color.b * boost, 0.55 + pulse * 0.35),
 			1.0
 		)
-		if has_sides:
-			_left_sprite.self_modulate = Color.WHITE if _left_glow_tex != null else glow_mod
-			_right_sprite.self_modulate = Color.WHITE if _right_glow_tex != null else glow_mod
-		if is_instance_valid(_timer_rect):
-			_timer_rect.self_modulate = glow_mod
-	elif _glow_time != 0.0:
-		_glow_time = 0.0
-		if has_sides:
-			_left_sprite.self_modulate = Color.WHITE
-			_right_sprite.self_modulate = Color.WHITE
-		if is_instance_valid(_timer_rect):
-			_timer_rect.self_modulate = Color.WHITE
-
-
-func configure_round_timer_sheet(
-	sheet: Texture2D,
-	frame_size: Vector2i,
-	frames_per_step: int,
-	step_fps: float,
-	display_scale: float,
-	top_margin: float,
-	rise_distance: float,
-	rise_duration: float
-) -> void:
-	_timer_frame_size = Vector2i(maxi(1, frame_size.x), maxi(1, frame_size.y))
-	_timer_frames_per_step = maxi(1, frames_per_step)
-	_timer_step_fps = maxf(1.0, step_fps)
-	_timer_display_scale = maxf(0.05, display_scale)
-	_timer_top_margin = top_margin
-	_timer_rise_distance = rise_distance
-	_timer_rise_duration = maxf(0.05, rise_duration)
-
-	if not is_instance_valid(_timer_rect):
-		_timer_rect = TextureRect.new()
-		_timer_rect.name = "RoundTimerSprite"
-		_timer_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_timer_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_timer_rect.stretch_mode = TextureRect.STRETCH_SCALE
-		add_child(_timer_rect)
-		move_child(_timer_rect, 0)
-
-	if sheet == null:
-		_timer_frame_count = 0
-		_timer_rect.visible = false
-		return
-
-	_timer_frame_count = maxi(1, floori(float(sheet.get_height()) / float(_timer_frame_size.y)))
-	_timer_atlas = AtlasTexture.new()
-	_timer_atlas.atlas = sheet
-	_timer_rect.texture = _timer_atlas
-	_timer_rect.visible = true
-	_timer_shown_frame = mini(_timer_shown_frame, _timer_frame_count - 1)
-	_timer_target_frame = mini(_timer_target_frame, _timer_frame_count - 1)
-	_apply_round_timer_frame()
-	_layout_round_timer()
-
-
-func _apply_round_timer_frame() -> void:
-	if _timer_atlas == null:
-		return
-	_timer_atlas.region = Rect2(
-		0.0,
-		float(_timer_shown_frame * _timer_frame_size.y),
-		float(_timer_frame_size.x),
-		float(_timer_frame_size.y)
-	)
-
-
-func _layout_round_timer() -> void:
-	if not is_instance_valid(_timer_rect):
-		return
-	var vp: Viewport = get_viewport()
-	if vp == null:
-		return
-	var vp_w: float = maxf(1.0, vp.get_visible_rect().size.x)
-	var size := Vector2(_timer_frame_size) * _timer_display_scale
-	# Dar ekranlarda taşmasın: oranı koruyarak küçült.
-	var max_w: float = vp_w * 0.94
-	if size.x > max_w:
-		size *= max_w / size.x
-	_timer_rect.size = size
-	_timer_rect.custom_minimum_size = size
-	if not _timer_rising:
-		_timer_rect.position = Vector2((vp_w - size.x) * 0.5, _timer_top_margin)
-
-
-## Süre ilerlemesini (0..1) adım-hizalı hedef kareye çevirir. Son adım tam süre bittiğinde son kareye ulaşır.
-func _compute_round_timer_target(progress: float) -> int:
-	if _timer_frame_count <= 1:
-		return 0
-	var last: int = _timer_frame_count - 1
-	var step_count: int = ceili(float(last) / float(_timer_frames_per_step))
-	var step_idx: int = clampi(floori(progress * float(step_count) + 0.0001), 0, step_count)
-	return mini(last, step_idx * _timer_frames_per_step)
-
-
-func _tick_round_timer(delta: float) -> void:
-	if not is_instance_valid(_timer_rect) or _timer_frame_count <= 0 or _timer_rising:
-		return
-	var interval: float = 1.0 / _timer_step_fps
-	var target: int = _timer_target_frame
-	if _timer_finish_requested:
-		target = _timer_frame_count - 1
-
-	if target < _timer_shown_frame:
-		# Yeni el başladı / süre geri sarıldı: anında başa dön.
-		_timer_shown_frame = target
-		_timer_frame_accum = interval
-		_apply_round_timer_frame()
-	elif target > _timer_shown_frame:
-		_timer_frame_accum += delta
-		var changed: bool = false
-		while _timer_frame_accum >= interval and _timer_shown_frame < target:
-			_timer_frame_accum -= interval
-			_timer_shown_frame += 1
-			changed = true
-		if changed:
-			_apply_round_timer_frame()
+		_left_sprite.self_modulate = Color.WHITE if _left_glow_tex != null else glow_mod
+		_right_sprite.self_modulate = Color.WHITE if _right_glow_tex != null else glow_mod
 	else:
-		# Adım tamamlandı; bir sonraki adımın ilk karesi beklemeden oynasın.
-		_timer_frame_accum = interval
-
-	if _timer_finish_requested and _timer_shown_frame >= _timer_frame_count - 1:
-		_start_round_timer_rise()
-
-
-## Süre bitti: animasyon döngüye girmez, yavaşça yukarı süzülür, sonra ilk pozisyonuna ışınlanır.
-func _start_round_timer_rise() -> void:
-	_timer_finish_requested = false
-	_timer_rising = true
-	if _timer_rise_tween != null and _timer_rise_tween.is_valid():
-		_timer_rise_tween.kill()
-	var start_y: float = _timer_rect.position.y
-	_timer_rise_tween = create_tween().set_parallel(true)
-	_timer_rise_tween.tween_property(_timer_rect, "position:y", start_y - _timer_rise_distance, _timer_rise_duration) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_timer_rise_tween.tween_property(_timer_rect, "modulate:a", 0.0, _timer_rise_duration) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_timer_rise_tween.chain().tween_callback(_reset_round_timer_sprite)
-
-
-func _reset_round_timer_sprite() -> void:
-	_timer_rising = false
-	_timer_waiting_reset = true
-	_timer_shown_frame = 0
-	_timer_target_frame = 0
-	_timer_frame_accum = 1.0 / _timer_step_fps
-	_apply_round_timer_frame()
-	if is_instance_valid(_timer_rect):
-		_timer_rect.modulate.a = 1.0
-	_layout_round_timer()
+		_glow_time = 0.0
+		_left_sprite.self_modulate = Color.WHITE
+		_right_sprite.self_modulate = Color.WHITE
+		set_process(false)
 
 
 func configure_approach_sprites(
@@ -274,22 +110,23 @@ func update_round_timer(
 	is_glowing: bool
 ) -> void:
 	_progress = clampf(progress, 0.0, 1.0)
-	# Işınlandıktan sonra yeni el başlayana kadar (süre sıfırlanana dek) ilk karede bekle.
-	if _timer_waiting_reset and _progress < 0.999:
-		_timer_waiting_reset = false
-	if not _timer_waiting_reset:
-		_timer_target_frame = _compute_round_timer_target(_progress)
 	var glow_changed: bool = (_is_glowing != is_glowing)
 	_is_glowing = is_glowing
 	if glow_changed:
 		_apply_sprite_textures()
+		if _is_glowing:
+			set_process(true)
+		else:
+			_glow_time = 0.0
+			if is_instance_valid(_left_sprite):
+				_left_sprite.self_modulate = Color.WHITE
+			if is_instance_valid(_right_sprite):
+				_right_sprite.self_modulate = Color.WHITE
+			set_process(false)
 	_update_approach_positions(false)
 
 
 func play_meeting_flash() -> void:
-	# Süre animasyonu: kalan kareleri bitir, ardından yukarı süzülsün.
-	if is_instance_valid(_timer_rect) and _timer_frame_count > 0 and not _timer_rising:
-		_timer_finish_requested = true
 	if not is_instance_valid(_left_sprite) or not is_instance_valid(_right_sprite):
 		return
 	if _flash_tween != null and _flash_tween.is_valid():

@@ -1,12 +1,21 @@
 [gd_resource type="Resource" script_class="SoundLibrary" format=3 uid="uid://dh5cp77x77hoj"]
 
+[ext_resource type="AudioStream" uid="uid://cldkd6son45mj" path="res://Sounds/gore1.wav" id="1_fa3a5"]
 [ext_resource type="Script" uid="uid://dh6m2p4febal0" path="res://Scripts/Resources/sound_library.gd" id="1_lib"]
+[ext_resource type="AudioStream" uid="uid://n03iu823no7t" path="res://Sounds/blood splash.wav" id="1_og27d"]
+[ext_resource type="AudioStream" uid="uid://cakd0j6weu28u" path="res://Sounds/coin.wav" id="2_3hd6s"]
+[ext_resource type="AudioStream" uid="uid://ck31shwd45a5p" path="res://Sounds/draw a card.wav" id="2_26wlh"]
 [ext_resource type="AudioStream" uid="uid://ct0dt4gs1biyw" path="res://Sounds/kumda zıp 1.wav" id="2_kocfu"]
+[ext_resource type="AudioStream" uid="uid://qbh34m08a8xg" path="res://Sounds/çalı.wav" id="2_kybyn"]
+[ext_resource type="AudioStream" uid="uid://bpasbb4vi0686" path="res://Sounds/gore2.wav" id="2_obpqh"]
 [ext_resource type="AudioStream" uid="uid://8167tvwex4px" path="res://Sounds/whoosh.mp3" id="2_whoosh"]
 [ext_resource type="AudioStream" uid="uid://b5rer74hkddim" path="res://Sounds/kumda zıp 2.wav" id="3_f4mce"]
 [ext_resource type="AudioStream" uid="uid://4bxn8del7hjb" path="res://Sounds/hitting object.wav" id="3_prop_hit"]
 [ext_resource type="AudioStream" uid="uid://bm51o38p2gnvh" path="res://Sounds/broke object.mp3" id="3_s8cjb"]
+[ext_resource type="AudioStream" uid="uid://ck6oi6h2und6n" path="res://Sounds/gore3.wav" id="3_yqc8n"]
 [ext_resource type="AudioStream" uid="uid://dtatjqm24qli4" path="res://Sounds/kumda zıp 3.wav" id="4_oocek"]
+[ext_resource type="AudioStream" uid="uid://cvtwc7gnnnxtd" path="res://Sounds/gameover.wav" id="6_26wlh"]
+[ext_resource type="AudioStream" uid="uid://doyriol64sh7h" path="res://Sounds/level up.wav" id="10_og27d"]
 
 [resource]
 script = ExtResource("1_lib")
@@ -17,3 +26,10 @@ prop_hit_sounds = Array[AudioStream]([ExtResource("3_prop_hit")])
 prop_hit_volume_db = 12.0
 prop_break_sounds = Array[AudioStream]([ExtResource("3_s8cjb")])
 prop_break_volume_db = 12.0
+bush_rustle_sounds = Array[AudioStream]([ExtResource("2_kybyn")])
+round_end_sounds = Array[AudioStream]([ExtResource("10_og27d")])
+card_select_sounds = Array[AudioStream]([ExtResource("2_26wlh")])
+gore_burst_sounds = Array[AudioStream]([ExtResource("1_fa3a5"), ExtResource("2_obpqh"), ExtResource("3_yqc8n")])
+blood_splash_sounds = Array[AudioStream]([ExtResource("1_og27d")])
+killing_blow_sounds = Array[AudioStream]([ExtResource("6_26wlh")])
+coin_gain_sounds = Array[AudioStream]([ExtResource("2_3hd6s")])

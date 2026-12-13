@@ -19,6 +19,10 @@ const GUIDE_TAB: String = "OYNANIŞ"
 ## Sekmede gösterilen bilgiler. Düzenlemek için Resources/UI/gameplay_guide.tres dosyasını aç.
 @export var gameplay_guide: GameplayGuide = preload("res://Resources/UI/gameplay_guide.tres")
 
+@export_group("Görünüm")
+## Koddan oluşturulan rehber satırlarının paneli (sahnedeki satırlarla aynı stil).
+@export var row_style: StyleBox
+
 @onready var _tabs: TabContainer = %Tabs
 @onready var _title: Label = %Title
 @onready var _guide_list: VBoxContainer = %GuideList
@@ -238,7 +242,7 @@ func _begin_rebind(b: Button) -> void:
 	_sync_bindings()
 	_waiting_button = b
 	b.text = "TUŞA BAS..."
-	b.add_theme_color_override("font_color", Color(1.0, 0.82, 0.29, 1.0))
+	b.add_theme_color_override("font_color", Color.YELLOW)
 
 
 func _cancel_rebind() -> void:
@@ -307,6 +311,8 @@ func _build_guide() -> void:
 
 func _make_guide_row(e: GameplayGuideEntry) -> Control:
 	var row := PanelContainer.new()
+	if row_style != null:
+		row.add_theme_stylebox_override("panel", row_style)
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 18)
 	row.add_child(hbox)
@@ -343,8 +349,8 @@ func _make_guide_row(e: GameplayGuideEntry) -> Control:
 		body.scroll_active = false
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.mouse_filter = Control.MOUSE_FILTER_PASS
-		body.add_theme_color_override("default_color", get_theme_color(&"font_color", &"DescLabel"))
-		body.add_theme_font_size_override("normal_font_size", get_theme_font_size(&"font_size", &"DescLabel"))
+		body.add_theme_color_override("default_color", Color(0.75, 0.75, 0.75))
+		body.add_theme_font_size_override("normal_font_size", 14)
 		body.text = e.body
 		texts.add_child(body)
 	return row

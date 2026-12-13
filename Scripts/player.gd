@@ -7,6 +7,8 @@ enum ControlMode {
 }
 
 const DEFAULT_UNIT_SCENE: PackedScene = preload("res://Scenes/unit.tscn")
+const ModeToastUIScript = preload("res://Scripts/UI/mode_toast_ui.gd")
+const ControlsTutorialUIScript = preload("res://Scripts/UI/controls_tutorial_ui.gd")
 
 signal game_over()
 signal leader_transferred(new_position: Vector3, remaining_members: int)
@@ -22,7 +24,7 @@ signal controlled_body_changed()
 @export var body_index: int = 0
 @export var stats: UnitStats = null
 ## Kill feed ve HUD'da görünen oyuncu adı (ileride isim değiştirme ekranı buraya yazar).
-@export var player_display_name: String = "Player"
+@export var player_display_name: String = "First Soul"
 
 @export_group("Savaş ve Geri Bildirim")
 @export var show_facing_indicator: bool = true
@@ -69,18 +71,6 @@ signal controlled_body_changed()
 @export_range(0.15, 1.0, 0.05, "suffix:sn") var mode_switch_hold_duration: float = 0.32
 @export_range(0.0, 0.5, 0.02, "suffix:sn") var camera_swap_glide_duration: float = 0.18
 @export var pivot_move_speed_multiplier: float = 1.0
-
-@export_group("Kemik Kırılması")
-@export var enable_bone_fracture: bool = true
-## Düşmandan hasar alınan her darbede kemiğin kırılma şansı (%).
-@export_range(0.0, 100.0, 0.5, "suffix:%") var bone_fracture_chance_pct: float = 8.0
-## Kırıkken hareket hızı çarpanı.
-@export_range(0.1, 1.0, 0.05) var bone_fracture_speed_multiplier: float = 0.5
-## Kendiliğinden iyileşme süresi (0 = sadece can tamamen dolunca, ör. elma ile).
-@export_range(0.0, 120.0, 1.0, "suffix:sn") var bone_fracture_duration: float = 15.0
-## Can tamamen dolunca (elma vb.) kırık hemen iyileşir.
-@export var bone_fracture_heals_on_full_hp: bool = true
-@export var bone_fracture_icon: Texture2D = preload("res://Resources/Icons/icon_oneshot.tres")
 
 @export_group("Ölüm Kamerası (Deathcam)")
 @export var enable_death_cam: bool = true
@@ -150,10 +140,6 @@ var _transfer_target_pos: Vector3 = Vector3.ZERO
 var _transfer_elapsed: float = 0.0
 var _transfer_duration: float = 0.45
 var _transfer_orb: MeshInstance3D = null
-var _bone_fracture_timer: float = 0.0
-var _is_bone_fractured: bool = false
-var _bone_fracture_sprite: Sprite3D = null
-var _bone_fracture_anim_t: float = 0.0
 
 
 func _ready() -> void:
@@ -221,6 +207,16 @@ func _ready() -> void:
 	_setup_focus_command()
 	_ensure_class_ability()
 	_ensure_sense_focus()
+	_setup_control_hint_ui()
+
+
+## Mod yazısı (Q basılı tutunca) + ilk açılışta bir kez gösterilen WASD/Q öğreticisi.
+func _setup_control_hint_ui() -> void:
+	var toast := ModeToastUIScript.new()
+	toast.name = "ModeToastUI"
+	add_child(toast)
+	control_mode_changed.connect(toast.show_mode)
+	ControlsTutorialUIScript.show_if_needed(self)
 
 
 func _ensure_class_ability() -> void:
@@ -374,6 +370,8 @@ func set_evolution_glow(active: bool, glow_color: Color = Color(1.0, 0.88, 0.30,
 func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int = 1) -> void:
 	if profile == null:
 		return
+	if is_instance_valid(faction_ring):
+		faction_ring.set_class_type(profile.class_type)
 	if is_instance_valid(melee_combat_component):
 		melee_combat_component.apply_class_profile(profile, p_class_level)
 		if is_instance_valid(ProgressionManager):
@@ -472,7 +470,7 @@ func _process(delta: float) -> void:
 			outline_sync.set_outline_width(player_outline_width + 0.10 + pulse * 0.15)
 			outline_sync.sync_outline()
 		if is_instance_valid(faction_ring):
-			faction_ring.set_faction_color(faction_color.lerp(_evolution_glow_color, 0.45 + pulse * 0.45))
+			faction_ring.set_glow(_evolution_glow_color, 0.45 + pulse * 0.45)
 
 	if not enable_mouse_focus_command:
 		_is_focus_drag_held = false
@@ -642,6 +640,12 @@ func get_faction_id() -> int:
 	return faction_id
 
 
+func get_class_type() -> UnitClassProfile.UnitClassType:
+	if starting_class_profile != null:
+		return starting_class_profile.class_type
+	return UnitClassProfile.UnitClassType.SMALL
+
+
 func get_power_weight() -> float:
 	if starting_class_profile != null:
 		return starting_class_profile.power_weight * (1.0 + 0.12 * float(class_level - 1))
@@ -808,16 +812,10 @@ func _physics_process(delta: float) -> void:
 			class_ability.post_move()
 			return
 
-	# İsteğe bağlı manuel blok (Shift)
-	var manual_block_held: bool = InputMap.has_action("block") and Input.is_action_pressed("block")
-	melee_combat_component.set_manual_blocking(manual_block_held)
+	# Manuel blok yok (sadece WASD + Q); savunma otomatik.
+	melee_combat_component.set_manual_blocking(false)
 
 	var effective_speed: float = speed * stats.move_speed_multiplier
-	_tick_bone_fracture(delta)
-	if _is_bone_fractured:
-		effective_speed *= bone_fracture_speed_multiplier
-	if melee_combat_component.is_manual_blocking:
-		effective_speed *= 0.55
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector3.ZERO, knockback_decay * delta)
 
@@ -849,84 +847,12 @@ func _on_damaged(amount: float, _current_hp: float, _max_hp: float) -> void:
 	_record_damage_event(amount, health_component.last_attacker)
 	if is_pivot_mode():
 		return
-	_try_bone_fracture(amount)
 	if melee_combat_component.last_melee_feedback_frame != Engine.get_physics_frames():
 		body_visual.play_hit_flash()
 
 
 func _on_health_changed(current_hp: float, max_hp: float) -> void:
 	health_bar_3d.update_health(current_hp, max_hp)
-	if _is_bone_fractured and bone_fracture_heals_on_full_hp and max_hp > 0.0 and current_hp >= max_hp - 0.01:
-		_heal_bone_fracture(true)
-
-
-# --- Kemik Kırılması -------------------------------------------------------------
-
-func is_bone_fractured() -> bool:
-	return _is_bone_fractured
-
-
-func _try_bone_fracture(amount: float) -> void:
-	if not enable_bone_fracture or _is_bone_fractured or amount <= 0.0 or is_game_over:
-		return
-	if health_component.current_hp <= 0.0:
-		return
-	if randf() * 100.0 >= bone_fracture_chance_pct:
-		return
-	_is_bone_fractured = true
-	_bone_fracture_timer = bone_fracture_duration
-	_bone_fracture_anim_t = 0.0
-	_ensure_bone_fracture_sprite()
-	if is_instance_valid(_bone_fracture_sprite):
-		_bone_fracture_sprite.visible = true
-	var parent_node: Node = get_parent()
-	if parent_node != null:
-		FloatingText3D.spawn(parent_node, global_position + Vector3(0.0, 2.0, 0.0), "KEMİK KIRILDI!", Color(1.0, 0.35, 0.3, 1.0), 40, 1.0, 1.1)
-	ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(false), global_position, -2.0, 0.1)
-
-
-func _heal_bone_fracture(show_feedback: bool) -> void:
-	if not _is_bone_fractured:
-		return
-	_is_bone_fractured = false
-	_bone_fracture_timer = 0.0
-	if is_instance_valid(_bone_fracture_sprite):
-		_bone_fracture_sprite.visible = false
-	if show_feedback and is_inside_tree() and get_parent() != null:
-		FloatingText3D.spawn(get_parent(), global_position + Vector3(0.0, 2.0, 0.0), "İYİLEŞTİ", Color(0.45, 1.0, 0.5, 1.0), 34, 0.9, 0.9)
-
-
-func _tick_bone_fracture(delta: float) -> void:
-	if not _is_bone_fractured:
-		return
-	if bone_fracture_duration > 0.0:
-		_bone_fracture_timer -= delta
-		if _bone_fracture_timer <= 0.0:
-			_heal_bone_fracture(true)
-			return
-	# Kafanın üstündeki kırık kemik ikonu hafifçe nabız atar.
-	if is_instance_valid(_bone_fracture_sprite):
-		_bone_fracture_anim_t += delta
-		var s: float = 1.0 + sin(_bone_fracture_anim_t * 6.0) * 0.12
-		_bone_fracture_sprite.scale = Vector3(s, s, s)
-
-
-func _ensure_bone_fracture_sprite() -> void:
-	if is_instance_valid(_bone_fracture_sprite) or bone_fracture_icon == null:
-		return
-	_bone_fracture_sprite = Sprite3D.new()
-	_bone_fracture_sprite.name = "BoneFractureIcon"
-	_bone_fracture_sprite.texture = bone_fracture_icon
-	_bone_fracture_sprite.pixel_size = 0.045
-	_bone_fracture_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_bone_fracture_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	_bone_fracture_sprite.no_depth_test = true
-	_bone_fracture_sprite.render_priority = 10
-	_bone_fracture_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_bone_fracture_sprite.layers = 2
-	_bone_fracture_sprite.visible = false
-	add_child(_bone_fracture_sprite)
-	_bone_fracture_sprite.position = Vector3(0.0, 2.45, 0.0)
 
 
 func _on_died(_victim: Node3D, killer: Node3D, _killer_faction_id: int) -> void:
@@ -1241,13 +1167,21 @@ func _tick_switch_control_hold(delta: float) -> void:
 			_toggle_control_mode()
 
 
+## Q tıklaması: bireyselde sıradaki askere geç, pivotta kamerayı bir kademe geri çek
+## (son kademeden sonra ilk pozisyona döner). Q basılı tutmak modlar arasında geçiş yapar.
 func _handle_q_released() -> void:
-	var should_tap_swap: bool = _q_held and not _q_hold_triggered and control_mode == ControlMode.INDIVIDUAL
+	var was_tap: bool = _q_held and not _q_hold_triggered
 	_q_held = false
 	_q_hold_timer = 0.0
 	_q_hold_triggered = false
-	if should_tap_swap and not is_game_over and not _is_transferring_leader and SquadManager.is_gameplay_active():
+	if not was_tap or is_game_over or _is_transferring_leader or not SquadManager.is_gameplay_active():
+		return
+	if control_mode == ControlMode.INDIVIDUAL:
 		_try_swap_to_next_squad_member()
+	else:
+		var rig: CameraRig = camera_pivot_y as CameraRig
+		if rig != null:
+			rig.cycle_pivot_zoom()
 
 
 func _toggle_control_mode() -> void:
@@ -1274,6 +1208,7 @@ func _enter_pivot_mode() -> void:
 	SquadManager.clear_attack_slots_targeting(self)
 	SquadManager.mark_combatants_dirty()
 	_sync_controlled_body()
+	_set_camera_pivot_zoom(true)
 	_is_switching_control = false
 	control_mode_changed.emit(true)
 
@@ -1327,6 +1262,7 @@ func _exit_pivot_mode() -> void:
 
 	SquadManager.mark_combatants_dirty()
 	_start_camera_glide(old_cam_pos)
+	_set_camera_pivot_zoom(false)
 	body_visual.play_transfer_pop(faction_color)
 	faction_ring.play_pulse()
 	if is_instance_valid(step_dust):
@@ -1334,6 +1270,12 @@ func _exit_pivot_mode() -> void:
 
 	_is_switching_control = false
 	control_mode_changed.emit(false)
+
+
+func _set_camera_pivot_zoom(active: bool) -> void:
+	var rig: CameraRig = camera_pivot_y as CameraRig
+	if rig != null:
+		rig.set_pivot_zoom_active(active)
 
 
 func _try_swap_to_next_squad_member() -> void:
@@ -1453,7 +1395,6 @@ func _spawn_follower_from_current_body() -> Unit:
 
 func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	_cancel_class_ability()
-	_heal_bone_fracture(false)  # Kırık eski bedende kalır; yeni beden sağlam gelir.
 	var target_pos: Vector3 = target_unit.global_position
 	var target_facing: Vector3 = facing_dir
 	if target_unit.get("facing_dir") is Vector3:

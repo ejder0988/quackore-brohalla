@@ -440,6 +440,55 @@ enum SunCycleMode {
 		if is_node_ready():
 			_apply_fog()
 
+## Duman görünümü: preset sis rengini mat, hafif gri-beyaz bir tona çeker (0 = preset rengi).
+@export_range(0.0, 1.0, 0.01) var fog_smoke_tint: float = 0.55:
+	set(value):
+		fog_smoke_tint = value
+		if is_node_ready():
+			_apply_fog()
+
+## Dumanın tonu (parlamaması için saf beyaz değil, hafif gri).
+@export var fog_smoke_color: Color = Color("#D9DDE0"):
+	set(value):
+		fog_smoke_color = value
+		if is_node_ready():
+			_apply_fog()
+
+## Sis ışık enerjisi (1 altı = mat, parlamayan duman).
+@export_range(0.3, 1.5, 0.05) var fog_smoke_energy: float = 0.8:
+	set(value):
+		fog_smoke_energy = value
+		if is_node_ready():
+			_apply_fog()
+
+## Güneş saçılımı çarpanı (düşük = sisin güneş yönünde parlaması azalır).
+@export_range(0.0, 1.0, 0.05) var fog_smoke_scatter_scale: float = 0.25:
+	set(value):
+		fog_smoke_scatter_scale = value
+		if is_node_ready():
+			_apply_fog()
+
+## Derinlik sisi yoğunluk çarpanı.
+@export_range(0.5, 3.0, 0.05) var fog_smoke_density_boost: float = 1.3:
+	set(value):
+		fog_smoke_density_boost = value
+		if is_node_ready():
+			_apply_fog()
+
+## Yerde süzülen yükseklik sisi çarpanı (duman katmanı hissi).
+@export_range(0.5, 5.0, 0.1) var fog_smoke_height_boost: float = 2.5:
+	set(value):
+		fog_smoke_height_boost = value
+		if is_node_ready():
+			_apply_fog()
+
+## Sis eğrisi çarpanı (<1 = sis yakında da yumuşakça birikir, duvar gibi değil).
+@export_range(0.3, 1.5, 0.05) var fog_smoke_curve_scale: float = 0.7:
+	set(value):
+		fog_smoke_curve_scale = value
+		if is_node_ready():
+			_apply_fog()
+
 @export_group("6. Kamera Derinliği (Tilt-Shift DoF)")
 ## Ortografik kamerada oyuncunun bulunduğu odak bandını net tutar, uzak/yakın kenarları hafif yumuşatır.
 @export var dof_enabled: bool = true:
@@ -736,6 +785,8 @@ enum SunCycleMode {
 			_sync_process_state()
 
 var _suppress_updates: bool = false
+## Pivot kamera geri itildiğinde DoF odağına eklenen çalışma zamanı kayması (kaydedilmez).
+var _dof_focus_runtime_offset: float = 0.0
 var _in_bulk_apply: bool = false
 var _runtime_time_of_day: float = 0.42
 var _ping_pong_direction: float = 1.0
@@ -1412,7 +1463,7 @@ func _apply_sun_light() -> void:
 
 	sun_light.shadow_enabled = shadows_enabled
 	sun_light.directional_shadow_mode = shadow_mode
-	sun_light.directional_shadow_max_distance = shadow_max_distance
+	sun_light.directional_shadow_max_distance = shadow_max_distance + _dof_focus_runtime_offset
 	sun_light.directional_shadow_fade_start = shadow_fade_start
 	sun_light.shadow_blur = shadow_blur
 	sun_light.shadow_bias = shadow_bias
@@ -1518,17 +1569,18 @@ func _apply_fog() -> void:
 		return
 	env.fog_enabled = fog_enabled
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = fog_color
-	env.fog_light_energy = 1.0
-	env.fog_sun_scatter = fog_sun_scatter
-	env.fog_density = fog_density
-	env.fog_aerial_perspective = fog_aerial_perspective
+	env.fog_light_color = fog_color.lerp(fog_smoke_color, fog_smoke_tint)
+	env.fog_light_energy = fog_smoke_energy
+	env.fog_sun_scatter = fog_sun_scatter * fog_smoke_scatter_scale
+	env.fog_density = clampf(fog_density * fog_smoke_density_boost, 0.0, 1.0)
+	# Aerial perspective sisi gökyüzü rengine boyayıp parlatır; duman tonu arttıkça azalt.
+	env.fog_aerial_perspective = fog_aerial_perspective * (1.0 - fog_smoke_tint * 0.7)
 	env.fog_sky_affect = fog_sky_affect
 	env.fog_depth_begin = fog_depth_begin
 	env.fog_depth_end = maxf(fog_depth_end, fog_depth_begin + 1.0)
-	env.fog_depth_curve = fog_depth_curve
+	env.fog_depth_curve = fog_depth_curve * fog_smoke_curve_scale
 	env.fog_height = fog_height
-	env.fog_height_density = fog_height_density
+	env.fog_height_density = fog_height_density * fog_smoke_height_boost
 
 
 func sync_focus_to_camera(camera: Camera3D, target: Node3D = null) -> void:
@@ -1553,12 +1605,34 @@ func _apply_camera_attributes() -> void:
 	var attrs := world_environment.camera_attributes as CameraAttributesPractical
 	attrs.exposure_multiplier = camera_exposure_multiplier
 	attrs.dof_blur_far_enabled = dof_enabled
-	attrs.dof_blur_far_distance = dof_focus_distance + dof_sharp_band_half
 	attrs.dof_blur_far_transition = dof_far_transition
 	attrs.dof_blur_near_enabled = dof_enabled
-	attrs.dof_blur_near_distance = maxf(0.5, dof_focus_distance - dof_sharp_band_half)
 	attrs.dof_blur_near_transition = dof_near_transition
 	attrs.dof_blur_amount = dof_blur_amount
+	_apply_dof_distances(attrs)
+
+
+## Odak mesafesi + çalışma zamanı kayması (ör. pivot kamera geri çekilmesi).
+func get_effective_dof_focus_distance() -> float:
+	return maxf(1.0, dof_focus_distance + _dof_focus_runtime_offset)
+
+
+## Kamera kendi ekseninde geri itildiğinde (pivot uzaklaştırma) DoF odağını ve gölge mesafesini
+## aynı miktarda kaydırır. Preset'i CUSTOM'a çevirmez; sadece çalışma zamanı içindir.
+func set_dof_focus_runtime_offset(offset: float) -> void:
+	if is_equal_approx(offset, _dof_focus_runtime_offset):
+		return
+	_dof_focus_runtime_offset = offset
+	if sun_light != null:
+		sun_light.directional_shadow_max_distance = shadow_max_distance + offset
+	if world_environment != null and world_environment.camera_attributes is CameraAttributesPractical:
+		_apply_dof_distances(world_environment.camera_attributes as CameraAttributesPractical)
+
+
+func _apply_dof_distances(attrs: CameraAttributesPractical) -> void:
+	var focus: float = get_effective_dof_focus_distance()
+	attrs.dof_blur_far_distance = focus + dof_sharp_band_half
+	attrs.dof_blur_near_distance = maxf(0.5, focus - dof_sharp_band_half)
 
 
 func _apply_cloud_shadows() -> void:
@@ -1700,5 +1774,5 @@ func _update_ambient_particles_follow() -> void:
 	if cam == null:
 		return
 	var cam_forward: Vector3 = -cam.global_transform.basis.z
-	var focus_pos: Vector3 = cam.global_position + cam_forward * maxf(1.0, dof_focus_distance)
+	var focus_pos: Vector3 = cam.global_position + cam_forward * get_effective_dof_focus_distance()
 	ambient_particles.global_position = Vector3(focus_pos.x, ambient_height_offset, focus_pos.z)

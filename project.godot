@@ -10,10 +10,11 @@ config_version=5
 
 [application]
 
-config/name="TheBond"
+config/name="BROHALLA"
+config/version="v1.0"
 run/main_scene="res://Scenes/UI/intro_logo.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="uid://bblhwl1q5hcp4"
 
 [autoload]
 

@@ -19,18 +19,24 @@ signal level_up_triggered(next_round: int)
 signal class_selected(profile: UnitClassProfile)
 signal card_selected(card: UpgradeCardData, is_build_card: bool)
 signal room_modifier_changed(modifier: RoomModifier)
+## Takıma bir kart etkisi (buff/nerf) uygulandı. `value` sürpriz kartlarda çekilen gerçek değerdir.
+signal squad_effect_applied(target: Node3D, entry: CardEffectEntry, value: float)
 
-@export_group("El Süreleri ve Parlama (Gelişim) Eğrisi")
-## Her el için ayrı süre (saniye). Sağ ve soldaki iki sprite tam bu süre bittiğinde ortada birbirine değer.
-@export var round_durations: Array[float] = [30.0, 35.0, 40.0, 45.0]
-## Dizi bittikten sonraki eller için kullanılacak varsayılan el süresi (saniye).
-@export_range(5.0, 300.0, 1.0, "suffix:sn") var fallback_round_duration: float = 45.0
-## Sırayla her parlama (gelişim) aşaması için gereken öldürme/safına katma sayısı.
-## Varsayılan: süre bitmeden 1 adam öldürmek parlamak için yeterli.
-@export var recruits_required_per_level: Array[int] = [1]
-@export_range(0, 20) var extra_recruits_per_level_after_array: int = 0
+@export_group("El Barı (Safa Katılım)")
+## El barı zamana bağlı değil: safımıza katılan her adam barı biraz ilerletir, bar dolunca el biter.
+## Her el için barı doldurmak gereken katılım sayısı (sırayla 1., 2., 3. el ...).
+@export var recruits_per_round: Array[int] = [3, 4, 5, 6]
+## Dizi bittikten sonraki her el için gereken katılıma eklenecek artış.
+@export_range(0, 20) var extra_recruits_per_round_after_array: int = 1
+## Barın yeni hedefe yumuşak kayma hızı (1/sn). 0 = anında.
+@export_range(0.0, 30.0, 0.5) var bar_fill_smoothing: float = 6.0
 ## 0 ise eller aynı haritada kesintisiz devam eder. > 0 ise her N elde bir sonraki biyoma geçilir.
 @export_range(0, 20) var transition_biome_every_n_rounds: int = 0
+
+@export_group("Asker Seviyesi (Öldürme Başına)")
+## Safımızdaki her asker bir bar boyunca bu kadar adam öldürür/döverse, bar dolunca bir kez seviye atlar.
+## Sayaç bu değerde durur (stoklanmaz) ve her bar sonunda sıfırlanır.
+@export_range(1, 20) var kills_per_unit_level: int = 3
 
 @export_group("Üst Yaklaşan Sprite Animasyonu (Sol & Sağ)")
 @export var left_approach_sprite: Texture2D = null
@@ -43,31 +49,13 @@ signal room_modifier_changed(modifier: RoomModifier)
 @export var flip_right_sprite_h: bool = false
 @export var timer_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
 
-@export_group("Üst Süre Animasyonu (Sprite Sheet)")
-## Dikey dizilmiş kare şeridi (her kare frame_size boyutunda). Süre ilerledikçe kareler oynar.
-@export var round_timer_sheet: Texture2D = preload("res://Sprites/512X64 LEVEL UPt.png")
-## Tek bir karenin piksel boyutu.
-@export var round_timer_frame_size: Vector2i = Vector2i(512, 64)
-## Her ilerlemede art arda oynatılacak kare sayısı (ilerle-dur-ilerle ritmi).
-@export_range(1, 12) var round_timer_frames_per_step: int = 3
-## Bir adım içindeki karelerin oynatma hızı (kare/sn).
-@export_range(4.0, 60.0, 1.0, "suffix:fps") var round_timer_step_fps: float = 18.0
-## Ekrandaki boyut çarpanı (1 = 512x64 piksel).
-@export_range(0.25, 4.0, 0.05) var round_timer_display_scale: float = 1.0
-@export var round_timer_top_margin: float = 12.0
-## Süre bitince animasyonun yukarı kayacağı mesafe (piksel) ve süresi.
-@export var round_timer_rise_distance: float = 140.0
-@export_range(0.1, 5.0, 0.05, "suffix:sn") var round_timer_rise_duration: float = 1.4
+@export_group("El Sonu Ses Senkronu")
+## El sonu sesi (level up.wav) bar dolduğu an başlatılır; barın son kısmı sesin patlama anına kilitlenir,
+## patlama bar animasyonunun "çarpışma" karesine (sondan 5. kare) ve elin bittiği ana tam denk gelir.
+@export var sync_round_end_sound: bool = true
+## Sesin başından patlama anına kadar geçen süre (level up.wav için ölçülen: 2.540 sn).
+@export_range(0.0, 10.0, 0.001, "suffix:sn") var round_end_sound_impact_sec: float = 2.540
 
-@export_group("Kalabalık Ordu Süre Hızlanması")
-## Oyuncu ordusundaki kişi sayısı arttıkça el süresi daha hızlı akar.
-@export var squad_time_speedup_enabled: bool = true
-## Bu sayıya kadar olan üye hızlanmaya katkı vermez (lider dahil).
-@export_range(0, 20) var squad_time_free_members: int = 1
-## İlk eklenen her üye başına başlangıç hız artışı (0.05 = %5). Kalabalıklaştıkça azalarak artar.
-@export_range(0.0, 0.5, 0.005) var squad_time_speedup_per_member: float = 0.05
-## Ulaşılabilecek en yüksek süre akış çarpanı (ör. 1.75 = süre en fazla 1.75x hızlı akar).
-@export_range(1.0, 4.0, 0.05) var squad_time_max_multiplier: float = 1.75
 
 @export_group("Katılma (Recruit) ve Rakip Ölçekleme Tablosu")
 @export var starting_recruit_pct: Dictionary = {
@@ -124,6 +112,9 @@ signal room_modifier_changed(modifier: RoomModifier)
 @export_group("Kart Sıraları (Cards.png)")
 ## Genel ve özel kartların tamamı. Boşsa eski üretici (tarif / sabit havuz) kullanılır.
 @export var card_catalog: CardCatalog = preload("res://Resources/Cards/card_catalog.tres")
+## Açıkken sıra ağırlıkları yok sayılır: katalogdaki tüm genel kartlar eşit şansla gelir
+## (eldeki kartlar birbirinden farklı, tamamen rastgele). Kapalıyken aşağıdaki sıra ağırlıkları kullanılır.
+@export var equal_card_chance: bool = true
 ## Genel sıra 1..5 için çıkma ağırlığı (%). Eldeki her kart için sıra ayrı ayrı zarla seçilir,
 ## sonra o sıradan (eldekiler hariç) rastgele bir kart gelir.
 @export var general_tier_weights: Array[float] = [32.0, 28.0, 20.0, 13.0, 7.0]
@@ -153,8 +144,11 @@ signal room_modifier_changed(modifier: RoomModifier)
 
 var current_level: int = 1
 var evolution_stage: int = 0
+## Bu elde safımıza katılan adam sayısı (barı ilerletir).
 var recruits_this_level: int = 0
-var round_elapsed: float = 0.0
+## Ekranda gösterilen bar ilerlemesi (0..1), hedefe yumuşakça kayar.
+var bar_display_progress: float = 0.0
+## Safımızdaki en az bir asker bu bar için öldürme eşiğini doldurdu (bar parlar).
 var is_evolution_ready: bool = false
 
 ## Artık Normal sınıf yok: her koşu Small Lv.1 ile başlar.
@@ -201,9 +195,17 @@ var _mutation_ui: MutationSelectionUI = null
 var _recruit_popup: RecruitBudgetPopupUI = null
 var _player_stats_hud: PlayerStatsHUD = null
 var _kill_feed: KillFeedUI = null
-var _squad_roster: SquadRosterUI = null
+var _stat_change_feed: StatChangeFeedUI = null
+var _round_timer_ui: RoundTimerUI = null
+## El sonu sesi erken başlatıldı mı; başladıysa elin biteceği gerçek zaman (Time.get_ticks_usec).
+var _round_end_sound_started: bool = false
+var _round_end_deadline_usec: int = 0
 var _is_level_transition_pending: bool = false
 var _pending_card_phase: CardPhase = CardPhase.NONE
+## Bar doldu, el sonu sesi çalıyor; patlama anında el biter.
+var _round_ending: bool = false
+## El sonu sesi başladığında barın gösterilen ilerlemesi (oradan 1.0'a gerçek zamanla kayar).
+var _round_ending_from_progress: float = 0.0
 
 ## Kontrol edilen bedenin kendi kart build'i (Player bu nesneyi paylaşır; Q ile beden değişince değişir).
 var player_build: UnitBuild = UnitBuild.new()
@@ -248,61 +250,91 @@ func _exit_tree() -> void:
 			SquadManager.enemy_killed.disconnect(_on_enemy_killed)
 		if SquadManager.match_state_changed.is_connected(_on_match_state_changed):
 			SquadManager.match_state_changed.disconnect(_on_match_state_changed)
+		if SquadManager.unit_converted.is_connected(_on_unit_converted):
+			SquadManager.unit_converted.disconnect(_on_unit_converted)
+		if SquadManager.kill_credited.is_connected(_on_kill_credited):
+			SquadManager.kill_credited.disconnect(_on_kill_credited)
 
 
 func _process(delta: float) -> void:
 	if _is_level_transition_pending:
 		return
-	# ESC menüsü (duraklatma) açıkken tur süresi ilerlemez.
+	# ESC menüsü (duraklatma) açıkken bar ilerlemez.
 	if get_tree().paused:
 		return
 	if not is_instance_valid(SquadManager) or not SquadManager.is_gameplay_active():
 		return
 
-	var total_dur: float = get_current_round_duration()
-	round_elapsed = minf(total_dur, round_elapsed + delta * get_squad_time_multiplier())
-	var progress: float = clampf(round_elapsed / total_dur, 0.0, 1.0)
-	var remaining: float = maxf(0.0, total_dur - round_elapsed)
+	if _round_ending:
+		if _round_end_deadline_usec > 0:
+			# Ses çalıyor: barın son kısmı sesin patlama anına kilitli (gerçek zaman; hitstop/time_scale etkilemez).
+			var time_left: float = float(_round_end_deadline_usec - Time.get_ticks_usec()) / 1000000.0
+			var t: float = 1.0 - clampf(time_left / maxf(0.01, round_end_sound_impact_sec), 0.0, 1.0)
+			bar_display_progress = 1.0 if time_left <= 0.0 else lerpf(_round_ending_from_progress, 1.0, t)
+		else:
+			bar_display_progress = 1.0
+	else:
+		var target: float = get_bar_target_progress()
+		if bar_fill_smoothing <= 0.0:
+			bar_display_progress = target
+		else:
+			bar_display_progress = lerpf(bar_display_progress, target, 1.0 - exp(-delta * bar_fill_smoothing))
+			if absf(target - bar_display_progress) < 0.001:
+				bar_display_progress = target
 
+	_push_bar_to_ui()
+
+	if _round_ending and bar_display_progress >= 1.0:
+		_on_round_timer_finished()
+
+
+## Safa katılım sayısına göre barın hedef doluluğu (0..1).
+func get_bar_target_progress() -> float:
+	return clampf(float(recruits_this_level) / float(get_recruits_required_for_evolution()), 0.0, 1.0)
+
+
+func _push_bar_to_ui() -> void:
 	if is_instance_valid(_hud):
 		_hud.update_round_timer(
-			progress,
-			remaining,
-			total_dur,
+			bar_display_progress,
+			0.0,
+			0.0,
 			recruits_this_level,
 			get_recruits_required_for_evolution(),
 			is_evolution_ready
 		)
-
-	if round_elapsed >= total_dur:
-		_on_round_timer_finished()
-
-
-## Oyuncu ordusunun büyüklüğüne göre el süresinin akış hızı. Azalan getirili (yumuşak tavanlı) eğri:
-## ilk üyeler squad_time_speedup_per_member kadar hızlandırır, kalabalıklaştıkça squad_time_max_multiplier'a yaklaşır.
-func get_squad_time_multiplier() -> float:
-	if not squad_time_speedup_enabled or not is_instance_valid(SquadManager):
-		return 1.0
-	var extra: int = SquadManager.get_faction_size(SquadManager.PLAYER_FACTION_ID) - squad_time_free_members
-	if extra <= 0:
-		return 1.0
-	var headroom: float = squad_time_max_multiplier - 1.0
-	if headroom <= 0.0 or squad_time_speedup_per_member <= 0.0:
-		return 1.0
-	return 1.0 + headroom * (1.0 - exp(-float(extra) * squad_time_speedup_per_member / headroom))
+	if is_instance_valid(_round_timer_ui):
+		_round_timer_ui.update_progress(bar_display_progress, is_evolution_ready)
 
 
-func get_current_round_duration() -> float:
-	return get_round_duration(current_level)
+## Bar doldu: el sonu sesi başlar, barın son kısmı sesin patlama anına kilitlenir ve o anda el biter.
+func _begin_round_ending() -> void:
+	if _round_ending or _is_level_transition_pending:
+		return
+	_round_ending = true
+	_round_ending_from_progress = bar_display_progress
+	if sync_round_end_sound:
+		_start_round_end_sound()
 
 
-func get_round_duration(round_index: int) -> float:
-	var idx: int = maxi(0, round_index - 1)
-	if not round_durations.is_empty():
-		if idx < round_durations.size():
-			return maxf(1.0, round_durations[idx])
-		return maxf(1.0, round_durations[round_durations.size() - 1])
-	return maxf(1.0, fallback_round_duration)
+## El sonu sesini patlama anı elin bitişine denk gelecek şekilde başlatır. Ses çıkış gecikmesi telafi edilir.
+func _start_round_end_sound() -> void:
+	_round_end_sound_started = true
+	if is_instance_valid(AudioManager):
+		AudioManager.play_round_end()
+	var latency: float = AudioServer.get_time_to_next_mix() + AudioServer.get_output_latency()
+	_round_end_deadline_usec = Time.get_ticks_usec() + int((round_end_sound_impact_sec + latency) * 1000000.0)
+	if is_instance_valid(_round_timer_ui):
+		_round_timer_ui.set_impact_deadline(_round_end_deadline_usec)
+
+
+func _reset_round_end_sound_sync() -> void:
+	_round_end_sound_started = false
+	_round_end_deadline_usec = 0
+	_round_ending = false
+	_round_ending_from_progress = 0.0
+	if is_instance_valid(_round_timer_ui):
+		_round_timer_ui.set_impact_deadline(0)
 
 
 func get_recruits_required_for_level(level: int) -> int:
@@ -310,19 +342,20 @@ func get_recruits_required_for_level(level: int) -> int:
 	return _get_required_at_index(idx)
 
 
+## Bu elin barını doldurmak için gereken safa katılım sayısı.
 func get_recruits_required_for_evolution() -> int:
-	return _get_required_at_index(evolution_stage)
+	return get_recruits_required_for_level(current_level)
 
 
 func _get_required_at_index(idx: int) -> int:
 	var safe_idx: int = maxi(0, idx)
-	if recruits_required_per_level.is_empty():
-		return maxi(1, 1 + safe_idx * maxi(1, extra_recruits_per_level_after_array))
-	if safe_idx < recruits_required_per_level.size():
-		return maxi(1, recruits_required_per_level[safe_idx])
-	var last_val: int = maxi(1, recruits_required_per_level[recruits_required_per_level.size() - 1])
-	var overflow: int = safe_idx - (recruits_required_per_level.size() - 1)
-	return maxi(1, last_val + overflow * maxi(0, extra_recruits_per_level_after_array))
+	if recruits_per_round.is_empty():
+		return maxi(1, 3 + safe_idx * maxi(0, extra_recruits_per_round_after_array))
+	if safe_idx < recruits_per_round.size():
+		return maxi(1, recruits_per_round[safe_idx])
+	var last_val: int = maxi(1, recruits_per_round[recruits_per_round.size() - 1])
+	var overflow: int = safe_idx - (recruits_per_round.size() - 1)
+	return maxi(1, last_val + overflow * maxi(0, extra_recruits_per_round_after_array))
 
 
 func get_active_player_class_profile() -> UnitClassProfile:
@@ -639,7 +672,8 @@ func reset_progression() -> void:
 	current_level = 1
 	evolution_stage = 0
 	recruits_this_level = 0
-	round_elapsed = 0.0
+	bar_display_progress = 0.0
+	_reset_round_end_sound_sync()
 	is_evolution_ready = false
 
 	selected_class_type = UnitClassProfile.UnitClassType.SMALL
@@ -748,7 +782,7 @@ func _add_meta_reward(reward: int, value: float) -> void:
 ## Ana menüdeyken oyun içi HUD katmanlarını gizler/gösterir.
 func set_gameplay_ui_visible(should_show: bool) -> void:
 	_ensure_ui_nodes()
-	var layers: Array[CanvasLayer] = [_hud, _player_stats_hud, _kill_feed, _squad_roster]
+	var layers: Array[CanvasLayer] = [_hud, _player_stats_hud, _kill_feed, _round_timer_ui, _stat_change_feed]
 	for layer_node: CanvasLayer in layers:
 		if is_instance_valid(layer_node):
 			layer_node.visible = should_show
@@ -766,11 +800,17 @@ func _connect_signals() -> void:
 		SquadManager.enemy_killed.connect(_on_enemy_killed)
 	if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):
 		SquadManager.match_state_changed.connect(_on_match_state_changed)
+	if not SquadManager.unit_converted.is_connected(_on_unit_converted):
+		SquadManager.unit_converted.connect(_on_unit_converted)
+	if not SquadManager.kill_credited.is_connected(_on_kill_credited):
+		SquadManager.kill_credited.connect(_on_kill_credited)
 
 
 func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 	if is_instance_valid(_hud):
 		_hud.set_hud_visible(new_state != SquadManager.MatchState.GAME_OVER)
+	if is_instance_valid(_round_timer_ui):
+		_round_timer_ui.visible = new_state != SquadManager.MatchState.GAME_OVER
 	if new_state == SquadManager.MatchState.PLAYING and active_room_modifier != RoomModifier.NONE:
 		var room_label: String = get_room_modifier_display_name(active_room_modifier)
 		if not room_label.is_empty() and is_instance_valid(_hud):
@@ -787,19 +827,56 @@ func _on_enemy_killed(_victim: Node3D, old_faction_id: int, killer_faction_id: i
 		return
 	if killer_faction_id != SquadManager.PLAYER_FACTION_ID:
 		return
-	if old_faction_id == SquadManager.PLAYER_FACTION_ID:
+	# Bar artık safa katılımla ilerler (bkz. _on_unit_converted); seviye hakkı asker başı öldürmeyle (_on_kill_credited).
+
+
+## Oyuncu safına yeni adam katıldı: bar bir adım ilerler, dolarsa el sonu başlar.
+func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int) -> void:
+	if new_faction_id != SquadManager.PLAYER_FACTION_ID or old_faction_id == SquadManager.PLAYER_FACTION_ID:
+		return
+	if _is_level_transition_pending or _round_ending or not SquadManager.is_gameplay_active():
+		return
+	var required: int = get_recruits_required_for_evolution()
+	recruits_this_level = mini(recruits_this_level + 1, required)
+	progression_changed.emit(current_level, recruits_this_level, required)
+	if recruits_this_level >= required:
+		_begin_round_ending()
+	_refresh_hud()
+
+
+## Safımızdaki bir asker öldürdü/dövdü: bu bar için sayacı artar (kills_per_unit_level'da durur, stoklanmaz).
+## Eşiğe ulaşan asker bar dolunca bir kez seviye atlar (Small son seviyede ise sınıf seçimi / evrim).
+func _on_kill_credited(killer: Node3D, _victim: Node3D, old_faction_id: int, killer_faction_id: int) -> void:
+	if killer_faction_id != SquadManager.PLAYER_FACTION_ID or old_faction_id == SquadManager.PLAYER_FACTION_ID:
+		return
+	if _is_level_transition_pending or not SquadManager.is_gameplay_active():
+		return
+	if not _is_valid_pick_target(killer):
+		return
+	var build: UnitBuild = _get_node_build(killer)
+	if build == null:
+		return
+	build.kill_count += 1
+	var cap: int = maxi(1, kills_per_unit_level)
+	if build.round_kills >= cap:
+		return
+	build.round_kills += 1
+	if build.round_kills < cap:
+		return
+	if not _can_target_advance(killer):
 		return
 
-	recruits_this_level += 1
-	var required: int = get_recruits_required_for_evolution()
-	progression_changed.emit(current_level, recruits_this_level, required)
+	var level: int = _get_node_level(killer)
+	var profile: UnitClassProfile = _get_node_profile(killer)
+	var max_level: int = profile.get_max_level() if profile != null else UnitClassProfile.MAX_CLASS_LEVEL
+	if is_instance_valid(_hud):
+		var msg: String = "%s seviyeye hazır!" % _get_node_display_name(killer) if level < max_level \
+			else "%s evrime hazır!" % _get_node_display_name(killer)
+		_hud.show_banner(msg, timer_glow_color, 1.4)
 
-	# Hedef dolduğunda hem üstteki süre sprite'ları hem oyuncu parlamaya başlar.
-	if not is_evolution_ready and recruits_this_level >= required:
+	if not is_evolution_ready:
 		is_evolution_ready = true
-		_set_player_evolution_glow(true)
-		evolution_glow_started.emit(current_level, recruits_this_level, required)
-
+		evolution_glow_started.emit(current_level, recruits_this_level, get_recruits_required_for_evolution())
 	_refresh_hud()
 
 
@@ -819,8 +896,10 @@ func _on_round_timer_finished() -> void:
 		return
 	_is_level_transition_pending = true
 
-	if is_instance_valid(AudioManager):
+	# Senkron ses başlamadıysa (ör. debug ile süre atlandı) eski davranış: bitişte çal.
+	if not _round_end_sound_started and is_instance_valid(AudioManager):
 		AudioManager.play_round_end()
+	_reset_round_end_sound_sync()
 	HitFeedbackController.reset_all()
 	Engine.time_scale = 1.0
 	_set_player_evolution_glow(false)
@@ -836,13 +915,27 @@ func _on_round_timer_finished() -> void:
 
 	if is_instance_valid(_hud):
 		_hud.play_meeting_flash()
-
 	level_up_triggered.emit(current_level + 1)
 
 	# Ana karakter yok: safımızdaki her asker sırayla kendi 3'lü kartını seçer (önce kontrol edilen beden).
 	# Parlama varsa: Small -> 3 genel (+1 seviye), Medium/Large/King -> 2 genel + 1 özel (+1 seviye),
 	# Small Lv.5 -> önce o askere sınıf seçimi. Parlama yoksa herkese 3 genel kart (seviye sabit).
 	_round_was_glowing = is_evolution_ready
+
+	# Kartlar süre animasyonu tamamen bitince (son kareler + yukarı süzülme) açılır.
+	if is_instance_valid(_round_timer_ui) and _round_timer_ui.play_finish():
+		if not _round_timer_ui.finish_frames_done.is_connected(_on_round_timer_finish_frames_done):
+			_round_timer_ui.finish_frames_done.connect(_on_round_timer_finish_frames_done, CONNECT_ONE_SHOT)
+	else:
+		_start_squad_card_queue()
+
+
+func _on_round_timer_finish_frames_done() -> void:
+	# Beklerken oyun yeniden başlatıldıysa / el sonu iptal olduysa kart açma.
+	if not _is_level_transition_pending:
+		return
+	if is_instance_valid(SquadManager) and SquadManager.match_state != SquadManager.MatchState.LEVEL_UP:
+		return
 	_start_squad_card_queue()
 
 
@@ -904,13 +997,21 @@ func _show_cards_for_target(target: Node3D, evolved_now: bool) -> void:
 	var max_level: int = profile.get_max_level() if profile != null else UnitClassProfile.MAX_CLASS_LEVEL
 	var ctype: UnitClassProfile.UnitClassType = profile.class_type if profile != null else UnitClassProfile.UnitClassType.SMALL
 	var is_small: bool = ctype == UnitClassProfile.UnitClassType.SMALL
+	var build: UnitBuild = _get_node_build(target)
 
-	if _round_was_glowing and not evolved_now and is_small and level >= max_level:
+	# Bu bar boyunca öldürme eşiğini dolduran asker bir kez seviye atlar; sayaç her durumda sıfırlanır.
+	var earned: bool = build != null and not evolved_now and build.round_kills >= maxi(1, kills_per_unit_level)
+	if build != null:
+		build.round_kills = 0
+
+	# Small son seviyede eşiği doldurduysa önce sınıf seçimi (evrim).
+	if earned and is_small and level >= max_level:
 		_show_class_selection_for(target)
 		return
 
-	var glow_upgrade: bool = _round_was_glowing and not evolved_now
-	_pick_levels_up = glow_upgrade and level < max_level
+	# Seviye kart seçildikten sonra verilir; seviye atlayan askere build/özel kart sunulur.
+	var glow_upgrade: bool = earned and level < max_level
+	_pick_levels_up = glow_upgrade
 	_pending_card_phase = CardPhase.BUILD_UPGRADE if glow_upgrade else CardPhase.GENERAL_ROUND
 
 	var offer_count: int = maxi(1, cards_offered_per_pick)
@@ -1010,6 +1111,14 @@ func _level_up_target(target: Node3D) -> void:
 		target.call("apply_level_up", level + 1, true)
 
 
+## Asker bar sonunda ilerleyebilir mi: seviye atlayabilir ya da Small son seviyede evrimleşebilir.
+func _can_target_advance(target: Node3D) -> bool:
+	var profile: UnitClassProfile = _get_node_profile(target)
+	if profile == null or profile.class_type == UnitClassProfile.UnitClassType.SMALL:
+		return true
+	return _get_node_level(target) < profile.get_max_level()
+
+
 func _apply_class_to_target(target: Node3D, profile: UnitClassProfile) -> void:
 	if target is Player:
 		_apply_profile_to_live_player(profile, 1, true)
@@ -1107,7 +1216,13 @@ func _make_class_portrait(profile: UnitClassProfile, level: int, fallback_node: 
 func _finalize_round_advance() -> void:
 	current_level += 1
 	recruits_this_level = 0
-	round_elapsed = 0.0
+	bar_display_progress = 0.0
+	_reset_round_end_sound_sync()
+	# Bar sonu: kart sırasına girmeyen (ör. o arada ölen) askerlerin sayaçları da sıfırlanır (stoklanmaz).
+	for body: Node3D in _get_player_squad_bodies():
+		var b: UnitBuild = _get_node_build(body)
+		if b != null:
+			b.round_kills = 0
 	is_evolution_ready = false
 	_pending_card_phase = CardPhase.NONE
 	_clear_pick_queue()
@@ -1165,7 +1280,8 @@ func _transition_to_next_map() -> void:
 
 func on_biome_scene_entered(biome_name: String, accent: Color) -> void:
 	_is_level_transition_pending = false
-	round_elapsed = 0.0
+	bar_display_progress = get_bar_target_progress()
+	_reset_round_end_sound_sync()
 	_refresh_hud()
 	if is_instance_valid(_hud) and not biome_name.is_empty():
 		_hud.show_banner("Biyom: %s" % biome_name, accent, 2.8)
@@ -1198,6 +1314,7 @@ func _apply_upgrade_card(card: UpgradeCardData, target: Node3D = null) -> void:
 			continue
 		# Sürpriz kartlarda (random_max_value) değer burada bir kez çekilir.
 		var value: float = entry.roll_value()
+		squad_effect_applied.emit(target, entry, value)
 		if build.apply_effect(entry.effect_type, value, max_regen_level, flags):
 			target_dirty = true
 			continue
@@ -1432,7 +1549,7 @@ func _generate_character_build_cards(profile: UnitClassProfile, count: int) -> A
 				UpgradeCardData.create("build_small_glass_" + lv_tag, "Hayalet Adım", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 20.0, false),
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MOVE_SPEED_PCT, 12.0, false),
-					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 6.0, true)
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 1.0, true)
 				]),
 				UpgradeCardData.create("build_small_vital_" + lv_tag, "Çevik Kalp", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 14.0, false),
@@ -1489,7 +1606,7 @@ func _generate_character_build_cards(profile: UnitClassProfile, count: int) -> A
 			pool = [
 				UpgradeCardData.create("build_king_crown_full_" + lv_tag, "Mutlak Hükümdar", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 100.0, false),
-					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 10.0, true),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 1.0, true),
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 12.0, true)
 				]),
 				UpgradeCardData.create("build_king_crown_oath_" + lv_tag, "Kraliyet Çağrısı", "BUILD • KING", "", Color(1.0, 0.84, 0.22, 1.0), [
@@ -1662,7 +1779,7 @@ func _ensure_balance_tables() -> void:
 			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_RECRUIT_CHANCE_PCT, 14.0, true, 6.0, 12.0, 20.0, false, 0.0, 0.0, 0.0),
 			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 11.0, true, 1.0, 1.0, 2.0, false, 0.0, 0.0, 0.0),
 			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_HEAL_FLAT, 11.0, true, 1.0, 2.0, 3.0, false, 0.0, 0.0, 0.0),
-			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 5.0, 9.0, 15.0),
+			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 1.0, 1.0, 1.0),
 			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 8.0, 14.0, 22.0),
 			CardStatRollEntry.create(CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT, 12.0, false, 0.0, 0.0, 0.0, true, 8.0, 14.0, 22.0)
 		]
@@ -1793,11 +1910,33 @@ func _draw_tiered_general_cards(count: int, p_tier: int, exclude: Array[UpgradeC
 	return hand
 
 
+## Eşit şans: sıra fark etmeksizin tüm uygun genel kartlardan `count` tane farklı kart rastgele seçilir.
+func _draw_equal_general_cards(count: int, exclude: Array[UpgradeCardData] = []) -> Array[UpgradeCardData]:
+	var pool: Array[UpgradeCardData] = []
+	for c: UpgradeCardData in card_catalog.general_cards:
+		if _is_card_available(c) and not exclude.has(c) and not pool.has(c):
+			pool.append(c)
+	# Fisher-Yates karıştırma (kendi RNG'si ile).
+	for i: int in range(pool.size() - 1, 0, -1):
+		var j: int = _card_rng.randi_range(0, i)
+		var tmp: UpgradeCardData = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	var hand: Array[UpgradeCardData] = []
+	for c: UpgradeCardData in pool:
+		if hand.size() >= count:
+			break
+		hand.append(c)
+	return hand
+
+
 ## Genel el: her kart için sıra (1..5) torbadan ayrı ayrı çekilir (%32 / %28 / %20 / %13 / %7),
 ## sonra o sıradan eldekiler hariç rastgele bir kart gelir.
 func _draw_general_hand(count: int) -> Array[UpgradeCardData]:
 	var hand: Array[UpgradeCardData] = []
-	if _has_card_catalog():
+	if _has_card_catalog() and equal_card_chance:
+		hand = _draw_equal_general_cards(maxi(1, count))
+	elif _has_card_catalog():
 		for _i: int in range(maxi(1, count)):
 			var picked: Array[UpgradeCardData] = _draw_tiered_general_cards(1, _roll_general_tier(), hand)
 			if picked.is_empty():
@@ -1941,8 +2080,14 @@ func _ensure_ui_nodes() -> void:
 		_player_stats_hud = _get_or_instance_ui("PlayerStatsHUD", "res://Scenes/UI/player_stats_hud.tscn") as PlayerStatsHUD
 	if not is_instance_valid(_kill_feed):
 		_kill_feed = _get_or_instance_ui("KillFeedUI", "res://Scenes/UI/kill_feed_ui.tscn") as KillFeedUI
-	if not is_instance_valid(_squad_roster):
-		_squad_roster = _get_or_instance_ui("SquadRosterUI", "res://Scenes/UI/squad_roster_ui.tscn") as SquadRosterUI
+	if not is_instance_valid(_stat_change_feed):
+		_stat_change_feed = get_node_or_null("StatChangeFeedUI") as StatChangeFeedUI
+		if _stat_change_feed == null:
+			_stat_change_feed = StatChangeFeedUI.new()
+			_stat_change_feed.name = "StatChangeFeedUI"
+			add_child(_stat_change_feed)
+	if not is_instance_valid(_round_timer_ui):
+		_round_timer_ui = _get_or_instance_ui("RoundTimerUI", "res://Scenes/UI/round_timer_ui.tscn") as RoundTimerUI
 
 
 func _get_or_instance_ui(node_name: String, scene_path: String) -> Node:
@@ -1973,16 +2118,6 @@ func _configure_hud_timer_visuals() -> void:
 		flip_right_sprite_h,
 		timer_glow_color
 	)
-	_hud.configure_round_timer_sheet(
-		round_timer_sheet,
-		round_timer_frame_size,
-		round_timer_frames_per_step,
-		round_timer_step_fps,
-		round_timer_display_scale,
-		round_timer_top_margin,
-		round_timer_rise_distance,
-		round_timer_rise_duration
-	)
 
 
 func _refresh_hud() -> void:
@@ -2003,15 +2138,7 @@ func _refresh_hud() -> void:
 		acquired_mutations.size(),
 		biome_name
 	)
-	var total_dur: float = get_current_round_duration()
-	_hud.update_round_timer(
-		clampf(round_elapsed / total_dur, 0.0, 1.0),
-		maxf(0.0, total_dur - round_elapsed),
-		total_dur,
-		recruits_this_level,
-		required,
-		is_evolution_ready
-	)
+	_push_bar_to_ui()
 
 
 # --- Debug (F3 paneli) ----------------------------------------------------------
@@ -2052,14 +2179,19 @@ func debug_reset_player_bonuses() -> void:
 	_refresh_hud()
 
 
-## Raund süresini bitirir -> kart / sınıf seçimi akışı hemen başlar.
+## Raund barını doldurur -> el sonu sesi, ardından kart / sınıf seçimi akışı başlar.
 func debug_finish_round() -> void:
-	round_elapsed = get_current_round_duration()
+	recruits_this_level = get_recruits_required_for_evolution()
+	_begin_round_ending()
+	_refresh_hud()
 
 
-## Raund hedefini tamamlanmış sayar (oyuncu parlar; raund sonunda build kartları / sınıf seçimi gelir).
+## Safımızdaki herkesin öldürme eşiğini dolmuş sayar (bar dolunca herkes seviye atlar / evrimleşir).
 func debug_set_evolution_ready() -> void:
-	recruits_this_level = maxi(recruits_this_level, get_recruits_required_for_evolution())
+	for body: Node3D in _get_player_squad_bodies():
+		var b: UnitBuild = _get_node_build(body)
+		if b != null:
+			b.round_kills = maxi(1, kills_per_unit_level)
 	is_evolution_ready = true
 	_set_player_evolution_glow(true)
 	_refresh_hud()

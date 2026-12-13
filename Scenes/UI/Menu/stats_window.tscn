@@ -1,7 +1,20 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Scripts/UI/Menu/stats_window.gd" id="1_script"]
-[ext_resource type="Theme" path="res://Resources/UI/main_menu_theme.tres" id="2_theme"]
+
+[sub_resource type="StyleBoxFlat" id="panel_style"]
+content_margin_left = 24.0
+content_margin_top = 24.0
+content_margin_right = 24.0
+content_margin_bottom = 24.0
+bg_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="StyleBoxFlat" id="card_style"]
+content_margin_left = 16.0
+content_margin_top = 12.0
+content_margin_right = 16.0
+content_margin_bottom = 12.0
+bg_color = Color(0, 0, 0, 0.35)
 
 [node name="StatsWindow" type="Control"]
 process_mode = 3
@@ -11,8 +24,8 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = ExtResource("2_theme")
 script = ExtResource("1_script")
+card_style = SubResource("card_style")
 
 [node name="Backdrop" type="ColorRect" parent="."]
 layout_mode = 1
@@ -36,7 +49,7 @@ offset_right = 700.0
 offset_bottom = 470.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_type_variation = &"WindowPanel"
+theme_override_styles/panel = SubResource("panel_style")
 
 [node name="VBox" type="VBoxContainer" parent="Panel"]
 layout_mode = 2

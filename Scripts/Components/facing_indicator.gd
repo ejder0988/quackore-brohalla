@@ -1,18 +1,30 @@
 class_name FacingIndicator
 extends MeshInstance3D
 
-static var _shared_arrow_meshes: Dictionary = {}
-static var _shared_arrow_materials: Dictionary = {}
+## Birimin baktığı yönü gösteren yerdeki ok. pointers.png içindeki 16x16 ok frame'ini kullanır,
+## beyaz doku takıma göre boyanır (oyuncu mavi, düşman kırmızı).
+
+const POINTER_TEXTURE: Texture2D = preload("res://Sprites/pointers.png")
 
 @export var show_indicator: bool = true:
 	set(value):
 		show_indicator = value
 		visible = value
 
+@export_group("Doku")
+## pointers.png içindeki 16x16 ok bölgesi (piksel). Okun ucu dokunun üstüne bakmalı.
+@export var arrow_region: Rect2 = Rect2(208, 32, 16, 16)
+
+@export_group("Yerleşim")
+## Okun merkezinin birim merkezinden uzaklığı.
 @export var radius_offset: float = 0.62
-@export var arrow_length: float = 0.28
-@export var arrow_width: float = 0.24
-@export var indicator_alpha: float = 0.88
+## 16x16 ok bölgesinin dünya genişliği.
+@export var arrow_size: float = 0.5
+
+@export_group("Renk")
+@export var player_color: Color = Color(0.25, 0.55, 1.0, 1.0)
+@export var enemy_color: Color = Color(1.0, 0.2, 0.2, 1.0)
+@export var indicator_alpha: float = 0.9
 
 
 func _ready() -> void:
@@ -21,61 +33,28 @@ func _ready() -> void:
 
 
 func _setup_arrow_mesh() -> void:
-	mesh = _get_or_create_arrow_mesh(radius_offset, arrow_length, arrow_width)
+	mesh = FactionRing.get_or_create_ground_quad(
+		arrow_region, POINTER_TEXTURE.get_size(), arrow_size, true, radius_offset + arrow_size * 0.25)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if material_override == null:
-		material_override = _get_shared_material(Color(1.0, 1.0, 1.0, indicator_alpha))
+		_apply_team_color()
 
 
-static func _get_or_create_arrow_mesh(p_radius_offset: float, p_length: float, p_width: float) -> ArrayMesh:
-	var key: String = "%.3f_%.3f_%.3f" % [p_radius_offset, p_length, p_width]
-	if _shared_arrow_meshes.has(key):
-		return _shared_arrow_meshes[key] as ArrayMesh
-
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-
-	var half_w: float = p_width * 0.5
-	var base_z: float = p_radius_offset
-	var tip_z: float = p_radius_offset + p_length
-
-	var verts: PackedVector3Array = PackedVector3Array([
-		Vector3(0.0, 0.0, tip_z),
-		Vector3(-half_w, 0.0, base_z),
-		Vector3(half_w, 0.0, base_z)
-	])
-	var normals: PackedVector3Array = PackedVector3Array([
-		Vector3.UP,
-		Vector3.UP,
-		Vector3.UP
-	])
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-
-	var arrow_mesh := ArrayMesh.new()
-	arrow_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_shared_arrow_meshes[key] = arrow_mesh
-	return arrow_mesh
-
-
-func set_indicator_color(color: Color) -> void:
+## Renk takıma göre belirlenir (oyuncu mavi / düşman kırmızı); parametre geriye uyumluluk için tutulur.
+func set_indicator_color(_color: Color) -> void:
 	if mesh == null:
 		_setup_arrow_mesh()
-	var bright: Color = color.lerp(Color.WHITE, 0.3)
-	material_override = _get_shared_material(Color(bright.r, bright.g, bright.b, indicator_alpha))
+	_apply_team_color()
 
 
-static func _get_shared_material(col: Color) -> StandardMaterial3D:
-	var key: String = "%.3f_%.3f_%.3f_%.3f" % [col.r, col.g, col.b, col.a]
-	if _shared_arrow_materials.has(key):
-		return _shared_arrow_materials[key] as StandardMaterial3D
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = col
-	_shared_arrow_materials[key] = mat
-	return mat
+func _apply_team_color() -> void:
+	var is_player: bool = false
+	var owner_node: Node = get_parent()
+	if owner_node != null and owner_node.has_method("get_faction_id"):
+		is_player = int(owner_node.call("get_faction_id")) == SquadManager.PLAYER_FACTION_ID
+	var col: Color = player_color if is_player else enemy_color
+	col.a = indicator_alpha
+	material_override = FactionRing.get_shared_material(POINTER_TEXTURE, col)
 
 
 func set_facing_direction(dir_xz: Vector3) -> void:

@@ -12,10 +12,6 @@ region = Rect2(32, 32, 16, 16)
 atlas = ExtResource("3_icons")
 region = Rect2(112, 96, 16, 16)
 
-[sub_resource type="AtlasTexture" id="icon_recruit"]
-atlas = ExtResource("3_icons")
-region = Rect2(112, 144, 16, 16)
-
 [sub_resource type="StyleBoxFlat" id="portrait_frame"]
 content_margin_left = 2.0
 content_margin_top = 2.0
@@ -109,13 +105,4 @@ theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 18
 text = "Aras Yilmaz"
 vertical_alignment = 1
-
-[node name="RecruitIcon" type="TextureRect" parent="."]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(26, 26)
-layout_mode = 2
-mouse_filter = 2
-texture = SubResource("icon_recruit")
-expand_mode = 1
-stretch_mode = 5
 

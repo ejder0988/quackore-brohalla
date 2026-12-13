@@ -9,15 +9,18 @@ extends Node3D
 enum PickupType { APPLE }
 
 const APPLE_COLOR: Color = Color(1.0, 0.36, 0.34, 1.0)
+const APPLE_TEXTURE: Texture2D = preload("res://Sprites/apple.png")
 
 static var _texture_cache: Dictionary = {}
 
 @export var pickup_type: PickupType = PickupType.APPLE
 ## Etki miktarı (elma: iyileştirilen can / kalp sayısı).
 @export var amount: float = 1.0
-## Boş bırakılırsa tür için prosedürel piksel sprite üretilir.
+## Boş bırakılırsa türün varsayılan sprite'ı (elma: Sprites/apple.png) kullanılır.
 @export var texture_override: Texture2D = null
-@export_range(0.01, 0.12, 0.001) var pixel_size: float = 0.045
+## Sprite'ın dünyadaki yüksekliği (metre). >0 ise pixel_size doku yüksekliğine göre otomatik hesaplanır.
+@export_range(0.0, 2.0, 0.01, "suffix:m") var visual_height: float = 0.76
+@export_range(0.01, 0.2, 0.001) var pixel_size: float = 0.045
 
 @export_group("Toplama")
 @export_range(0.2, 2.0, 0.05) var pickup_radius: float = 0.6
@@ -73,6 +76,8 @@ func _build_visual() -> void:
 	add_child(_visual)
 
 	var tex: Texture2D = texture_override if texture_override != null else _get_default_texture(pickup_type)
+	if tex != null and visual_height > 0.0 and tex.get_height() > 0:
+		pixel_size = visual_height / float(tex.get_height())
 	_sprite = Sprite3D.new()
 	_sprite.texture = tex
 	_sprite.pixel_size = pixel_size
@@ -352,62 +357,12 @@ static func _get_default_texture(p_type: PickupType) -> Texture2D:
 	var tex: Texture2D = null
 	match p_type:
 		PickupType.APPLE:
-			tex = _build_apple_texture()
+			tex = APPLE_TEXTURE
 	_texture_cache[p_type] = tex
 	return tex
 
 
-## 14x15 piksel elma: iki loblu gövde, parlama, sap, yaprak ve koyu dış çizgi.
-static func _build_apple_texture() -> ImageTexture:
-	var w: int = 14
-	var h: int = 15
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var red := Color(0.86, 0.15, 0.17)
-	var red_dark := Color(0.58, 0.07, 0.13)
-	var red_light := Color(0.98, 0.36, 0.30)
-	var shine := Color(1.0, 0.86, 0.80)
-	for y: int in range(h):
-		for x: int in range(w):
-			var fx: float = float(x) + 0.5
-			var fy: float = float(y) + 0.5
-			var in_l: bool = Vector2(fx - 5.0, fy - 9.0).length() <= 4.6
-			var in_r: bool = Vector2(fx - 9.0, fy - 9.0).length() <= 4.6
-			var in_mid: bool = fx >= 4.5 and fx <= 9.5 and fy >= 5.5 and fy <= 13.6
-			if not (in_l or in_r or in_mid):
-				continue
-			if fy < 5.6 and absf(fx - 7.0) < 1.2:
-				continue  # üstteki çukur
-			var col: Color = red
-			if fx > 9.6 or fy > 12.0:
-				col = red_dark
-			elif fx < 5.5 and fy < 9.5:
-				col = red_light
-			img.set_pixel(x, y, col)
-	img.set_pixel(4, 7, shine)
-	img.set_pixel(4, 8, shine)
-	img.set_pixel(5, 6, shine)
-	# Sap
-	var stem := Color(0.38, 0.22, 0.10)
-	img.set_pixel(7, 3, stem)
-	img.set_pixel(7, 4, stem)
-	img.set_pixel(6, 2, stem)
-	# Yaprak
-	var leaf := Color(0.40, 0.76, 0.26)
-	var leaf_dark := Color(0.22, 0.50, 0.16)
-	img.set_pixel(8, 2, leaf)
-	img.set_pixel(9, 2, leaf)
-	img.set_pixel(9, 1, leaf)
-	img.set_pixel(10, 1, leaf_dark)
-	img.set_pixel(8, 3, leaf_dark)
-	# Dış çizgi kenara taşabilsin diye 1 px boşluk ekle
-	var padded := Image.create(w + 2, h + 2, false, Image.FORMAT_RGBA8)
-	padded.fill(Color(0, 0, 0, 0))
-	padded.blit_rect(img, Rect2i(0, 0, w, h), Vector2i(1, 1))
-	_apply_outline(padded, Color(0.13, 0.04, 0.06, 1.0))
-	return ImageTexture.create_from_image(padded)
-
-
+## Görüntüdeki opak piksellerin çevresine 1 px dış çizgi çizer (breakable_prop.gd de kullanır).
 static func _apply_outline(img: Image, outline: Color) -> void:
 	var w: int = img.get_width()
 	var h: int = img.get_height()

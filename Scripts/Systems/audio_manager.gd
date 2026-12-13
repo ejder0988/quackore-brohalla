@@ -17,8 +17,20 @@ const SOUND_LIBRARY_PATH: String = "res://Resources/Audio/sound_library.tres"
 const FALLBACK_WHOOSH_PATH: String = "res://Sounds/whoosh.mp3"
 
 @export_group("Müzik Ayarları")
-@export_range(-36.0, 6.0, 0.5) var music_volume_db: float = -10.0
+@export_range(-36.0, 6.0, 0.5) var music_volume_db: float = 0.0
+## Ana menü müziğinin ek ses seviyesi (genel müzik seviyesine eklenir).
+@export_range(-24.0, 12.0, 0.5, "suffix:dB") var main_menu_music_volume_db: float = 0.0
+## Oyun içi müziğin (mastermusic) ek ses seviyesi (genel müzik seviyesine eklenir).
+@export_range(-24.0, 12.0, 0.5, "suffix:dB") var gameplay_music_volume_db: float = 0.0
 @export_range(-24.0, 12.0, 0.5) var sfx_volume_db: float = -2.0
+
+@export_group("Uzak Kamera Sesi")
+## Pivot uzaklaştırmasında görünen alan büyüdükçe 3D seslerin duyulma menzili de bu oranla büyür
+## (1 = kadrajla birebir, 0 = hiç büyümez).
+@export_range(0.0, 1.5, 0.05) var zoom_range_scale_strength: float = 1.0
+## Uzaklaştırmada seslerin uzaklıkla kısılma yumuşaklığı (unit_size) ne kadar büyüsün
+## (0 = sabit, 1 = menzille birebir). Uzaktaki dövüşlerin daha net duyulması için.
+@export_range(0.0, 1.0, 0.05) var zoom_unit_size_strength: float = 0.6
 
 const BUS_MASTER: StringName = &"Master"
 const BUS_SFX: StringName = &"SFX"
@@ -30,7 +42,7 @@ var music_volume: float = 0.85
 var is_muted: bool = false
 
 const SFX_POOL_2D_SIZE: int = 4
-const SFX_POOL_3D_SIZE: int = 12
+const SFX_POOL_3D_SIZE: int = 16
 ## Adım / çalı / kan gibi sık ve önemsiz sesler ayrı havuzda çalar; savaş seslerinin kanallarını çalmaz.
 const AMBIENT_POOL_3D_SIZE: int = 8
 
@@ -43,9 +55,15 @@ var _last_blood_msec: int = -100000
 
 var _music_player: AudioStreamPlayer = null
 var _current_music_path: String = ""
+## Oyun müziği arka planda yüklenmek üzere istendi mi (warm_gameplay_music).
+var _gameplay_music_requested: bool = false
 var _sfx_death: AudioStream = null
 var _sfx_player_death: AudioStream = null
 var _sfx_recruit: AudioStream = null
+## Son çalınan oyuncu katılma sesi (coin sesi gelince kısılır).
+var _recruit_2d_player: AudioStreamPlayer = null
+var _recruit_duck_tween: Tween = null
+var _recruit_ducked: bool = false
 var _pause_menu: PauseMenuUI = null
 var _music_duck_tween: Tween = null
 var _sfx_2d_pool: Array[AudioStreamPlayer] = []
@@ -136,6 +154,14 @@ func play_gameplay_music() -> void:
 	_play_music_path(MUSIC_GAMEPLAY_PATH)
 
 
+## Oyun müziğini çalmadan önceden yükler (sahne açılınca gecikmesiz başlasın diye).
+func warm_gameplay_music() -> void:
+	if _gameplay_music_requested or ResourceLoader.has_cached(MUSIC_GAMEPLAY_PATH):
+		return
+	if ResourceLoader.load_threaded_request(MUSIC_GAMEPLAY_PATH) == OK:
+		_gameplay_music_requested = true
+
+
 func play_main_menu_music() -> void:
 	_play_music_path(MUSIC_MAIN_MENU_PATH)
 
@@ -157,7 +183,21 @@ func play_recruit_enemy(world_pos: Vector3, is_player_recruit: bool) -> void:
 	if _sfx_recruit == null:
 		return
 	if is_player_recruit:
-		_play_2d_sfx(_sfx_recruit, sfx_volume_db - 1.0, 0.06)
+		var lib_vol: float = sound_library.recruit_player_volume_db if sound_library != null else -5.0
+		if _sfx_2d_pool.is_empty():
+			_setup_sfx_pools()
+		var player: AudioStreamPlayer = _acquire_2d_player()
+		if player == null:
+			return
+		if _recruit_duck_tween != null and _recruit_duck_tween.is_valid():
+			_recruit_duck_tween.kill()
+		player.bus = BUS_SFX
+		player.stream = _sfx_recruit
+		player.volume_db = sfx_volume_db + lib_vol
+		player.pitch_scale = randf_range(0.94, 1.06)
+		player.play()
+		_recruit_2d_player = player
+		_recruit_ducked = false
 	else:
 		_play_3d_sfx(_sfx_recruit, world_pos, sfx_volume_db - 6.0, 0.08)
 
@@ -190,7 +230,8 @@ func _sync_music_for_scene(scene_root: Node) -> void:
 	if not is_instance_valid(scene_root):
 		return
 	var path_lower: String = scene_root.scene_file_path.to_lower()
-	if path_lower.contains("menu") or path_lower.contains("title"):
+	# Açılış logosu da menü müziğiyle başlar; müzik ana menüye kesintisiz devam eder.
+	if path_lower.contains("menu") or path_lower.contains("title") or path_lower.contains("intro_logo"):
 		play_main_menu_music()
 	else:
 		play_gameplay_music()
@@ -201,13 +242,49 @@ func _play_music_path(path: String) -> void:
 		return
 	if _current_music_path == path and _music_player.playing:
 		return
-	var stream: AudioStream = load(path) as AudioStream
+	# Ana menü müziği zaten çalıp bittiyse (ör. logo → menü geçişi) tekrar başlatma.
+	if path == MUSIC_MAIN_MENU_PATH and _current_music_path == MUSIC_MAIN_MENU_PATH:
+		return
+	var stream: AudioStream = null
+	if path == MUSIC_GAMEPLAY_PATH and _gameplay_music_requested:
+		_gameplay_music_requested = false
+		stream = ResourceLoader.load_threaded_get(path) as AudioStream
+	if stream == null:
+		stream = load(path) as AudioStream
 	if stream == null:
 		return
+	# Ana menü müziği bir kez çalıp susar; oyun müziği döngüde çalar.
+	_set_stream_loop(stream, path != MUSIC_MAIN_MENU_PATH)
 	_current_music_path = path
 	_music_player.stream = stream
-	_music_player.volume_db = music_volume_db
+	_music_player.volume_db = _get_music_target_db()
 	_music_player.play()
+
+
+## Çalan parçaya göre müzik çalarının hedef ses seviyesi (dB).
+func _get_music_target_db() -> float:
+	match _current_music_path:
+		MUSIC_MAIN_MENU_PATH:
+			return music_volume_db + main_menu_music_volume_db
+		MUSIC_GAMEPLAY_PATH:
+			return music_volume_db + gameplay_music_volume_db
+	return music_volume_db
+
+
+## Müzik akışının döngüsünü import ayarından bağımsız olarak açar/kapatır.
+func _set_stream_loop(stream: AudioStream, looping: bool) -> void:
+	if stream is AudioStreamWAV:
+		var wav: AudioStreamWAV = stream as AudioStreamWAV
+		if not looping:
+			wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+		elif wav.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+			wav.loop_begin = 0
+			wav.loop_end = int(wav.get_length() * float(wav.mix_rate))
+			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	elif stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = looping
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = looping
 
 
 func _duck_music(ducked: bool) -> void:
@@ -215,7 +292,8 @@ func _duck_music(ducked: bool) -> void:
 		return
 	if _music_duck_tween != null and _music_duck_tween.is_valid():
 		_music_duck_tween.kill()
-	var target_db: float = music_volume_db - 12.0 if ducked else music_volume_db
+	var base_db: float = _get_music_target_db()
+	var target_db: float = base_db - 12.0 if ducked else base_db
 	_music_duck_tween = create_tween().set_ignore_time_scale(true)
 	_music_duck_tween.tween_property(_music_player, "volume_db", target_db, 0.45) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -228,7 +306,9 @@ func _setup_music_player() -> void:
 	_music_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	_music_player.volume_db = music_volume_db
 	_music_player.finished.connect(func() -> void:
-		if is_instance_valid(_music_player) and _music_player.stream != null:
+		# Ana menü müziği tek seferlik; bitince yeniden başlatılmaz.
+		if is_instance_valid(_music_player) and _music_player.stream != null \
+				and _current_music_path != MUSIC_MAIN_MENU_PATH:
 			_music_player.play()
 	)
 	add_child(_music_player)
@@ -369,8 +449,27 @@ func play_coin_gain(combo: int = 1) -> bool:
 		return false
 	var pitch: float = minf(lib.coin_combo_pitch_max, 1.0 + lib.coin_combo_pitch_step * float(maxi(0, combo - 1)))
 	pitch += randf_range(-lib.coin_gain_pitch_variation, lib.coin_gain_pitch_variation)
+	_duck_recruit_for_coin(lib)
 	_play_2d_sfx_pitch(stream, sfx_volume_db + lib.coin_gain_volume_db, pitch)
 	return true
+
+
+## Coin çalarken hâlâ süren katılma sesini kıs: coin net duyulur, iki ses çamurlaşmaz.
+func _duck_recruit_for_coin(lib: SoundLibrary) -> void:
+	if lib.coin_duck_recruit_db <= 0.0:
+		return
+	var p: AudioStreamPlayer = _recruit_2d_player
+	if not is_instance_valid(p) or not p.playing or p.stream != _sfx_recruit:
+		return
+	if _recruit_ducked:
+		return  # zaten kısıldı (combo)
+	_recruit_ducked = true
+	var target_db: float = p.volume_db - lib.coin_duck_recruit_db
+	if lib.coin_duck_fade_sec <= 0.0:
+		p.volume_db = target_db
+		return
+	_recruit_duck_tween = create_tween().set_ignore_time_scale(true)
+	_recruit_duck_tween.tween_property(p, "volume_db", target_db, lib.coin_duck_fade_sec)
 
 
 ## Sınıf / upgrade kartı seçildiğinde.
@@ -495,11 +594,38 @@ func _is_near_player(world_pos: Vector3, max_dist: float) -> bool:
 	var leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
 	if not is_instance_valid(leader):
 		return true
-	return leader.global_position.distance_squared_to(world_pos) <= max_dist * max_dist
+	var range_dist: float = max_dist * _get_zoom_range_scale()
+	return leader.global_position.distance_squared_to(world_pos) <= range_dist * range_dist
+
+
+## Aktif kameranın pivot uzaklaştırma oranı (CameraRig yoksa 1).
+func _get_zoom_range_scale() -> float:
+	if zoom_range_scale_strength <= 0.001:
+		return 1.0
+	var vp: Viewport = get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	var node: Node = cam
+	while node != null and not (node is CameraRig):
+		node = node.get_parent()
+	if node == null:
+		return 1.0
+	var raw: float = (node as CameraRig).get_audio_range_scale()
+	return 1.0 + (raw - 1.0) * zoom_range_scale_strength
+
+
+func _apply_zoom_range(p: AudioStreamPlayer3D, max_dist: float, u_size: float) -> void:
+	var s: float = _get_zoom_range_scale()
+	p.max_distance = max_dist * s
+	p.unit_size = u_size * (1.0 + (s - 1.0) * zoom_unit_size_strength)
 
 
 func _play_3d_sfx_pitch(stream: AudioStream, world_pos: Vector3, vol_db: float, pitch_val: float) -> void:
 	play_3d_stream(stream, world_pos, vol_db, pitch_val, 28.0, 6.0, maxf(3.0, vol_db + 3.0))
+
+
+## Konumsuz tek seferlik efekt (menü vb.). vol_db, SFX ses seviyesine eklenir.
+func play_ui_stream(stream: AudioStream, vol_db: float = 0.0, pitch_val: float = 1.0) -> void:
+	_play_2d_sfx_pitch(stream, sfx_volume_db + vol_db, pitch_val)
 
 
 func _play_2d_sfx_pitch(stream: AudioStream, vol_db: float, pitch_val: float) -> void:
@@ -538,8 +664,7 @@ func _play_ambient_3d(stream: AudioStream, world_pos: Vector3, vol_db: float, pi
 	p.stream = stream
 	p.volume_db = vol_db
 	p.max_db = maxf(3.0, vol_db + 3.0)
-	p.max_distance = max_dist
-	p.unit_size = 6.0
+	_apply_zoom_range(p, max_dist, 6.0)
 	p.pitch_scale = clampf(pitch_val, 0.5, 2.0)
 	p.global_position = world_pos
 	p.play()
@@ -565,8 +690,7 @@ func play_3d_stream(
 	player_3d.stream = stream
 	player_3d.volume_db = vol_db
 	player_3d.max_db = max_db_val
-	player_3d.max_distance = max_dist
-	player_3d.unit_size = u_size
+	_apply_zoom_range(player_3d, max_dist, u_size)
 	player_3d.pitch_scale = clampf(pitch_scale_val, 0.5, 2.0)
 	player_3d.global_position = world_pos
 	player_3d.play()

@@ -1,0 +1,270 @@
+[gd_scene format=3 uid="uid://bvxrucm5oof4o"]
+
+[ext_resource type="Script" uid="uid://okxv2np5rf1x" path="res://Scripts/UI/unit_profile_panel.gd" id="1_panel"]
+[ext_resource type="Script" uid="uid://cwb57pbltxpdr" path="res://Scripts/UI/hud_regen_column.gd" id="2_regen"]
+[ext_resource type="Script" uid="uid://c8861i545sefr" path="res://Scripts/UI/hud_heart_stack.gd" id="3_hearts"]
+[ext_resource type="Script" uid="uid://kpbcuh6vd3i3" path="res://Scripts/UI/hud_sword_meter.gd" id="4_sword"]
+[ext_resource type="FontFile" uid="uid://b55tthlu3uepf" path="res://Fonts/ka1.ttf" id="5_font"]
+[ext_resource type="Texture2D" uid="uid://dpfs6yv4s3g7l" path="res://Sprites/profile_detail_bg.png" id="6_bg"]
+[ext_resource type="Texture2D" uid="uid://by7v13om3oy5y" path="res://Sprites/Icon 1.png" id="7_icons"]
+[ext_resource type="Texture2D" uid="uid://c5kjkweytniqd" path="res://Sprites/TREECHaseprite V1.png" id="8_3i2tw"]
+[ext_resource type="Texture2D" uid="uid://d34c2cabspcto" path="res://Sprites/speed.png" id="8_lfitd"]
+[ext_resource type="Texture2D" uid="uid://c1182qcom0vnl" path="res://Resources/Icons/icon_speed.tres" id="9_speed"]
+
+[sub_resource type="AtlasTexture" id="icon_cd_down"]
+atlas = ExtResource("7_icons")
+region = Rect2(96, 144, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_cd_up"]
+atlas = ExtResource("7_icons")
+region = Rect2(96, 160, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_skull"]
+atlas = ExtResource("7_icons")
+region = Rect2(112, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_shield"]
+atlas = ExtResource("7_icons")
+region = Rect2(96, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_crown"]
+atlas = ExtResource("7_icons")
+region = Rect2(128, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_dodge"]
+atlas = ExtResource("7_icons")
+region = Rect2(80, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_qqcod"]
+atlas = ExtResource("8_3i2tw")
+region = Rect2(672, 608, 48, 48)
+
+[node name="UnitProfilePanel" type="Control" unique_id=1598677857]
+texture_filter = 1
+layout_mode = 3
+anchors_preset = 0
+offset_right = 288.0
+offset_bottom = 300.0
+mouse_filter = 2
+script = ExtResource("1_panel")
+cooldown_down_icon = SubResource("icon_cd_down")
+cooldown_up_icon = SubResource("icon_cd_up")
+medium_special_icon = SubResource("icon_skull")
+large_special_icon = SubResource("icon_shield")
+king_special_icon = SubResource("icon_crown")
+
+[node name="Background" type="TextureRect" parent="." unique_id=208012273]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 51.0
+offset_top = -84.0
+offset_right = 267.0
+offset_bottom = 276.0
+mouse_filter = 2
+texture = ExtResource("6_bg")
+expand_mode = 1
+
+[node name="RegenColumn" type="Control" parent="." unique_id=1012740630]
+unique_name_in_owner = true
+anchors_preset = 0
+offset_left = 50.0
+offset_top = -73.0
+offset_right = 96.0
+offset_bottom = 119.0
+mouse_filter = 2
+script = ExtResource("2_regen")
+level = 0
+pixel_scale = 4.25
+
+[node name="HeartStack" type="Control" parent="." unique_id=949905484]
+unique_name_in_owner = true
+anchors_preset = 0
+offset_left = 79.0
+offset_top = -79.0
+offset_right = 127.0
+offset_bottom = 113.0
+mouse_filter = 2
+script = ExtResource("3_hearts")
+pixel_scale = 4.0
+
+[node name="SwordMeter" type="Control" parent="." unique_id=155106370]
+unique_name_in_owner = true
+anchors_preset = 0
+offset_left = 130.0
+offset_top = -66.0
+offset_right = 178.0
+offset_bottom = 126.0
+mouse_filter = 2
+script = ExtResource("4_sword")
+pixel_scale = 4.5
+
+[node name="RecruitIcon" type="TextureRect" parent="." unique_id=680078521]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(59.005, 38.59)
+layout_mode = 0
+offset_left = 184.0
+offset_top = -46.0
+offset_right = 244.0
+offset_bottom = -7.0
+size_flags_horizontal = 3
+mouse_filter = 2
+texture = ExtResource("8_lfitd")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="RecruitValue" type="Label" parent="." unique_id=975219901]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 255.0
+offset_top = -46.0
+offset_right = 375.0
+offset_bottom = -7.0
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 34
+text = "%100"
+vertical_alignment = 1
+
+[node name="SpeedIcon" type="TextureRect" parent="." unique_id=358506701]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(60, 51.95)
+layout_mode = 0
+offset_left = 176.0
+offset_top = 4.0
+offset_right = 252.0
+offset_bottom = 56.0
+size_flags_horizontal = 3
+mouse_filter = 2
+texture = ExtResource("9_speed")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SpeedValue" type="Label" parent="." unique_id=818037664]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 256.0
+offset_top = 10.0
+offset_right = 376.0
+offset_bottom = 49.0
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 34
+text = "%100"
+vertical_alignment = 1
+
+[node name="CooldownIcon" type="TextureRect" parent="." unique_id=1190108324]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(71.125, 70.215)
+layout_mode = 0
+offset_left = 176.0
+offset_top = 49.0
+offset_right = 252.0
+offset_bottom = 120.0
+size_flags_horizontal = 3
+mouse_filter = 2
+texture = SubResource("icon_cd_down")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CooldownValue" type="Label" parent="." unique_id=892944810]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 256.0
+offset_top = 65.0
+offset_right = 376.0
+offset_bottom = 104.0
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 34
+text = "%100"
+vertical_alignment = 1
+
+[node name="DodgeIcon" type="TextureRect" parent="." unique_id=323109920]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(75.86, 68.69)
+layout_mode = 0
+offset_left = 176.0
+offset_top = 106.0
+offset_right = 252.0
+offset_bottom = 175.0
+size_flags_horizontal = 3
+mouse_filter = 2
+texture = SubResource("icon_dodge")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DodgeValue" type="Label" parent="." unique_id=1412337550]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 256.0
+offset_top = 121.0
+offset_right = 376.0
+offset_bottom = 160.0
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 34
+text = "%100"
+vertical_alignment = 1
+
+[node name="ClassLabel" type="Label" parent="." unique_id=1346180107]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 219.0
+offset_top = -97.0
+offset_right = 396.0
+offset_bottom = -73.0
+theme_override_colors/font_color = Color(0.78, 0.8, 0.9, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 5
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 20
+text = "LV1"
+vertical_alignment = 1
+
+[node name="SpecialIcon" type="TextureRect" parent="." unique_id=1836753594]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(65.92, 65.84)
+layout_mode = 0
+offset_left = 188.0
+offset_top = 188.0
+offset_right = 254.0
+offset_bottom = 254.0
+mouse_filter = 2
+texture = SubResource("icon_skull")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SpecialValue" type="Label" parent="." unique_id=1122308073]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 258.0
+offset_top = 201.0
+offset_right = 378.0
+offset_bottom = 240.0
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("5_font")
+theme_override_font_sizes/font_size = 34
+text = "%100"
+vertical_alignment = 1
+
+[node name="Portrait" type="TextureRect" parent="." unique_id=218914444]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = -19.0
+offset_top = 87.0
+offset_right = 204.0
+offset_bottom = 310.0
+mouse_filter = 2
+texture = SubResource("AtlasTexture_qqcod")
+expand_mode = 1
+stretch_mode = 5

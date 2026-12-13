@@ -1,18 +1,23 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://Scripts/UI/Menu/upgrade_row.gd" id="1_script"]
-[ext_resource type="Theme" path="res://Resources/UI/main_menu_theme.tres" id="2_theme"]
 [ext_resource type="Texture2D" path="res://Sprites/BUDget.png" id="3_budget"]
 
 [sub_resource type="AtlasTexture" id="gold_icon"]
 atlas = ExtResource("3_budget")
 region = Rect2(388, 4, 24, 24)
 
+[sub_resource type="StyleBoxFlat" id="card_style"]
+content_margin_left = 16.0
+content_margin_top = 12.0
+content_margin_right = 16.0
+content_margin_bottom = 12.0
+bg_color = Color(0, 0, 0, 0.35)
+
 [node name="UpgradeRow" type="PanelContainer"]
 custom_minimum_size = Vector2(400, 0)
 size_flags_horizontal = 3
-theme = ExtResource("2_theme")
-theme_type_variation = &"CardPanel"
+theme_override_styles/panel = SubResource("card_style")
 script = ExtResource("1_script")
 
 [node name="HBox" type="HBoxContainer" parent="."]

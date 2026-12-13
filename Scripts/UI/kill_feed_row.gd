@@ -2,7 +2,7 @@ class_name KillFeedRow
 extends HBoxContainer
 
 ## Kill feed'deki tek satır (sahne: Scenes/UI/kill_feed_row.tscn). Düzeni sahnede değiştirebilirsin.
-## [%VictimPortrait] %VictimName [%DeathIcon] %ByLabel [%KillerPortrait] %KillerName [%RecruitIcon]
+## [%VictimPortrait] %VictimName [%DeathIcon] %ByLabel [%KillerPortrait] %KillerName
 
 ## Normal ölüm ikonu (mezar taşı).
 @export var death_icon: Texture2D = null
@@ -29,14 +29,15 @@ var _is_player_kill: bool = false
 @onready var _killer_frame: Control = %KillerFrame
 @onready var _killer_portrait: TextureRect = %KillerPortrait
 @onready var _killer_name: Label = %KillerName
-@onready var _recruit_icon: TextureRect = %RecruitIcon
 
 
-func setup(victim: Node, victim_color: Color, killer: Node, killer_color: Color, was_recruited: bool, was_leader: bool) -> void:
+## victim_color/killer_color portreleri boyar; isim renkleri victim_name_color/killer_name_color'dan gelir.
+func setup(victim: Node, victim_color: Color, killer: Node, killer_color: Color, _was_recruited: bool, was_leader: bool,
+		victim_name_color: Color = Color.RED, killer_name_color: Color = Color.WHITE) -> void:
 	_victim_portrait.texture = HudIcons.make_portrait(victim)
 	_victim_portrait.modulate = Color.WHITE.lerp(victim_color, portrait_tint_strength)
 	_victim_name.text = UnitNameGenerator.get_display_name(victim)
-	_victim_name.add_theme_color_override("font_color", victim_color)
+	_victim_name.add_theme_color_override("font_color", victim_name_color)
 
 	var dicon: Texture2D = leader_death_icon if was_leader else death_icon
 	if dicon == null:
@@ -49,8 +50,7 @@ func setup(victim: Node, victim_color: Color, killer: Node, killer_color: Color,
 		_killer_portrait.texture = HudIcons.make_portrait(killer)
 		_killer_portrait.modulate = Color.WHITE.lerp(killer_color, portrait_tint_strength)
 	_killer_name.text = UnitNameGenerator.get_display_name(killer) if has_killer else "???"
-	_killer_name.add_theme_color_override("font_color", killer_color)
-	_recruit_icon.visible = was_recruited
+	_killer_name.add_theme_color_override("font_color", killer_name_color)
 
 
 ## Oyuncunun kendi öldürmesi: büyük yazı/portre ve altın çerçeveli arka plan.

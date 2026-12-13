@@ -15,6 +15,11 @@ signal closed()
 ## Arka plana (pencere dışına) tıklayınca kapansın mı.
 @export var close_on_backdrop_click: bool = true
 
+@export_group("Görünüm")
+## Açıkken pencere Godot'nun varsayılan temasını kullanır; ana menü teması buraya sızmaz.
+## Panel renkleri sahnedeki "Theme Overrides > Styles" kısmından değiştirilir.
+@export var use_default_godot_theme: bool = true
+
 @onready var backdrop: ColorRect = $Backdrop
 @onready var panel: Control = $Panel
 
@@ -23,6 +28,8 @@ var _tween: Tween = null
 
 
 func _ready() -> void:
+	if use_default_godot_theme and theme == null:
+		theme = ThemeDB.get_default_theme()
 	visible = false
 	var close_btn: Button = get_node_or_null("%CloseButton") as Button
 	if close_btn != null:

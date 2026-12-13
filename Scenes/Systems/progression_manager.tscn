@@ -18,7 +18,7 @@
 [ext_resource type="Script" uid="uid://hv620vnfl3q6" path="res://Scripts/Resources/card_stat_roll_entry.gd" id="17_stat_roll"]
 [ext_resource type="PackedScene" uid="uid://bu0a31en7eja0" path="res://Scenes/UI/player_stats_hud.tscn" id="90_stats_hud"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/kill_feed_ui.tscn" id="91_kill_feed"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/squad_roster_ui.tscn" id="92_roster"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/round_timer_ui.tscn" id="93_round_timer"]
 
 [sub_resource type="Resource" id="RivalRound_1"]
 script = ExtResource("15_rival_round")
@@ -187,9 +187,9 @@ allow_as_buff = false
 small_buff = 0.0
 medium_buff = 0.0
 large_buff = 0.0
-small_nerf = 5.0
-medium_nerf = 9.0
-large_nerf = 15.0
+small_nerf = 1.0
+medium_nerf = 1.0
+large_nerf = 1.0
 
 [sub_resource type="Resource" id="StatRoll_CooldownUp"]
 script = ExtResource("17_stat_roll")
@@ -227,4 +227,4 @@ map_scenes = Array[PackedScene]([ExtResource("3_map_grass"), ExtResource("4_map_
 
 [node name="KillFeedUI" parent="." unique_id=1800330658 instance=ExtResource("91_kill_feed")]
 
-[node name="SquadRosterUI" parent="." unique_id=1554608199 instance=ExtResource("92_roster")]
+[node name="RoundTimerUI" parent="." instance=ExtResource("93_round_timer")]
