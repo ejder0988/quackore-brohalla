@@ -70,10 +70,9 @@ func _ready() -> void:
 	if load_settings():
 		apply_all()
 	else:
-		# İlk açılış: proje ayarlarındaki pencere modunu koru, sadece grafikleri uygula.
-		window_mode = _detect_window_mode()
-		apply_graphics()
-		apply_gameplay()
+		# İlk açılış: varsayılan tam ekran ile başla.
+		window_mode = WindowMode.FULLSCREEN
+		apply_all()
 
 
 func _process(delta: float) -> void:
