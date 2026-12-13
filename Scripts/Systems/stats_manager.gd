@@ -1,11 +1,10 @@
 extends Node
 
-## Kalıcı Oyuncu İstatistikleri ve Başarımlar (Autoload: StatsManager).
+## Kalıcı Oyuncu İstatistikleri, Altın ve Güçlendirmeler (Autoload: StatsManager).
 ## - Tüm koşular boyunca biriken istatistikleri (mesafe, hasar, öldürme...) tutar ve user:// altına kaydeder.
-## - Başarım eşikleri aşıldığında kalıcı ödülü açar; ödüller ProgressionManager üzerinden oyuncuya uygulanır.
-## - Tanımlar AchievementCatalog içinde.
+## - Altınla alınan güçlendirmelerin ödülleri ProgressionManager üzerinden oyuncuya uygulanır.
+## - İstatistik ve ödül tanımları AchievementCatalog içinde.
 
-signal achievement_unlocked(achievement: Dictionary)
 signal stats_reset()
 ## Altın miktarı değişti (delta: + kazanç, - harcama).
 signal currency_changed(new_amount: int, delta: int)
@@ -34,8 +33,6 @@ const MAX_RECENT_EVENTS: int = 12
 var lifetime: Dictionary = {}
 ## Aktif koşunun istatistikleri (rekorlar için).
 var run: Dictionary = {}
-## Açılan başarımlar: id -> unix zamanı
-var unlocked: Dictionary = {}
 var visited_biomes: Array[String] = []
 ## Harcanabilir altın (BUDget altın eli).
 var currency: int = 0
@@ -55,19 +52,13 @@ var _last_pos: Vector3 = Vector3.ZERO
 var _has_last_pos: bool = false
 var _autosave_timer: float = 0.0
 var _dirty: bool = false
-var _ach_by_stat: Dictionary = {}
-var _toast: AchievementToastUI = null
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if ResourceLoader.exists(META_CATALOG_PATH):
 		meta_catalog = load(META_CATALOG_PATH) as MetaUpgradeCatalog
-	_build_index()
 	load_profile()
-	_toast = AchievementToastUI.new()
-	_toast.name = "AchievementToastUI"
-	add_child(_toast)
 	call_deferred("_connect_signals")
 
 
@@ -131,28 +122,9 @@ func get_run_stat(key: String) -> float:
 	return float(run.get(key, 0.0))
 
 
-func is_unlocked(id: String) -> bool:
-	return unlocked.has(id)
-
-
-func get_unlocked_count() -> int:
-	return unlocked.size()
-
-
-func get_achievement_progress(ach: Dictionary) -> float:
-	var target: float = maxf(0.0001, float(ach["target"]))
-	return clampf(get_stat(String(ach["stat"])) / target, 0.0, 1.0)
-
-
-## Açılmış tüm başarımların ödüllerini tipe göre toplar: RewardType -> toplam değer.
+## Satın alınmış güçlendirmelerin ödüllerini tipe göre toplar: RewardType -> toplam değer.
 func get_reward_totals() -> Dictionary:
 	var totals: Dictionary = {}
-	for ach: Dictionary in AchievementCatalog.ACHIEVEMENTS:
-		if not unlocked.has(String(ach["id"])):
-			continue
-		var r: int = int(ach["reward"])
-		totals[r] = float(totals.get(r, 0.0)) + float(ach["value"])
-	# Dükkandan alınan güçlendirmeler de aynı ödül sistemine eklenir.
 	if meta_catalog != null:
 		for upg: MetaUpgradeData in meta_catalog.upgrades:
 			if upg == null:
@@ -323,11 +295,10 @@ func end_run(died: bool) -> void:
 	save_profile()
 
 
-## İstatistikleri, başarımları, altını ve güçlendirmeleri siler.
+## İstatistikleri, altını ve güçlendirmeleri siler.
 func reset_all_stats() -> void:
 	lifetime.clear()
 	run.clear()
-	unlocked.clear()
 	visited_biomes.clear()
 	meta_levels.clear()
 	recent_events.clear()
@@ -345,7 +316,6 @@ func save_profile() -> void:
 	var data: Dictionary = {
 		"version": SAVE_VERSION,
 		"stats": lifetime,
-		"unlocked": unlocked,
 		"biomes": visited_biomes,
 		"currency": currency,
 		"meta_levels": meta_levels,
@@ -362,7 +332,6 @@ func save_profile() -> void:
 
 func load_profile() -> void:
 	lifetime.clear()
-	unlocked.clear()
 	visited_biomes.clear()
 	meta_levels.clear()
 	recent_events.clear()
@@ -379,10 +348,6 @@ func load_profile() -> void:
 	if stats_v is Dictionary:
 		for k: Variant in (stats_v as Dictionary).keys():
 			lifetime[String(k)] = float((stats_v as Dictionary)[k])
-	var unl_v: Variant = data.get("unlocked", {})
-	if unl_v is Dictionary:
-		for k: Variant in (unl_v as Dictionary).keys():
-			unlocked[String(k)] = float((unl_v as Dictionary)[k])
 	var bio_v: Variant = data.get("biomes", [])
 	if bio_v is Array:
 		for b: Variant in (bio_v as Array):
@@ -395,14 +360,9 @@ func load_profile() -> void:
 	var ev_v: Variant = data.get("recent_events", [])
 	if ev_v is Array:
 		for e: Variant in (ev_v as Array):
-			if e is Dictionary:
+			# Başarım sistemi kaldırıldı; eski kayıtlardaki başarım olaylarını gösterme.
+			if e is Dictionary and String((e as Dictionary).get("type", "")) != "achievement":
 				recent_events.append(e as Dictionary)
-	# Katalog güncellendiyse eski kayıttaki eşiği geçmiş başarımları sessizce aç.
-	for ach: Dictionary in AchievementCatalog.ACHIEVEMENTS:
-		var id: String = String(ach["id"])
-		if not unlocked.has(id) and get_stat(String(ach["stat"])) >= float(ach["target"]):
-			unlocked[id] = Time.get_unix_time_from_system()
-			_dirty = true
 
 
 # --- İç İşleyiş ----------------------------------------------------------------
@@ -411,22 +371,12 @@ func _is_tracking() -> bool:
 	return _run_active and is_instance_valid(SquadManager) and SquadManager.is_gameplay_active()
 
 
-func _build_index() -> void:
-	_ach_by_stat.clear()
-	for ach: Dictionary in AchievementCatalog.ACHIEVEMENTS:
-		var key: String = String(ach["stat"])
-		if not _ach_by_stat.has(key):
-			_ach_by_stat[key] = []
-		(_ach_by_stat[key] as Array).append(ach)
-
-
 func _add(key: String, amount: float) -> void:
 	lifetime[key] = get_stat(key) + amount
 	run[key] = get_run_stat(key) + amount
 	_dirty = true
 	if AchievementCatalog.RUN_RECORDS.has(key):
 		_set_max(String(AchievementCatalog.RUN_RECORDS[key]), get_run_stat(key))
-	_check_achievements(key)
 
 
 func _set_max(key: String, value: float) -> void:
@@ -434,32 +384,6 @@ func _set_max(key: String, value: float) -> void:
 		return
 	lifetime[key] = value
 	_dirty = true
-	_check_achievements(key)
-
-
-func _check_achievements(key: String) -> void:
-	if not _ach_by_stat.has(key):
-		return
-	var value: float = get_stat(key)
-	for ach: Dictionary in (_ach_by_stat[key] as Array):
-		var id: String = String(ach["id"])
-		if unlocked.has(id) or value < float(ach["target"]):
-			continue
-		_unlock(ach)
-
-
-func _unlock(ach: Dictionary) -> void:
-	unlocked[String(ach["id"])] = Time.get_unix_time_from_system()
-	_dirty = true
-	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_meta_reward"):
-		ProgressionManager.apply_meta_reward(int(ach["reward"]), float(ach["value"]))
-	if is_instance_valid(_toast):
-		_toast.push(ach)
-	push_recent_event("achievement", String(ach["title"]),
-		"Ödül: %s" % AchievementCatalog.format_reward(int(ach["reward"]), float(ach["value"])),
-		AchievementCatalog.get_category_color(String(ach["cat"])))
-	achievement_unlocked.emit(ach)
-	save_profile()
 
 
 # --- Sinyal Dinleyicileri ------------------------------------------------------
@@ -533,6 +457,16 @@ func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int)
 	add_currency(currency_per_recruit)
 	_run_currency += currency_per_recruit
 	_add("gold_earned", float(currency_per_recruit))
+
+
+## Oyun içinde toplanan altın (ör. sandıktan çıkan kıvılcımlar sayaca ulaştığında).
+## Tur arası (kart seçimi) de sayılır; yalnızca aktif bir koşu yoksa yok sayılır.
+func award_run_gold(amount: int) -> void:
+	if amount <= 0 or not _run_active:
+		return
+	add_currency(amount)
+	_run_currency += amount
+	_add("gold_earned", float(amount))
 
 
 func _on_unit_registered(faction_id: int, _unit: Node3D) -> void:

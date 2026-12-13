@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/Menu/news_card.gd" id="1_script"]
+[ext_resource type="Theme" path="res://Resources/UI/main_menu_theme.tres" id="2_theme"]
+
+[sub_resource type="Gradient" id="shine_gradient"]
+offsets = PackedFloat32Array(0, 0.5, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 0.95, 0.8, 0.22, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="shine_texture"]
+gradient = SubResource("shine_gradient")
+width = 32
+height = 8
+
+[sub_resource type="CanvasItemMaterial" id="additive"]
+blend_mode = 1
+
+[node name="NewsCard" type="PanelContainer"]
+custom_minimum_size = Vector2(470, 112)
+mouse_filter = 2
+theme = ExtResource("2_theme")
+theme_type_variation = &"CardPanel"
+script = ExtResource("1_script")
+
+[node name="HBox" type="HBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Stripe" type="ColorRect" parent="HBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(6, 0)
+layout_mode = 2
+mouse_filter = 2
+color = Color(1, 0.82, 0.29, 1)
+
+[node name="Info" type="VBoxContainer" parent="HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="TopRow" type="HBoxContainer" parent="HBox/Info"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TypeLabel" type="Label" parent="HBox/Info/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SubHeaderLabel"
+theme_override_font_sizes/font_size = 13
+text = "İPUCU"
+
+[node name="TimeLabel" type="Label" parent="HBox/Info/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SubHeaderLabel"
+theme_override_font_sizes/font_size = 12
+text = "ŞİMDİ"
+
+[node name="Title" type="Label" parent="HBox/Info"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"KaLabel"
+theme_override_font_sizes/font_size = 22
+text = "Başlık"
+text_overrun_behavior = 3
+
+[node name="Desc" type="Label" parent="HBox/Info"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"DescLabel"
+text = "Açıklama"
+text_overrun_behavior = 3
+
+[node name="ShineClip" type="Control" parent="."]
+clip_contents = true
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Shine" type="TextureRect" parent="ShineClip"]
+unique_name_in_owner = true
+material = SubResource("additive")
+layout_mode = 0
+offset_left = -120.0
+offset_top = -60.0
+offset_right = -40.0
+offset_bottom = 200.0
+rotation = 0.3
+texture_filter = 2
+mouse_filter = 2
+texture = SubResource("shine_texture")
+expand_mode = 1

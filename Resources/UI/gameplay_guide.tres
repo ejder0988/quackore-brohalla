@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="GameplayGuide" format=3 uid="uid://d4ded46f6mkta"]
+
+[ext_resource type="Script" uid="uid://cutb5lmfu6gwc" path="res://Scripts/Resources/gameplay_guide.gd" id="1_guide"]
+[ext_resource type="Script" uid="uid://clhmg8uxlgnoh" path="res://Scripts/Resources/gameplay_guide_entry.gd" id="2_entry"]
+
+[sub_resource type="Resource" id="entry_recruit"]
+script = ExtResource("2_entry")
+section = "ORDU"
+title = "Asker Kazanma"
+body = "Öldürdüğün düşman bir ihtimalle [b]senin safına geçer[/b]. Geçmezse ölür. Kazanma şansı kartlarla artar."
+
+[sub_resource type="Resource" id="entry_leader"]
+script = ExtResource("2_entry")
+section = "ORDU"
+title = "Lider Devri"
+body = "Kontrol ettiğin asker ölürse kontrol en yakın askerine geçer. Ordunda kimse kalmazsa oyun biter."
+
+[sub_resource type="Resource" id="entry_gold"]
+script = ExtResource("2_entry")
+section = "ORDU"
+title = "Altın"
+body = "Safına katılan her asker [color=#ffd24a]altın[/color] kazandırır. Altını ana menüdeki Güçlendirmeler'de harcayabilirsin."
+
+[sub_resource type="Resource" id="entry_tiers"]
+script = ExtResource("2_entry")
+section = "KARTLAR"
+title = "Kart Sıraları"
+body = "Genel kartlar 1-5 arası sıralardan gelir. Sıra yükseldikçe kart güçlenir ama çıkma ihtimali düşer."
+
+[sub_resource type="Resource" id="entry_special"]
+script = ExtResource("2_entry")
+section = "KARTLAR"
+title = "Özel Kartlar"
+body = "Tur hedefini tamamlarsan süre sonunda sınıfına özel bir kart da teklif edilir."
+
+[resource]
+script = ExtResource("1_guide")
+entries = Array[ExtResource("2_entry")]([SubResource("entry_recruit"), SubResource("entry_leader"), SubResource("entry_gold"), SubResource("entry_tiers"), SubResource("entry_special")])

@@ -18,17 +18,18 @@ extends Control
 	set(v):
 		pixel_scale = v
 		queue_redraw()
-## Kalpler arası dikey adım (sanat pikseli). Kafadaki can barıyla aynı: 16 * 0.024 - 0.24 = 6.
-@export_range(2.0, 16.0, 0.5) var heart_step: float = 6.0:
+## Kalpler arası dikey adım (sanat pikseli). Kafadaki can barıyla (HealthBar3D.heart_step_px) aynı olmalı.
+@export_range(1.0, 16.0, 0.5) var heart_step: float = 3.0:
 	set(v):
 		heart_step = v
 		queue_redraw()
-## Kalp sayısı artınca istif bu yüksekliği (sanat pikseli) geçmesin diye adım sıkıştırılır.
-@export_range(16.0, 200.0, 1.0) var max_stack_height: float = 46.0:
+## 0 = sınırsız: kalp sayısı ne olursa olsun adım sabit kalır, istif yukarı doğru uzar.
+## 0'dan büyükse istif bu yüksekliği (sanat pikseli) geçmesin diye adım sıkıştırılır.
+@export_range(0.0, 400.0, 1.0) var max_stack_height: float = 0.0:
 	set(v):
 		max_stack_height = v
 		queue_redraw()
-@export_range(1, 60) var max_hearts: int = 24
+@export_range(1, 300) var max_hearts: int = 200
 @export var heart_texture: Texture2D = preload("res://Resources/Icons/icon_heart.tres"):
 	set(v):
 		heart_texture = v
@@ -54,7 +55,7 @@ func _draw() -> void:
 	var count: int = clampi(int(ceil(hp - 0.0001)), 1, max_hearts)
 	var top_frac: float = clampf(hp - float(count - 1), 0.0, 1.0)
 	var step: float = heart_step
-	if count > 1:
+	if count > 1 and max_stack_height > 0.0:
 		step = minf(heart_step, max_stack_height / float(count - 1))
 	var cx: float = size.x * 0.5 / pixel_scale
 	var base_y: float = size.y / pixel_scale

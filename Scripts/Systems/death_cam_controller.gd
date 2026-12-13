@@ -36,6 +36,10 @@ static var _active: DeathCamController = null
 @export_range(0.0, 0.03, 0.001) var impact_aberration: float = 0.012
 @export_range(0.0, 0.25, 0.01) var letterbox_height_ratio: float = 0.11
 
+@export_group("Yazı")
+## Ölünce altta "kim öldürdü / kaç hasar" yazısını göster.
+@export var show_death_text: bool = false
+
 @export_group("Kamera")
 @export_range(0.0, 1.0, 0.02) var camera_shake_intensity: float = 0.22
 @export_range(0.0, 1.0, 0.02) var burst_camera_shake_intensity: float = 0.36
@@ -140,6 +144,8 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	layer = 104
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	_build_ui()
 
 
@@ -167,6 +173,7 @@ func play(victim_pos: Vector3, killer: Node3D, rig: CameraRig, report: Dictionar
 	var slow_ts: float = burst_slowmo_time_scale if _is_burst else slowmo_time_scale
 
 	_fill_texts(killer, report, attacker_count, army_wiped)
+	_text_box.visible = show_death_text
 
 	# 1) DARBE: anında dondur
 	Engine.time_scale = clampf(freeze_time_scale, 0.0, 1.0) if freeze_t > 0.001 else slow_ts

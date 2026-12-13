@@ -40,6 +40,10 @@ enum BreakableKind { BARREL, POT, CHEST }
 @export var pot_loot_table: Array[LootEntry] = []
 ## Boşsa varsayılan: 1-2 elma. Yeni ganimet türleri buraya eklenebilir.
 @export var chest_loot_table: Array[LootEntry] = []
+## Sandıktan çıkan altın kıvılcımı sayısı (min, max); her biri sağ üstteki sayaca uçar.
+@export var chest_coin_count: Vector2i = Vector2i(3, 6)
+## Her kıvılcımın değeri (altın).
+@export_range(1, 50, 1) var chest_coin_value: int = 1
 @export_range(0.0, 20.0, 0.5, "suffix:m") var player_safe_radius: float = 3.0
 @export_range(0.5, 8.0, 0.1, "suffix:m") var breakable_min_spacing: float = 2.2
 
@@ -47,6 +51,10 @@ enum BreakableKind { BARREL, POT, CHEST }
 @export var respawn_breakables: bool = true
 @export_range(2.0, 180.0, 1.0, "suffix:sn") var respawn_delay: float = 28.0
 @export_range(0.0, 30.0, 0.5, "suffix:m") var respawn_min_distance_from_player: float = 9.0
+## Yer bulunamazsa yeniden deneme aralığı.
+@export_range(0.5, 20.0, 0.5, "suffix:sn") var respawn_retry_delay: float = 3.0
+## Haritadaki kırılabilir sayısını periyodik kontrol eder; eksik varsa (bekleyenler hariç) yeniden doğma sırasına ekler.
+@export_range(1.0, 30.0, 0.5, "suffix:sn") var population_check_interval: float = 5.0
 
 @export_group("Dekor (Prop)")
 @export_range(0, 200) var tree_count: int = 32
@@ -66,12 +74,20 @@ var _rng := RandomNumberGenerator.new()
 var _occupied: PackedVector3Array = PackedVector3Array()
 var _respawn_timers: Array[Dictionary] = []  # {t: float, kind: BreakableKind}
 var _spawn_token: int = 0
+var _population_check_t: float = 0.0
 ## EnemySpawner.spawn_height_offset ile aynı: yürünebilir noktalar zeminden bu kadar yukarıda kaydedilir.
 var walkable_height_offset: float = 0.55
 
 
 func _process(delta: float) -> void:
-	if _respawn_timers.is_empty() or not SquadManager.is_gameplay_active():
+	if not SquadManager.is_gameplay_active():
+		return
+	if respawn_breakables and is_instance_valid(_container):
+		_population_check_t -= delta
+		if _population_check_t <= 0.0:
+			_population_check_t = population_check_interval
+			_ensure_breakable_population()
+	if _respawn_timers.is_empty():
 		return
 	var i: int = _respawn_timers.size() - 1
 	while i >= 0:
@@ -192,6 +208,8 @@ func _create_breakable(kind: BreakableKind, ground_pos: Vector3) -> BreakablePro
 			prop.loot_table = chest_loot_table if not chest_loot_table.is_empty() else _default_apple_table(1, 2)
 			prop.sparkle_on_break = true
 			prop.break_label = "SANDIK!"
+			prop.coin_count = chest_coin_count
+			prop.coin_value = chest_coin_value
 			prop.debris_piece_count = Vector2i(9, 13)
 			prop.dust_color = Color(0.62, 0.52, 0.40, 1.0)
 	prop.set_meta(&"breakable_kind", kind)
@@ -200,6 +218,30 @@ func _create_breakable(kind: BreakableKind, ground_pos: Vector3) -> BreakablePro
 	prop.broken.connect(_on_breakable_broken)
 	_occupied.append(ground_pos)
 	return prop
+
+
+## Güvenlik ağı: haritadaki (kırılmamış) + sıradaki objeler hedef sayının altındaysa eksikleri sıraya ekler.
+## Haritadan düşen / sinyalsiz silinen objeler de böylece geri gelir.
+func _ensure_breakable_population() -> void:
+	var targets: Dictionary = {
+		BreakableKind.BARREL: barrel_count,
+		BreakableKind.POT: pot_count,
+		BreakableKind.CHEST: chest_count,
+	}
+	var counts: Dictionary = {BreakableKind.BARREL: 0, BreakableKind.POT: 0, BreakableKind.CHEST: 0}
+	for child: Node in _container.get_children():
+		var prop := child as BreakableProp
+		if prop == null or prop.is_broken() or prop.is_queued_for_deletion():
+			continue
+		var k: int = int(prop.get_meta(&"breakable_kind", BreakableKind.BARREL))
+		counts[k] = int(counts.get(k, 0)) + 1
+	for entry: Dictionary in _respawn_timers:
+		var k: int = int(entry["kind"])
+		counts[k] = int(counts.get(k, 0)) + 1
+	for k: int in targets.keys():
+		var missing: int = int(targets[k]) - int(counts[k])
+		for i: int in range(missing):
+			_respawn_timers.append({"t": respawn_delay * _rng.randf_range(0.8, 1.3), "kind": k})
 
 
 func _default_apple_table(min_count: int, max_count: int) -> Array[LootEntry]:
@@ -223,8 +265,16 @@ func _respawn_breakable(kind: BreakableKind) -> void:
 		return
 	var points: Array[Vector3] = []
 	points.assign(SquadManager.valid_walkable_points)
-	var prop: BreakableProp = _place_breakable(kind, points, _get_player_pos(), respawn_min_distance_from_player)
+	var player_pos: Vector3 = _get_player_pos()
+	# Kademeli gevşetme: önce tam kurallar, olmazsa mesafe/aralık azaltılır (obje asla kaybolmasın).
+	var prop: BreakableProp = _place_breakable(kind, points, player_pos, respawn_min_distance_from_player)
 	if prop == null:
+		var pos: Variant = _pick_free_point(points, breakable_min_spacing * 0.5, player_pos, respawn_min_distance_from_player * 0.5)
+		if pos != null:
+			prop = _create_breakable(kind, pos as Vector3)
+	if prop == null:
+		# Yer bulunamadı: kısa süre sonra tekrar dene.
+		_respawn_timers.append({"t": respawn_retry_delay, "kind": kind})
 		return
 	# Küçük "belirme" animasyonu
 	prop.scale = Vector3(0.01, 0.01, 0.01)

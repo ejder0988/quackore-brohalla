@@ -1,0 +1,235 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/intro_logo.gd" id="0_intro"]
+[ext_resource type="Shader" uid="uid://bbdvc1s8thhwx" path="res://Shaders/Intro/inverse.gdshader" id="1_8saeu"]
+[ext_resource type="Texture2D" uid="uid://dugaravil6tpn" path="res://Sprites/UI/Intro/logo.png" id="2_ghw46"]
+[ext_resource type="Texture2D" uid="uid://dw5u45roadeb7" path="res://Sprites/UI/Intro/logo_outline.png" id="3_df05h"]
+[ext_resource type="Shader" uid="uid://ddb8xl7fkrmnm" path="res://Shaders/Intro/Transition.gdshader" id="4_ghw46"]
+[ext_resource type="Texture2D" uid="uid://boltmrnbutdo1" path="res://Sprites/UI/Intro/TransitionBox.png" id="5_df05h"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_df05h"]
+shader = ExtResource("4_ghw46")
+shader_parameter/mask = ExtResource("5_df05h")
+shader_parameter/scale = 0.0
+shader_parameter/rotation_degrees = 75.000006482022
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_u5e82"]
+shader = ExtResource("1_8saeu")
+shader_parameter/cutoff = 0.5
+
+[sub_resource type="Animation" id="Animation_dd4i7"]
+length = 0.001
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Entrance/Icon:visible")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [false]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Entrance/Icon/Diamond:scale")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector2(1.6, 1.6)]
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("Entrance/Icon:material:shader_parameter/cutoff")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.5]
+}
+tracks/3/type = "value"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath("Entrance/Icon/Diamond:visible")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [true]
+}
+tracks/4/type = "value"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath("Entrance/Icon:scale")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector2(1, 1)]
+}
+tracks/5/type = "value"
+tracks/5/imported = false
+tracks/5/enabled = true
+tracks/5/path = NodePath("Entrance:material:shader_parameter/scale")
+tracks/5/interp = 1
+tracks/5/loop_wrap = true
+tracks/5/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.0]
+}
+tracks/6/type = "value"
+tracks/6/imported = false
+tracks/6/enabled = true
+tracks/6/path = NodePath("Entrance:material:shader_parameter/rotation_degrees")
+tracks/6/interp = 1
+tracks/6/loop_wrap = true
+tracks/6/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [75.000006482022]
+}
+
+[sub_resource type="Animation" id="Animation_t537q"]
+resource_name = "start"
+length = 3.3333333
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Entrance/Icon:visible")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.26666668),
+"transitions": PackedFloat32Array(1, 1),
+"update": 1,
+"values": [false, true]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Entrance/Icon/Diamond:scale")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.26666668, 0.73333335, 0.93333334),
+"transitions": PackedFloat32Array(1, 0.2871746, 0.65975386, 0.65975386),
+"update": 0,
+"values": [Vector2(0, 0), Vector2(0, 0), Vector2(1.4, 1.4), Vector2(1, 1)]
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("Entrance/Icon:material:shader_parameter/cutoff")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 1.1, 2),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [0.0, 0.0, 0.5]
+}
+tracks/3/type = "value"
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/path = NodePath("Entrance/Icon/Diamond:visible")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/keys = {
+"times": PackedFloat32Array(),
+"transitions": PackedFloat32Array(),
+"update": 1,
+"values": []
+}
+tracks/4/type = "value"
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/path = NodePath("Entrance/Icon:scale")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/keys = {
+"times": PackedFloat32Array(0, 3.1890464, 3.3),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [Vector2(2, 2), Vector2(2, 2), Vector2(0, 0)]
+}
+tracks/5/type = "value"
+tracks/5/imported = false
+tracks/5/enabled = true
+tracks/5/path = NodePath("Entrance:material:shader_parameter/scale")
+tracks/5/interp = 1
+tracks/5/loop_wrap = true
+tracks/5/keys = {
+"times": PackedFloat32Array(0, 3.4883192),
+"transitions": PackedFloat32Array(1, 1),
+"update": 0,
+"values": [1.0, 1.0]
+}
+tracks/6/type = "value"
+tracks/6/imported = false
+tracks/6/enabled = true
+tracks/6/path = NodePath("Entrance:material:shader_parameter/rotation_degrees")
+tracks/6/interp = 1
+tracks/6/loop_wrap = true
+tracks/6/keys = {
+"times": PackedFloat32Array(0, 3.4883192),
+"transitions": PackedFloat32Array(1, 1),
+"update": 0,
+"values": [0.0, 0.0]
+}
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_dd4i7"]
+_data = {
+&"RESET": SubResource("Animation_dd4i7"),
+&"start": SubResource("Animation_t537q")
+}
+
+[node name="IntroLogo" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("0_intro")
+
+[node name="Entrance" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_df05h")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Icon" type="Sprite2D" parent="Entrance"]
+visible = false
+material = SubResource("ShaderMaterial_u5e82")
+position = Vector2(960, 540)
+texture = ExtResource("2_ghw46")
+
+[node name="Diamond" type="Sprite2D" parent="Entrance/Icon"]
+position = Vector2(-5.9604645e-08, 5)
+scale = Vector2(1.6, 1.6)
+texture = ExtResource("3_df05h")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="Entrance"]
+root_node = NodePath("../..")
+libraries/ = SubResource("AnimationLibrary_dd4i7")
+autoplay = &"RESET"

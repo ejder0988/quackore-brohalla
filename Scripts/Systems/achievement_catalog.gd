@@ -1,8 +1,7 @@
 class_name AchievementCatalog
 extends RefCounted
 
-## Başarım ve istatistik tanımları (veri). StatsManager ve ana menü bu tabloyu okur.
-## Yeni başarım eklemek için ACHIEVEMENTS dizisine bir satır eklemek yeterli.
+## İstatistik ve ödül (güçlendirme) tanımları (veri). StatsManager ve ana menü bu tabloyu okur.
 
 enum RewardType {
 	DAMAGE_PCT,
@@ -17,7 +16,12 @@ enum RewardType {
 	KNOCKBACK_RES_PCT,
 	RANGE_PCT,
 	ARMY_HP_PCT,
-	ARMY_DAMAGE_PCT
+	ARMY_DAMAGE_PCT,
+	## Yeni türler sona eklenir (kayıtlı .tres'lerdeki sayılar kaymasın).
+	MAX_HP_PCT,
+	COOLDOWN_DOWN_PCT,
+	INSTANT_DEATH_PCT,
+	ENEMY_SLOW_PCT
 }
 
 ## Değer biçimleri (UI'da gösterim için).
@@ -89,84 +93,6 @@ const RUN_RECORDS: Dictionary = {
 	"damage_dealt": "best_damage_run",
 }
 
-## id, kategori, başlık, açıklama, stat, hedef, ödül tipi, ödül değeri.
-## Ödüller kalıcıdır; açıldığı anda canlı oyuncuya da uygulanır.
-const ACHIEVEMENTS: Array[Dictionary] = [
-	# --- Hareket ---
-	{"id": "walk_1", "cat": "Hareket", "title": "İlk Adımlar", "desc": "Toplam 1 km yürü.", "stat": "distance_m", "target": 1000.0, "reward": RewardType.SPEED_PCT, "value": 2.0},
-	{"id": "walk_10", "cat": "Hareket", "title": "Gezgin", "desc": "Toplam 10 km yürü.", "stat": "distance_m", "target": 10000.0, "reward": RewardType.SPEED_PCT, "value": 3.0},
-	{"id": "walk_42", "cat": "Hareket", "title": "Maratoncu", "desc": "Toplam 42 km yürü.", "stat": "distance_m", "target": 42000.0, "reward": RewardType.SPEED_PCT, "value": 5.0},
-	{"id": "biomes_4", "cat": "Hareket", "title": "Dünya Turu", "desc": "4 farklı biyomu keşfet.", "stat": "biomes_visited", "target": 4.0, "reward": RewardType.SPEED_PCT, "value": 4.0},
-
-	# --- Hasar ---
-	{"id": "dmg_100", "cat": "Hasar", "title": "İlk Kan", "desc": "Toplam 100 hasar ver.", "stat": "damage_dealt", "target": 100.0, "reward": RewardType.DAMAGE_PCT, "value": 3.0},
-	{"id": "dmg_1k", "cat": "Hasar", "title": "Yıkıcı", "desc": "Toplam 1.000 hasar ver.", "stat": "damage_dealt", "target": 1000.0, "reward": RewardType.DAMAGE_PCT, "value": 5.0},
-	{"id": "dmg_10k", "cat": "Hasar", "title": "Kasap", "desc": "Toplam 10.000 hasar ver.", "stat": "damage_dealt", "target": 10000.0, "reward": RewardType.DAMAGE_PCT, "value": 8.0},
-	{"id": "dmg_run", "cat": "Hasar", "title": "Tek Kişilik Ordu", "desc": "Tek koşuda 500 hasar ver.", "stat": "best_damage_run", "target": 500.0, "reward": RewardType.ATTACK_SPEED_PCT, "value": 4.0},
-	{"id": "army_dmg_2k", "cat": "Hasar", "title": "Ordu Gücü", "desc": "Ordun toplam 2.500 hasar versin.", "stat": "army_damage_dealt", "target": 2500.0, "reward": RewardType.ARMY_DAMAGE_PCT, "value": 5.0},
-	{"id": "army_dmg_25k", "cat": "Hasar", "title": "Savaş Makinesi", "desc": "Ordun toplam 25.000 hasar versin.", "stat": "army_damage_dealt", "target": 25000.0, "reward": RewardType.ARMY_DAMAGE_PCT, "value": 10.0},
-	{"id": "crit_250", "cat": "Hasar", "title": "Kritik Usta", "desc": "250 kritik vuruş yap.", "stat": "crits", "target": 250.0, "reward": RewardType.CRIT_PCT, "value": 3.0},
-	{"id": "instakill_25", "cat": "Hasar", "title": "Tek Darbe", "desc": "25 düşmanı tek vuruşta öldür.", "stat": "instant_kills", "target": 25.0, "reward": RewardType.DAMAGE_PCT, "value": 4.0},
-
-	# --- Öldürme ---
-	{"id": "kill_50", "cat": "Öldürme", "title": "Avcı", "desc": "Kendi elinle 50 düşman öldür.", "stat": "kills_personal", "target": 50.0, "reward": RewardType.CRIT_PCT, "value": 2.0},
-	{"id": "kill_500", "cat": "Öldürme", "title": "Katliam", "desc": "Kendi elinle 500 düşman öldür.", "stat": "kills_personal", "target": 500.0, "reward": RewardType.CRIT_PCT, "value": 4.0},
-	{"id": "kill_2500", "cat": "Öldürme", "title": "Efsane Savaşçı", "desc": "Kendi elinle 2.500 düşman öldür.", "stat": "kills_personal", "target": 2500.0, "reward": RewardType.MAX_HP_FLAT, "value": 1.0},
-	{"id": "kill_run_50", "cat": "Öldürme", "title": "Kan Fırtınası", "desc": "Tek koşuda ordunla 50 düşman öldür.", "stat": "best_kills_run", "target": 50.0, "reward": RewardType.ARMY_DAMAGE_PCT, "value": 5.0},
-	{"id": "kill_small_300", "cat": "Öldürme", "title": "Sinek Ezici", "desc": "300 Sıska (Small) düşman öldür.", "stat": "kills_small", "target": 300.0, "reward": RewardType.ATTACK_SPEED_PCT, "value": 4.0},
-	{"id": "kill_medium_150", "cat": "Öldürme", "title": "Denk Rakip", "desc": "150 Kaslı (Medium) düşman öldür.", "stat": "kills_medium", "target": 150.0, "reward": RewardType.DAMAGE_PCT, "value": 3.0},
-	{"id": "kill_large_100", "cat": "Öldürme", "title": "Dev Avcısı", "desc": "100 Şişman (Large) düşman öldür.", "stat": "kills_large", "target": 100.0, "reward": RewardType.KNOCKBACK_RES_PCT, "value": 10.0},
-	{"id": "kill_king_25", "cat": "Öldürme", "title": "Kral Katili", "desc": "25 Kral düşman öldür.", "stat": "kills_king", "target": 25.0, "reward": RewardType.ATTACK_SPEED_PCT, "value": 5.0},
-	{"id": "leaders_10", "cat": "Öldürme", "title": "Taht Avcısı", "desc": "10 rakip lideri öldür.", "stat": "enemy_leaders_killed", "target": 10.0, "reward": RewardType.REGEN_LEVEL, "value": 1.0},
-	{"id": "factions_20", "cat": "Öldürme", "title": "Fatih", "desc": "20 rakip ordunun çöküşüne tanık ol.", "stat": "factions_eliminated", "target": 20.0, "reward": RewardType.MAX_HP_FLAT, "value": 0.5},
-
-	# --- Savunma ---
-	{"id": "dodge_100", "cat": "Savunma", "title": "Gölge", "desc": "100 saldırıdan kaçın.", "stat": "dodges", "target": 100.0, "reward": RewardType.DODGE_PCT, "value": 3.0},
-	{"id": "dodge_1000", "cat": "Savunma", "title": "Hayalet", "desc": "1.000 saldırıdan kaçın.", "stat": "dodges", "target": 1000.0, "reward": RewardType.DODGE_PCT, "value": 5.0},
-	{"id": "block_100", "cat": "Savunma", "title": "Kalkan Duvarı", "desc": "100 saldırıyı blokla.", "stat": "blocks", "target": 100.0, "reward": RewardType.BLOCK_PCT, "value": 3.0},
-	{"id": "block_1000", "cat": "Savunma", "title": "Yıkılmaz Kale", "desc": "1.000 saldırıyı blokla.", "stat": "blocks", "target": 1000.0, "reward": RewardType.BLOCK_PCT, "value": 5.0},
-	{"id": "taken_200", "cat": "Savunma", "title": "Dayanıklı", "desc": "Toplam 200 hasar al.", "stat": "damage_taken", "target": 200.0, "reward": RewardType.MAX_HP_FLAT, "value": 0.5},
-	{"id": "taken_2000", "cat": "Savunma", "title": "Yaralı Gazi", "desc": "Toplam 2.000 hasar al.", "stat": "damage_taken", "target": 2000.0, "reward": RewardType.MAX_HP_FLAT, "value": 1.0},
-	{"id": "heal_250", "cat": "Savunma", "title": "Kendi Doktorun", "desc": "Toplam 250 can iyileş.", "stat": "healing_received", "target": 250.0, "reward": RewardType.REGEN_LEVEL, "value": 1.0},
-
-	# --- Ordu ---
-	{"id": "recruit_25", "cat": "Ordu", "title": "Lider Doğuyor", "desc": "25 askeri safına kat.", "stat": "recruits", "target": 25.0, "reward": RewardType.RECRUIT_PCT, "value": 3.0},
-	{"id": "recruit_250", "cat": "Ordu", "title": "Karizmatik", "desc": "250 askeri safına kat.", "stat": "recruits", "target": 250.0, "reward": RewardType.RECRUIT_PCT, "value": 5.0},
-	{"id": "army_10", "cat": "Ordu", "title": "Büyük Ordu", "desc": "Aynı anda 10 askerden oluşan bir ordun olsun.", "stat": "max_army_size", "target": 10.0, "reward": RewardType.ARMY_HP_PCT, "value": 10.0},
-	{"id": "army_25", "cat": "Ordu", "title": "İmparatorluk", "desc": "Aynı anda 25 askerden oluşan bir ordun olsun.", "stat": "max_army_size", "target": 25.0, "reward": RewardType.ARMY_HP_PCT, "value": 15.0},
-	{"id": "recruit_run_30", "cat": "Ordu", "title": "Toplama Kampı", "desc": "Tek koşuda 30 askeri safına kat.", "stat": "best_recruits_run", "target": 30.0, "reward": RewardType.RECRUIT_PCT, "value": 3.0},
-	{"id": "transfer_10", "cat": "Ordu", "title": "Bayrak Devri", "desc": "Liderliği 10 kez bir askerine devret.", "stat": "leader_transfers", "target": 10.0, "reward": RewardType.ARMY_HP_PCT, "value": 5.0},
-
-	# --- Gelişim ---
-	{"id": "round_5", "cat": "Gelişim", "title": "Hayatta Kalan", "desc": "5. ele ulaş.", "stat": "best_round", "target": 5.0, "reward": RewardType.MAX_HP_FLAT, "value": 0.5},
-	{"id": "round_10", "cat": "Gelişim", "title": "Usta Hayatta Kalan", "desc": "10. ele ulaş.", "stat": "best_round", "target": 10.0, "reward": RewardType.MAX_HP_FLAT, "value": 1.0},
-	{"id": "evolve_1", "cat": "Gelişim", "title": "Evrim", "desc": "İlk sınıf evrimini gerçekleştir.", "stat": "evolutions", "target": 1.0, "reward": RewardType.DAMAGE_PCT, "value": 3.0},
-	{"id": "class_lv5", "cat": "Gelişim", "title": "Zirve", "desc": "Bir sınıfı 5. seviyeye çıkar.", "stat": "max_class_level", "target": 5.0, "reward": RewardType.ATTACK_SPEED_PCT, "value": 5.0},
-	{"id": "cards_50", "cat": "Gelişim", "title": "Kart Koleksiyoncusu", "desc": "Toplam 50 kart seç.", "stat": "cards_picked", "target": 50.0, "reward": RewardType.RANGE_PCT, "value": 3.0},
-	{"id": "ability_200", "cat": "Gelişim", "title": "Yetenek Ustası", "desc": "Sınıf yeteneğini 200 kez kullan.", "stat": "abilities_used", "target": 200.0, "reward": RewardType.ATTACK_SPEED_PCT, "value": 4.0},
-	{"id": "runs_10", "cat": "Gelişim", "title": "Azimli", "desc": "10 koşu başlat.", "stat": "runs_started", "target": 10.0, "reward": RewardType.MAX_HP_FLAT, "value": 0.5},
-	{"id": "time_1h", "cat": "Gelişim", "title": "Bağlılık", "desc": "Toplam 1 saat oyna.", "stat": "play_time_s", "target": 3600.0, "reward": RewardType.REGEN_LEVEL, "value": 1.0},
-
-	# --- Keşif ---
-	{"id": "apple_50", "cat": "Keşif", "title": "Bahçıvan", "desc": "50 elma topla.", "stat": "apples_collected", "target": 50.0, "reward": RewardType.REGEN_LEVEL, "value": 1.0},
-	{"id": "props_100", "cat": "Keşif", "title": "Yıkım Ekibi", "desc": "100 obje kır.", "stat": "props_broken", "target": 100.0, "reward": RewardType.RANGE_PCT, "value": 5.0},
-	{"id": "sense_50", "cat": "Keşif", "title": "Altıncı His", "desc": "Düşman sezgisini 50 kez tetikle.", "stat": "sense_used", "target": 50.0, "reward": RewardType.DODGE_PCT, "value": 2.0},
-]
-
-const CATEGORY_COLORS: Dictionary = {
-	"Hareket": Color(0.45, 0.88, 0.36, 1.0),
-	"Hasar": Color(1.0, 0.42, 0.32, 1.0),
-	"Öldürme": Color(0.92, 0.25, 0.30, 1.0),
-	"Savunma": Color(0.40, 0.70, 1.0, 1.0),
-	"Ordu": Color(0.0, 0.90, 1.0, 1.0),
-	"Gelişim": Color(1.0, 0.84, 0.30, 1.0),
-	"Keşif": Color(0.75, 0.55, 1.0, 1.0),
-}
-
-
-static func get_category_color(cat: String) -> Color:
-	return CATEGORY_COLORS.get(cat, Color(0.8, 0.82, 0.86, 1.0)) as Color
-
 
 static func get_stat_name(key: String) -> String:
 	var def: Dictionary = STATS.get(key, {}) as Dictionary
@@ -214,6 +140,10 @@ static func format_reward(reward: int, value: float) -> String:
 		RewardType.RANGE_PCT: return "+%%%s Saldırı Menzili" % _num(value)
 		RewardType.ARMY_HP_PCT: return "+%%%s Ordu Canı" % _num(value)
 		RewardType.ARMY_DAMAGE_PCT: return "+%%%s Ordu Hasarı" % _num(value)
+		RewardType.MAX_HP_PCT: return "+%%%s Maksimum Can" % _num(value)
+		RewardType.COOLDOWN_DOWN_PCT: return "-%%%s Bekleme Süresi" % _num(value)
+		RewardType.INSTANT_DEATH_PCT: return "+%%%s Tek Vuruşta Öldürme" % _num(value)
+		RewardType.ENEMY_SLOW_PCT: return "+%%%s Düşman Yavaşlatma" % _num(value)
 	return ""
 
 

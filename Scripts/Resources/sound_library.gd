@@ -101,3 +101,13 @@ extends Resource
 ## Açıksa aynı ses bir de kalın (düşük pitch) katman olarak üstüne çalınır — daha ağır hissettirir.
 @export var killing_blow_low_layer: bool = true
 @export_range(0.4, 1.0, 0.01) var killing_blow_low_layer_pitch: float = 0.65
+
+@export_group("Altın / Coin (Sağ Üst Popup)")
+## Adam kazanınca sağ üstteki altın el animasyonu parladığında çalar. Boşsa eski prosedürel çan sesi çalar.
+@export var coin_gain_sounds: Array[AudioStream] = []
+@export_range(-40.0, 12.0, 0.5) var coin_gain_volume_db: float = -4.0
+@export_range(0.0, 0.4, 0.01) var coin_gain_pitch_variation: float = 0.04
+## Art arda kazanılan her altında (combo) pitch bu kadar yükselir.
+@export_range(0.0, 0.2, 0.005) var coin_combo_pitch_step: float = 0.04
+## Combo pitch artışının üst sınırı.
+@export_range(1.0, 2.0, 0.01) var coin_combo_pitch_max: float = 1.35

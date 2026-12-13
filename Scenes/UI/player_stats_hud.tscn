@@ -5,9 +5,11 @@
 [ext_resource type="Script" uid="uid://c8861i545sefr" path="res://Scripts/UI/hud_heart_stack.gd" id="3_hearts"]
 [ext_resource type="Script" uid="uid://kpbcuh6vd3i3" path="res://Scripts/UI/hud_sword_meter.gd" id="4_sword"]
 [ext_resource type="FontFile" uid="uid://b55tthlu3uepf" path="res://Fonts/ka1.ttf" id="5_font"]
+[ext_resource type="Texture2D" uid="uid://d7q3aobdwuxa" path="res://Sprites/regenration-heart.png" id="5_ypp6x"]
 [ext_resource type="Texture2D" uid="uid://dpfs6yv4s3g7l" path="res://Sprites/profile_detail_bg.png" id="6_bg"]
 [ext_resource type="Texture2D" uid="uid://by7v13om3oy5y" path="res://Sprites/Icon 1.png" id="7_icons"]
 [ext_resource type="Texture2D" uid="uid://c5kjkweytniqd" path="res://Sprites/TREECHaseprite V1.png" id="8_3i2tw"]
+[ext_resource type="Texture2D" uid="uid://c1182qcom0vnl" path="res://Resources/Icons/icon_speed.tres" id="9_speed"]
 
 [sub_resource type="AtlasTexture" id="icon_cd_down"]
 atlas = ExtResource("7_icons")
@@ -32,10 +34,6 @@ region = Rect2(128, 96, 16, 16)
 [sub_resource type="AtlasTexture" id="icon_recruit"]
 atlas = ExtResource("7_icons")
 region = Rect2(112, 144, 16, 16)
-
-[sub_resource type="AtlasTexture" id="icon_speed"]
-atlas = ExtResource("7_icons")
-region = Rect2(80, 160, 16, 16)
 
 [sub_resource type="AtlasTexture" id="icon_dodge"]
 atlas = ExtResource("7_icons")
@@ -89,6 +87,7 @@ offset_bottom = 116.0
 mouse_filter = 2
 script = ExtResource("2_regen")
 level = 0
+heart_texture = ExtResource("5_ypp6x")
 
 [node name="HeartStack" type="Control" parent="Root" unique_id=949905484]
 unique_name_in_owner = true
@@ -170,7 +169,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 mouse_filter = 2
-texture = SubResource("icon_speed")
+texture = ExtResource("9_speed")
 expand_mode = 1
 stretch_mode = 5
 
@@ -249,7 +248,7 @@ theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.08, 1)
 theme_override_constants/outline_size = 5
 theme_override_fonts/font = ExtResource("5_font")
 theme_override_font_sizes/font_size = 13
-text = "SMALL LV1"
+text = "SKINNY LV1"
 vertical_alignment = 1
 
 [node name="SpecialRow" type="HBoxContainer" parent="Root" unique_id=1800423350]

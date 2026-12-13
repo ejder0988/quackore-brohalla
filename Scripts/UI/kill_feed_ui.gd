@@ -34,6 +34,8 @@ var _tracked_player: Player = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	if row_scene == null:
 		row_scene = load("res://Scenes/UI/kill_feed_row.tscn") as PackedScene
 	if is_instance_valid(SquadManager):

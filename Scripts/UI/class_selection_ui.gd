@@ -25,6 +25,10 @@ var _backdrop: ColorRect = null
 var _header_slot: Control = null
 var _title_label: Label = null
 var _cards_container: HBoxContainer = null
+var _unit_preview: CardUnitPreview = null
+
+## Kartların altındaki asker önizlemesi. Boşsa Scenes/UI/card_unit_preview.tscn kullanılır.
+@export var unit_preview_scene: PackedScene = null
 
 var _card_panels: Array[PanelContainer] = []
 var _card_styles: Array[StyleBoxFlat] = []
@@ -40,6 +44,8 @@ var _is_closing: bool = false
 func _ready() -> void:
 	layer = 100
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	visible = false
 	_build_ui()
 
@@ -48,9 +54,15 @@ func show_selection(
 	next_level: int,
 	profiles: Array[UnitClassProfile],
 	preview_sheet: Texture2D = null,
-	body_count: int = 15
+	body_count: int = 15,
+	unit_preview: Dictionary = {}
 ) -> void:
 	_kill_active_tweens()
+	if _unit_preview != null:
+		_unit_preview.visible = not unit_preview.is_empty()
+		if not unit_preview.is_empty():
+			_unit_preview.apply(unit_preview)
+			_unit_preview.play_enter(0, 0.2)
 	_is_open = true
 	_is_closing = false
 	_input_unlocked = false
@@ -121,6 +133,21 @@ func _build_ui() -> void:
 	_cards_container.add_theme_constant_override("separation", 22)
 	_cards_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(_cards_container)
+
+	# Kartların altında: evrimleşen askerin şu anki hali -> seçilecek sınıf (sahne: card_unit_preview.tscn).
+	var preview_scene: PackedScene = unit_preview_scene
+	if preview_scene == null:
+		preview_scene = load("res://Scenes/UI/card_unit_preview.tscn") as PackedScene
+	if preview_scene != null:
+		_unit_preview = preview_scene.instantiate() as CardUnitPreview
+		if _unit_preview != null:
+			var spacer := Control.new()
+			spacer.custom_minimum_size = Vector2(0.0, 40.0)
+			spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			main_vbox.add_child(spacer)
+			_unit_preview.name = "UnitPreview"
+			_unit_preview.visible = false
+			main_vbox.add_child(_unit_preview)
 
 
 func _rebuild_cards(profiles: Array[UnitClassProfile], sheet: Texture2D, body_count: int) -> void:

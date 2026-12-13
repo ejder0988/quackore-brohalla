@@ -35,6 +35,11 @@ enum AIState {
 @export var move_acceleration: float = 18.0
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
+## Liderine geri koşan (FORCE_RETURN) takipçi, saldırı menzilinin bu katı içindeki düşmana dönüp vurur.
+## 0 = koşarken hiç vurmaz (eski davranış).
+@export_range(0.0, 2.5, 0.05) var return_strike_range_multiplier: float = 1.35
+## Koşarken vuruş hedefi varken lidere dönüş hızı bu oranla çarpılır (1 = yavaşlamaz).
+@export_range(0.1, 1.0, 0.05) var return_strike_move_multiplier: float = 0.6
 
 @export_group("Performans (Yapay Zeka LOD)")
 ## Oyuncuya yakın birimlerin karar aralığı (saniye). Hareket her kare uygulanır, sadece karar seyrekleşir.
@@ -114,6 +119,8 @@ var difficulty_damage_multiplier: float = 1.0
 var unit_display_name: String = ""
 ## Son ölümde birim bir fraksiyon lideri miydi (kill feed kuru kafa ikonu için).
 var died_as_leader: bool = false
+## Oyuncu safındaki askerin kendi seçtiği kartlar (Q ile kontrol edilince Player'a geçer).
+var build: UnitBuild = null
 
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var body_visual: BodyVisualComponent = $BodyVisualComponent
@@ -134,6 +141,8 @@ var _wander_target: Vector3 = Vector3.ZERO
 var _state_timer: float = 0.0
 var _current_target: Node3D = null
 var _provoked_target: Node3D = null
+## FORCE_RETURN sırasında koşarken vurulacak yakın düşman.
+var _return_strike_target: Node3D = null
 var _provoked_timer: float = 0.0
 var _knockback_velocity: Vector3 = Vector3.ZERO
 var _slam_armed: bool = false
@@ -312,6 +321,12 @@ func get_class_level() -> int:
 	return class_level
 
 
+func get_build() -> UnitBuild:
+	if build == null:
+		build = UnitBuild.new()
+	return build
+
+
 func get_flee_hp_ratio() -> float:
 	if class_profile != null:
 		return class_profile.flee_hp_ratio
@@ -446,6 +461,58 @@ func refresh_army_mutation_bonuses() -> void:
 	if _try_enemy_level_up():
 		return
 	_apply_rival_leader_bonuses(is_faction_leader, false)
+
+
+## Askerin kendi kartı seçildiğinde statlarını yeniler; max can arttıysa artan kısım doldurulur.
+func refresh_build_stats(fill_gained_max_hp: bool = false) -> void:
+	if _is_dying or not is_instance_valid(health_component):
+		return
+	var prev_max: float = health_component.max_hp
+	_apply_rival_leader_bonuses(is_faction_leader, false)
+	var gained: float = health_component.max_hp - prev_max
+	if fill_gained_max_hp and gained > 0.0 and not health_component.is_dead:
+		health_component.current_hp = minf(health_component.max_hp, health_component.current_hp + gained)
+		health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if is_instance_valid(melee_combat_component) and melee_combat_component.has_method("sync_detection_radius"):
+		melee_combat_component.sync_detection_radius()
+
+
+## Sınıf değiştirir (Small Lv.5 -> Medium / Large / King). Can oranı korunur.
+func apply_class_change(profile: UnitClassProfile, new_level: int = 1) -> void:
+	if _is_dying or profile == null or stats == null:
+		return
+	var prev_ratio: float = health_component.get_health_ratio() if is_instance_valid(health_component) else 1.0
+	class_profile = profile
+	class_level = clampi(new_level, 1, profile.get_max_level())
+	var fresh: UnitStats = profile.create_unit_stats(class_level)
+	stats.max_hp = fresh.max_hp
+	stats.damage = fresh.damage
+	stats.attack_cooldown = fresh.attack_cooldown
+	stats.attack_range = fresh.attack_range
+	stats.detection_range = fresh.detection_range
+	stats.move_speed = fresh.move_speed
+	if is_instance_valid(body_visual):
+		if not profile.frame_indices.is_empty():
+			body_visual.set_body_index(profile.pick_random_body_index(body_visual.body_count))
+		body_visual.apply_class_animations(profile, class_level)
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.apply_class_profile(profile, class_level)
+	if is_instance_valid(bounce_animator):
+		bounce_animator.apply_class_profile(profile)
+	if is_instance_valid(step_dust):
+		step_dust.apply_class_profile(profile)
+	_apply_rival_leader_bonuses(is_faction_leader, false)
+	if is_instance_valid(melee_combat_component) and melee_combat_component.has_method("sync_detection_radius"):
+		melee_combat_component.sync_detection_radius()
+	if is_instance_valid(health_component) and not health_component.is_dead:
+		health_component.current_hp = clampf(prev_ratio * health_component.max_hp, 0.1, health_component.max_hp)
+		health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if is_instance_valid(body_visual):
+		body_visual.play_transfer_pop(Color(1.0, 0.86, 0.3, 1.0))
+	if is_instance_valid(faction_ring):
+		faction_ring.play_pulse()
+	if is_instance_valid(step_dust):
+		step_dust.trigger_dust(1.3)
 
 
 func _try_enemy_level_up() -> bool:
@@ -741,6 +808,8 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 	_remove_bot_brain()
 	faction_ring.set_leader_style(false)
 
+	# Yeni safa geçen asker kart geçmişi olmadan başlar.
+	build = null
 	faction_id = new_faction_id
 	if new_faction_id == SquadManager.PLAYER_FACTION_ID:
 		# Oyuncuya katılan asker oda zorluğu çarpanlarını bırakır, ordu mutasyonlarını alır.
@@ -759,6 +828,7 @@ func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void
 	_current_target = null
 	_provoked_target = null
 	_provoked_timer = 0.0
+	_return_strike_target = null
 	_knockback_velocity = Vector3.ZERO
 	SquadManager.release_attack_slot(self)
 	current_state = AIState.FOLLOW if faction_id > SquadManager.NEUTRAL_FACTION_ID else AIState.IDLE
@@ -1061,13 +1131,21 @@ func _compute_follower_ai() -> Vector3:
 			else:
 				_current_target = null
 				melee_combat_component.current_target = null
-				melee_combat_component.enabled = false
 				SquadManager.release_attack_slot(self)
 				var return_slot: Vector3 = _compute_formation_slot_position(leader)
 				var to_return: Vector3 = _horizontal_delta(global_position, return_slot)
 				if to_return.length_squared() < 0.04:
 					return_slot = leader.global_position
-				return _navigate_velocity(return_slot, move_speed * catchup_speed_multiplier)
+				var return_speed: float = move_speed * catchup_speed_multiplier
+				# Lidere koşarken bile peşindeki / yanındaki düşmana dönüp vurur (kolay hedef olmasın).
+				_return_strike_target = _find_return_strike_target(attack_range)
+				melee_combat_component.enabled = _return_strike_target != null
+				if _return_strike_target != null:
+					melee_combat_component.current_target = _return_strike_target
+					return_speed *= return_strike_move_multiplier
+				return _navigate_velocity(return_slot, return_speed)
+
+	_return_strike_target = null
 
 	if not melee_combat_component.enabled:
 		melee_combat_component.enabled = true
@@ -1169,6 +1247,19 @@ func _compute_target_engagement(
 	current_state = AIState.CHASE
 	# Tarafsızlarda yol bulucu kapalıdır; _navigate_velocity onlar için doğrudan yön döndürür.
 	return _navigate_velocity(active_enemy.global_position, move_speed)
+
+
+## Lidere dönerken vurulabilecek en yakın düşman (önce son vuran, sonra menzildeki en yakın).
+func _find_return_strike_target(attack_range: float) -> Node3D:
+	if return_strike_range_multiplier <= 0.0:
+		return null
+	var strike_range: float = attack_range * return_strike_range_multiplier
+	if health_component != null and is_instance_valid(health_component.last_attacker):
+		var attacker: Node3D = health_component.last_attacker
+		if _is_valid_hostile_target(attacker):
+			if _horizontal_delta(global_position, attacker.global_position).length_squared() <= strike_range * strike_range:
+				return attacker
+	return melee_combat_component.find_nearest_enemy(strike_range, false)
 
 
 func _is_target_within_leader_range(target: Node3D, leader: Node3D, extra_range: float = 0.0) -> bool:
@@ -1479,6 +1570,16 @@ func _update_ai_facing(desired_move_xz: Vector3) -> void:
 	elif _current_target != null and not _is_valid_hostile_target(_current_target):
 		_current_target = null
 
+	# Lidere koşarken yakındaki düşmana yüzünü dönüp vurur (geri geri koşar gibi).
+	if current_state == AIState.FORCE_RETURN and _return_strike_target != null:
+		if _is_valid_hostile_target(_return_strike_target):
+			var to_striker: Vector3 = _horizontal_delta(global_position, _return_strike_target.global_position)
+			if to_striker.length_squared() > 0.0001:
+				set_facing_dir(to_striker)
+				return
+		else:
+			_return_strike_target = null
+
 	if desired_move_xz.length_squared() > 0.04:
 		set_facing_dir(desired_move_xz)
 
@@ -1625,6 +1726,8 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 			stats.damage_multiplier *= float(ProgressionManager.get_army_damage_multiplier())
 			if ProgressionManager.has_method("get_army_speed_multiplier"):
 				stats.move_speed_multiplier *= float(ProgressionManager.call("get_army_speed_multiplier"))
+		# Askerin kendi seçtiği kartlar.
+		get_build().apply_to_stats(stats)
 	else:
 		# Oyun başında düşmanlar 1-2 canla başlar, oyun ilerledikçe can ve hasarları artar.
 		# Rakip bot liderleri ve askerleri ekstra can çarpanlarını (hp_mult) korur.
@@ -1664,6 +1767,14 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 			class_dodge = float(ProgressionManager.call("get_enemy_dodge_chance", class_dodge))
 		melee_combat_component.dodge_chance = class_dodge
 		melee_combat_component.instant_death_chance = class_profile.get_effective_instant_death_chance(class_level)
+		if faction_id == SquadManager.PLAYER_FACTION_ID and is_instance_valid(ProgressionManager):
+			# Oyuncu askeri: sınıf tabanı + kendi kart build'i (dodge / blok / anında öldürme / kritik / regen ...).
+			ProgressionManager.apply_player_combat_bonuses(melee_combat_component, class_profile, class_level, get_build(), false)
+		else:
+			melee_combat_component.crit_chance = 0.0
+			melee_combat_component.one_shot_vulnerability_chance = 0.0
+			if is_instance_valid(health_component):
+				health_component.regen_per_second = 0.0
 
 	if is_instance_valid(health_component):
 		var new_max: float = stats.get_effective_max_hp()
@@ -1715,7 +1826,7 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 	health_bar_3d.update_health(current_hp, max_hp)
 
 
-func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
+func _on_died(_victim: Node3D, killer: Node3D, killer_faction_id: int) -> void:
 	SquadManager.release_attack_slot(self)
 	var was_bot_leader: bool = is_faction_leader
 	died_as_leader = was_bot_leader
@@ -1737,7 +1848,7 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 	elif killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
 		var recruit_chance: float = 0.25
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_recruit_chance_for_faction"):
-			recruit_chance = float(ProgressionManager.call("get_recruit_chance_for_faction", killer_faction_id))
+			recruit_chance = float(ProgressionManager.call("get_recruit_chance_for_faction", killer_faction_id, killer))
 		var did_recruit: bool = randf() < recruit_chance
 		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, did_recruit)
 		if did_recruit:
@@ -1765,8 +1876,8 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 	var hit_dir: Vector3 = Vector3.ZERO
 	if forced_explode and _explode_dir.length_squared() > 0.0001:
 		hit_dir = _explode_dir
-	elif is_instance_valid(_killer):
-		hit_dir = death_pos - _killer.global_position
+	elif is_instance_valid(killer):
+		hit_dir = death_pos - killer.global_position
 		hit_dir.y = 0.0
 	var scene_root: Node = get_tree().current_scene if get_tree() != null else get_parent()
 	var did_dismember: bool = false

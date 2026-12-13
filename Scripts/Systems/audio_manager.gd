@@ -87,7 +87,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pause_menu.toggle_menu()
 
 
-## Ayarlar (duraklatma) panelini açar; ana menüdeki "Ayarlar" butonu kullanır.
+## Oyun içi duraklatma menüsünü (ayarlar penceresi, OYNANIŞ sekmesi) açar.
+## Pencere odağı kaybedilince SettingsManager de bunu çağırır.
 func open_settings_menu() -> void:
 	if is_instance_valid(_pause_menu):
 		_pause_menu.open_menu()
@@ -355,6 +356,21 @@ func play_round_end() -> void:
 	if stream == null:
 		return
 	_play_2d_sfx(stream, sfx_volume_db + lib.round_end_volume_db, 0.0)
+
+
+## Sağ üstteki altın popup'ı parladığında. combo: art arda kaçıncı altın (1 = ilk).
+## Kütüphanede ses yoksa false döner (çağıran prosedürel sese düşebilir).
+func play_coin_gain(combo: int = 1) -> bool:
+	var lib: SoundLibrary = sound_library
+	if lib == null:
+		return false
+	var stream: AudioStream = _pick_stream(lib.coin_gain_sounds, &"coin_gain")
+	if stream == null:
+		return false
+	var pitch: float = minf(lib.coin_combo_pitch_max, 1.0 + lib.coin_combo_pitch_step * float(maxi(0, combo - 1)))
+	pitch += randf_range(-lib.coin_gain_pitch_variation, lib.coin_gain_pitch_variation)
+	_play_2d_sfx_pitch(stream, sfx_volume_db + lib.coin_gain_volume_db, pitch)
+	return true
 
 
 ## Sınıf / upgrade kartı seçildiğinde.

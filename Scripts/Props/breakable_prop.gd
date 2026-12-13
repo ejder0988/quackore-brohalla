@@ -1,9 +1,10 @@
 class_name BreakableProp
 extends Node3D
 
-## Oyuncunun yanına gelince otomatik vurup kırdığı obje (varil, çömlek, sandık).
-## Oyuncunun kontrol ettiği karakter (düşman yoksa) vurarak kırar; ayrıca hücum yetenekleri ve fırlatılan bedenler de kırar.
+## Oyuncunun grubu yanına gelince otomatik vurup kırdığı obje (varil, çömlek, sandık).
+## Oyuncu grubundaki her birim (düşman yoksa) vurarak kırar; ayrıca hücum yetenekleri ve fırlatılan bedenler de kırar.
 ## Kırılınca kendi sprite'ından kesilen parçalar gore gibi etrafa saçılır ve loot_table'dan ganimet düşer.
+## Oyuncu grubundan biri kırdıysa düşen ganimet yalnızca o birime gider; sandıktan ayrıca altın kıvılcımları çıkar.
 
 signal broken(prop: BreakableProp)
 
@@ -27,6 +28,10 @@ static var _debris_cache: Dictionary = {}
 ## Sandık gibi özel objelerde kırılınca altın parıltı + yazı.
 @export var sparkle_on_break: bool = false
 @export var break_label: String = ""
+## Kırılınca çıkan altın kıvılcımı sayısı (min, max). Yalnızca oyuncu grubu kırınca çıkar; 0 = yok.
+@export var coin_count: Vector2i = Vector2i(0, 0)
+## Her kıvılcımın sağ üstteki altın sayacına eklediği miktar.
+@export_range(1, 50, 1) var coin_value: int = 1
 
 @export_group("Parçalanma")
 @export var debris_piece_count: Vector2i = Vector2i(7, 11)
@@ -151,7 +156,9 @@ func receive_player_hit(attacker: Node3D, hit_dir: Vector3, is_heavy: bool = fal
 
 	if not (is_instance_valid(AudioManager) and AudioManager.play_prop_hit(global_position)):
 		ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(false), global_position, -5.0, 0.12)
-	HitFeedbackController.trigger_player_hit(false, flat_dir)
+	# Ekran hitstop/sarsıntısı yalnızca kontrol edilen karakter vurunca (takım arkadaşları oyunu durdurmasın).
+	if attacker is Player:
+		HitFeedbackController.trigger_player_hit(false, flat_dir)
 	_spawn_debris(flat_dir, randi_range(2, 3), true)
 	_play_hit_reaction(flat_dir)
 
@@ -194,8 +201,8 @@ func _break(flat_dir: Vector3, attacker: Node3D) -> void:
 
 	if not (is_instance_valid(AudioManager) and AudioManager.play_prop_break(global_position)):
 		ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(true), global_position, -1.0, 0.1)
-	HitFeedbackController.trigger_player_hit(true, flat_dir)
 	if attacker is Player:
+		HitFeedbackController.trigger_player_hit(true, flat_dir)
 		(attacker as Player).trigger_camera_shake(0.16, 0.12, flat_dir)
 		StatsManager.add_stat("props_broken")
 
@@ -208,7 +215,10 @@ func _break(flat_dir: Vector3, attacker: Node3D) -> void:
 		if not break_label.is_empty():
 			FloatingText3D.spawn(parent_node, center + Vector3(0.0, 0.7, 0.0), break_label, Color(1.0, 0.86, 0.32, 1.0), 46, 1.0, 1.0)
 
-	_drop_loot(parent_node, center)
+	var loot_owner: Node3D = _resolve_loot_owner(attacker)
+	_drop_loot(parent_node, center, loot_owner)
+	if loot_owner != null:
+		_spawn_coins(parent_node, center)
 	broken.emit(self)
 
 	if is_instance_valid(_visual):
@@ -218,7 +228,26 @@ func _break(flat_dir: Vector3, attacker: Node3D) -> void:
 	queue_free()
 
 
-func _drop_loot(parent_node: Node, center: Vector3) -> void:
+## Kıran birim oyuncu grubundaysa ganimet ona ayrılır; değilse (rakip/tarafsız fırlatma vb.) null.
+static func _resolve_loot_owner(attacker: Node3D) -> Node3D:
+	if not is_instance_valid(attacker) or not attacker.has_method("get_faction_id"):
+		return null
+	if int(attacker.call("get_faction_id")) != SquadManager.PLAYER_FACTION_ID:
+		return null
+	return attacker
+
+
+## Sandıktan fışkıran minik parlak altın kıvılcımları; kısa bir sıçrayıştan sonra
+## sağ üstteki altın sayacına uçup kaybolurlar (bkz. RecruitBudgetPopupUI.spawn_world_coin).
+func _spawn_coins(parent_node: Node, center: Vector3) -> void:
+	if coin_count.y <= 0 or not is_instance_valid(parent_node):
+		return
+	var n: int = randi_range(maxi(0, coin_count.x), maxi(coin_count.x, coin_count.y))
+	for i: int in range(n):
+		RecruitBudgetPopupUI.spawn_world_coin(parent_node, center, coin_value, float(i) * 0.06)
+
+
+func _drop_loot(parent_node: Node, center: Vector3, loot_owner: Node3D = null) -> void:
 	if not is_instance_valid(parent_node) or loot_table.is_empty():
 		return
 	var total_weight: float = 0.0
@@ -244,6 +273,7 @@ func _drop_loot(parent_node: Node, center: Vector3) -> void:
 		for _i: int in range(count):
 			var item := PickupItem.new()
 			item.pickup_type = chosen.pickup_type
+			item.reserved_for = loot_owner
 			if chosen.amount_override > 0.0:
 				item.amount = chosen.amount_override
 			parent_node.add_child(item)

@@ -16,6 +16,13 @@ extends CanvasLayer
 @export_range(0.02, 1.0, 0.01, "suffix:sn") var refresh_interval: float = 0.1
 @export_range(0.05, 2.0, 0.05, "suffix:sn") var portrait_refresh_interval: float = 0.25
 
+@export_group("Sınıf İsimleri")
+## Sınıf etiketinde sınıf tipine göre gösterilen isim (seviye "LV" ile yanına eklenir).
+@export var small_class_name: String = "SKINNY"
+@export var medium_class_name: String = "MUSCULAR"
+@export var large_class_name: String = "FAT"
+@export var king_class_name: String = "KING"
+
 @export_group("Renkler")
 @export var negative_value_color: Color = Color(1.0, 0.28, 0.22, 1.0)
 
@@ -126,7 +133,7 @@ func _refresh(refresh_portrait: bool) -> void:
 	var combat: MeleeCombatComponent = p.melee_combat_component
 	var health: HealthComponent = p.health_component
 
-	var regen_level: int = int(ProgressionManager.get("player_regen_level")) if is_instance_valid(ProgressionManager) else 0
+	var regen_level: int = ProgressionManager.get_controlled_regen_level() if is_instance_valid(ProgressionManager) else 0
 	if _regen.level != regen_level:
 		_regen.level = regen_level
 	if is_instance_valid(health):
@@ -166,7 +173,7 @@ func _refresh(refresh_portrait: bool) -> void:
 				has_special = true
 				_special_icon.texture = king_special_icon
 				_set_pct(_special_value, profile.get_effective_recruit_chance_bonus(lvl) * 100.0)
-		_class_label.text = "%s LV%d" % [profile.display_name.to_upper(), lvl]
+		_class_label.text = "%s LV%d" % [_get_class_title(profile), lvl]
 	else:
 		_class_label.text = ""
 	_special_row.visible = has_special
@@ -174,6 +181,19 @@ func _refresh(refresh_portrait: bool) -> void:
 
 	if refresh_portrait:
 		_portrait.texture = HudIcons.make_portrait(p)
+
+
+func _get_class_title(profile: UnitClassProfile) -> String:
+	match profile.class_type:
+		UnitClassProfile.UnitClassType.SMALL:
+			return small_class_name
+		UnitClassProfile.UnitClassType.MEDIUM:
+			return medium_class_name
+		UnitClassProfile.UnitClassType.LARGE:
+			return large_class_name
+		UnitClassProfile.UnitClassType.KING:
+			return king_class_name
+	return profile.display_name.to_upper()
 
 
 func _set_pct(label: Label, v: float) -> void:

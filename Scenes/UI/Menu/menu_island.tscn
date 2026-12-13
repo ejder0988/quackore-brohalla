@@ -1,0 +1,183 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://Sprites/Environment/meadow_grass_side.png" id="1_side"]
+[ext_resource type="Texture2D" path="res://Sprites/Environment/meadow_grass_top.png" id="2_top"]
+[ext_resource type="Texture2D" path="res://Resources/UI/pixel_circle.tres" id="3_circle"]
+
+[node name="MenuIsland" type="Node2D"]
+
+[node name="Underside" type="Polygon2D" parent="."]
+color = Color(0.36, 0.22, 0.13, 1)
+polygon = PackedVector2Array(336, 96, 336, 120, 312, 120, 312, 150, 288, 150, 288, 180, 240, 180, 240, 210, 192, 210, 192, 246, 144, 246, 144, 282, 96, 282, 96, 318, 48, 318, 48, 354, 24, 354, 24, 384, -24, 384, -24, 354, -48, 354, -48, 318, -96, 318, -96, 282, -144, 282, -144, 246, -192, 246, -192, 210, -240, 210, -240, 180, -288, 180, -288, 150, -312, 150, -312, 120, -336, 120, -336, 96)
+
+[node name="UndersideCore" type="Polygon2D" parent="."]
+color = Color(0.27, 0.16, 0.1, 1)
+polygon = PackedVector2Array(288, 96, 288, 114, 264, 114, 264, 144, 240, 144, 240, 174, 192, 174, 192, 204, 144, 204, 144, 240, 96, 240, 96, 276, 48, 276, 48, 312, 0, 312, -48, 312, -48, 276, -96, 276, -96, 240, -144, 240, -144, 204, -192, 204, -192, 174, -240, 174, -240, 144, -264, 144, -264, 114, -288, 114, -288, 96)
+
+[node name="Stones" type="Node2D" parent="."]
+
+[node name="Stone1" type="ColorRect" parent="Stones"]
+offset_left = -228.0
+offset_top = 132.0
+offset_right = -204.0
+offset_bottom = 150.0
+color = Color(0.45, 0.42, 0.42, 1)
+
+[node name="Stone2" type="ColorRect" parent="Stones"]
+offset_left = 96.0
+offset_top = 162.0
+offset_right = 126.0
+offset_bottom = 180.0
+color = Color(0.45, 0.42, 0.42, 1)
+
+[node name="Stone3" type="ColorRect" parent="Stones"]
+offset_left = -60.0
+offset_top = 240.0
+offset_right = -36.0
+offset_bottom = 258.0
+color = Color(0.38, 0.35, 0.36, 1)
+
+[node name="Stone4" type="ColorRect" parent="Stones"]
+offset_left = 30.0
+offset_top = 306.0
+offset_right = 48.0
+offset_bottom = 324.0
+color = Color(0.38, 0.35, 0.36, 1)
+
+[node name="Roots" type="Node2D" parent="."]
+
+[node name="Root1" type="ColorRect" parent="Roots"]
+offset_left = -300.0
+offset_top = 118.0
+offset_right = -294.0
+offset_bottom = 190.0
+color = Color(0.3, 0.5, 0.2, 1)
+
+[node name="Root2" type="ColorRect" parent="Roots"]
+offset_left = -168.0
+offset_top = 208.0
+offset_right = -162.0
+offset_bottom = 262.0
+color = Color(0.42, 0.28, 0.16, 1)
+
+[node name="Root3" type="ColorRect" parent="Roots"]
+offset_left = 204.0
+offset_top = 208.0
+offset_right = 210.0
+offset_bottom = 300.0
+color = Color(0.3, 0.5, 0.2, 1)
+
+[node name="Root4" type="ColorRect" parent="Roots"]
+offset_left = 270.0
+offset_top = 148.0
+offset_right = 276.0
+offset_bottom = 196.0
+color = Color(0.42, 0.28, 0.16, 1)
+
+[node name="Root5" type="ColorRect" parent="Roots"]
+offset_left = -6.0
+offset_top = 382.0
+offset_right = 0.0
+offset_bottom = 436.0
+color = Color(0.42, 0.28, 0.16, 1)
+
+[node name="Side" type="TextureRect" parent="."]
+offset_left = -336.0
+offset_right = -112.0
+offset_bottom = 32.0
+scale = Vector2(3, 3)
+texture = ExtResource("1_side")
+stretch_mode = 1
+
+[node name="Top" type="TextureRect" parent="."]
+offset_left = -336.0
+offset_top = -48.0
+offset_right = -112.0
+offset_bottom = -32.0
+scale = Vector2(3, 3)
+texture = ExtResource("2_top")
+stretch_mode = 1
+
+[node name="TopRim" type="ColorRect" parent="."]
+offset_left = -336.0
+offset_top = -51.0
+offset_right = 336.0
+offset_bottom = -48.0
+color = Color(0.62, 0.86, 0.38, 1)
+
+[node name="Props" type="Node2D" parent="."]
+
+[node name="TreeTrunk" type="ColorRect" parent="Props"]
+offset_left = -258.0
+offset_top = -150.0
+offset_right = -240.0
+offset_bottom = -30.0
+color = Color(0.4, 0.26, 0.15, 1)
+
+[node name="TreeCanopyBack" type="TextureRect" parent="Props"]
+modulate = Color(0.2, 0.45, 0.18, 1)
+offset_left = -312.0
+offset_top = -246.0
+offset_right = -184.0
+offset_bottom = -118.0
+texture = ExtResource("3_circle")
+expand_mode = 1
+
+[node name="TreeCanopyFront" type="TextureRect" parent="Props"]
+modulate = Color(0.3, 0.6, 0.24, 1)
+offset_left = -290.0
+offset_top = -222.0
+offset_right = -210.0
+offset_bottom = -142.0
+texture = ExtResource("3_circle")
+expand_mode = 1
+
+[node name="TreeHighlight" type="TextureRect" parent="Props"]
+modulate = Color(0.48, 0.76, 0.32, 1)
+offset_left = -276.0
+offset_top = -224.0
+offset_right = -244.0
+offset_bottom = -192.0
+texture = ExtResource("3_circle")
+expand_mode = 1
+
+[node name="Bush1" type="TextureRect" parent="Props"]
+modulate = Color(0.24, 0.52, 0.2, 1)
+offset_left = 200.0
+offset_top = -96.0
+offset_right = 264.0
+offset_bottom = -32.0
+texture = ExtResource("3_circle")
+expand_mode = 1
+
+[node name="Bush2" type="TextureRect" parent="Props"]
+modulate = Color(0.32, 0.62, 0.26, 1)
+offset_left = 240.0
+offset_top = -80.0
+offset_right = 288.0
+offset_bottom = -32.0
+texture = ExtResource("3_circle")
+expand_mode = 1
+
+[node name="Rocks" type="Node2D" parent="."]
+
+[node name="Rock1" type="ColorRect" parent="Rocks"]
+offset_left = -150.0
+offset_top = 420.0
+offset_right = -120.0
+offset_bottom = 444.0
+color = Color(0.36, 0.22, 0.13, 1)
+
+[node name="Rock1Top" type="ColorRect" parent="Rocks"]
+offset_left = -150.0
+offset_top = 414.0
+offset_right = -120.0
+offset_bottom = 420.0
+color = Color(0.45, 0.72, 0.3, 1)
+
+[node name="Rock2" type="ColorRect" parent="Rocks"]
+offset_left = 132.0
+offset_top = 372.0
+offset_right = 150.0
+offset_bottom = 390.0
+color = Color(0.3, 0.19, 0.11, 1)

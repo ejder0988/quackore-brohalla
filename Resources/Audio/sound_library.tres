@@ -1,12 +1,17 @@
 [gd_resource type="Resource" script_class="SoundLibrary" format=3 uid="uid://dh5cp77x77hoj"]
 
 [ext_resource type="Script" uid="uid://dh6m2p4febal0" path="res://Scripts/Resources/sound_library.gd" id="1_lib"]
+[ext_resource type="AudioStream" uid="uid://ct0dt4gs1biyw" path="res://Sounds/kumda zıp 1.wav" id="2_kocfu"]
 [ext_resource type="AudioStream" uid="uid://8167tvwex4px" path="res://Sounds/whoosh.mp3" id="2_whoosh"]
+[ext_resource type="AudioStream" uid="uid://b5rer74hkddim" path="res://Sounds/kumda zıp 2.wav" id="3_f4mce"]
 [ext_resource type="AudioStream" uid="uid://4bxn8del7hjb" path="res://Sounds/hitting object.wav" id="3_prop_hit"]
 [ext_resource type="AudioStream" uid="uid://bm51o38p2gnvh" path="res://Sounds/broke object.mp3" id="3_s8cjb"]
+[ext_resource type="AudioStream" uid="uid://dtatjqm24qli4" path="res://Sounds/kumda zıp 3.wav" id="4_oocek"]
 
 [resource]
 script = ExtResource("1_lib")
+player_footstep_sounds = Array[AudioStream]([ExtResource("2_kocfu"), ExtResource("3_f4mce"), ExtResource("4_oocek")])
+unit_footstep_sounds = Array[AudioStream]([ExtResource("2_kocfu"), ExtResource("3_f4mce"), ExtResource("4_oocek")])
 miss_whoosh_sounds = Array[AudioStream]([ExtResource("2_whoosh")])
 prop_hit_sounds = Array[AudioStream]([ExtResource("3_prop_hit")])
 prop_hit_volume_db = 12.0

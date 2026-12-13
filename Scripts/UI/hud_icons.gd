@@ -8,7 +8,9 @@ const FONT: Font = preload("res://Fonts/ka1.ttf")
 
 const REGION_TOMBSTONE := Rect2(32, 32, 16, 16)
 const REGION_RECRUIT := Rect2(112, 144, 16, 16)      # sarı el (safına katma)
-const REGION_SPEED := Rect2(80, 160, 16, 16)         # beyaz hızlı figür
+const REGION_BONE_FRACTURE := Rect2(80, 160, 16, 16) # kırık kemik
+## Hız ikonu artık ayrı bir sprite: Sprites/bunny.png (bkz. Resources/Icons/icon_speed.tres).
+const SPEED_ICON: Texture2D = preload("res://Resources/Icons/icon_speed.tres")
 const REGION_SLOW := Rect2(112, 160, 16, 16)         # salyangoz
 const REGION_COOLDOWN_DOWN := Rect2(96, 144, 16, 16) # yeşil oklu kum saati
 const REGION_COOLDOWN_UP := Rect2(96, 160, 16, 16)   # kırmızı oklu kum saati

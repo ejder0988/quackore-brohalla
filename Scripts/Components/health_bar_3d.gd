@@ -7,8 +7,9 @@ const DEFAULT_MAX_HEART_TEXTURE: Texture2D = preload("res://Resources/Icons/icon
 @export var heart_texture: Texture2D = DEFAULT_HEART_TEXTURE
 @export var max_heart_texture: Texture2D = DEFAULT_MAX_HEART_TEXTURE
 @export_range(0.005, 0.1, 0.001) var heart_pixel_size: float = 0.024
-## Kalpler arası Y offset'i: 0 = uç uca, negatif (-) değerler kalpleri iç içe geçirir.
-@export_range(-0.35, 0.5, 0.01) var heart_y_offset: float = -0.24
+## Kalpler arası dikey adım (kalp sanat pikseli cinsinden). heart_pixel_size değişse de istif aynı görünür.
+## 3 = example.png'deki gibi sıkı istif; alttaki kalp en önde, üsttekiler arkada kalır.
+@export_range(1.0, 16.0, 0.5) var heart_step_px: float = 3.0
 ## En üstteki max kalp (şapkalı) için ek Y offset'i (0 = diğer kalplerle aynı sıkılıkta).
 @export_range(-0.2, 0.4, 0.01) var max_heart_extra_y: float = 0.0
 ## Kafaya en yakın kalbin (index 0) render önceliği; yukarı çıktıkça azalır (en üstteki en arkada kalır).
@@ -17,7 +18,7 @@ const DEFAULT_MAX_HEART_TEXTURE: Texture2D = preload("res://Resources/Icons/icon
 @export var auto_center_to_parent_sprite: bool = true
 ## Otomatik ortalamaya ek ince yatay kaydırma (karakter döndüğünde flip_h ile otomatik yön değiştirir).
 @export_range(-0.5, 0.5, 0.005) var facing_x_offset_adjust: float = 0.0
-@export_range(1, 50) var max_visible_hearts: int = 24
+@export_range(1, 300) var max_visible_hearts: int = 200
 @export var hide_when_full: bool = false
 
 @export_group("Gecikmeli Kalp İzi (Chip)")
@@ -119,8 +120,7 @@ func update_health(current_hp: float, max_hp: float) -> void:
 	var normal_tex: Texture2D = heart_texture if heart_texture != null else DEFAULT_HEART_TEXTURE
 	var top_tex: Texture2D = max_heart_texture if max_heart_texture != null else normal_tex
 
-	var heart_height: float = 16.0 * heart_pixel_size
-	var step_y: float = maxf(0.02, heart_height + heart_y_offset)
+	var step_y: float = maxf(0.001, heart_step_px * heart_pixel_size)
 	_last_applied_offset_x_px = INF
 	for i: int in range(_heart_sprites.size()):
 		var spr: Sprite3D = _heart_sprites[i]

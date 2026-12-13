@@ -26,8 +26,9 @@ signal room_modifier_changed(modifier: RoomModifier)
 ## Dizi bittikten sonraki eller için kullanılacak varsayılan el süresi (saniye).
 @export_range(5.0, 300.0, 1.0, "suffix:sn") var fallback_round_duration: float = 45.0
 ## Sırayla her parlama (gelişim) aşaması için gereken öldürme/safına katma sayısı.
-@export var recruits_required_per_level: Array[int] = [1, 3, 6, 10, 15]
-@export var extra_recruits_per_level_after_array: int = 5
+## Varsayılan: süre bitmeden 1 adam öldürmek parlamak için yeterli.
+@export var recruits_required_per_level: Array[int] = [1]
+@export_range(0, 20) var extra_recruits_per_level_after_array: int = 0
 ## 0 ise eller aynı haritada kesintisiz devam eder. > 0 ise her N elde bir sonraki biyoma geçilir.
 @export_range(0, 20) var transition_biome_every_n_rounds: int = 0
 
@@ -41,6 +42,32 @@ signal room_modifier_changed(modifier: RoomModifier)
 @export var approach_meeting_overlap_px: float = 0.0
 @export var flip_right_sprite_h: bool = false
 @export var timer_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
+
+@export_group("Üst Süre Animasyonu (Sprite Sheet)")
+## Dikey dizilmiş kare şeridi (her kare frame_size boyutunda). Süre ilerledikçe kareler oynar.
+@export var round_timer_sheet: Texture2D = preload("res://Sprites/512X64 LEVEL UPt.png")
+## Tek bir karenin piksel boyutu.
+@export var round_timer_frame_size: Vector2i = Vector2i(512, 64)
+## Her ilerlemede art arda oynatılacak kare sayısı (ilerle-dur-ilerle ritmi).
+@export_range(1, 12) var round_timer_frames_per_step: int = 3
+## Bir adım içindeki karelerin oynatma hızı (kare/sn).
+@export_range(4.0, 60.0, 1.0, "suffix:fps") var round_timer_step_fps: float = 18.0
+## Ekrandaki boyut çarpanı (1 = 512x64 piksel).
+@export_range(0.25, 4.0, 0.05) var round_timer_display_scale: float = 1.0
+@export var round_timer_top_margin: float = 12.0
+## Süre bitince animasyonun yukarı kayacağı mesafe (piksel) ve süresi.
+@export var round_timer_rise_distance: float = 140.0
+@export_range(0.1, 5.0, 0.05, "suffix:sn") var round_timer_rise_duration: float = 1.4
+
+@export_group("Kalabalık Ordu Süre Hızlanması")
+## Oyuncu ordusundaki kişi sayısı arttıkça el süresi daha hızlı akar.
+@export var squad_time_speedup_enabled: bool = true
+## Bu sayıya kadar olan üye hızlanmaya katkı vermez (lider dahil).
+@export_range(0, 20) var squad_time_free_members: int = 1
+## İlk eklenen her üye başına başlangıç hız artışı (0.05 = %5). Kalabalıklaştıkça azalarak artar.
+@export_range(0.0, 0.5, 0.005) var squad_time_speedup_per_member: float = 0.05
+## Ulaşılabilecek en yüksek süre akış çarpanı (ör. 1.75 = süre en fazla 1.75x hızlı akar).
+@export_range(1.0, 4.0, 0.05) var squad_time_max_multiplier: float = 1.75
 
 @export_group("Katılma (Recruit) ve Rakip Ölçekleme Tablosu")
 @export var starting_recruit_pct: Dictionary = {
@@ -97,10 +124,14 @@ signal room_modifier_changed(modifier: RoomModifier)
 @export_group("Kart Sıraları (Cards.png)")
 ## Genel ve özel kartların tamamı. Boşsa eski üretici (tarif / sabit havuz) kullanılır.
 @export var card_catalog: CardCatalog = preload("res://Resources/Cards/card_catalog.tres")
-## Genel sıra 1..5 için çıkma ağırlığı (%). Önce sıra seçilir, sonra o sıradan rastgele kartlar gelir.
-@export var general_tier_weights: Array[float] = [30.0, 25.0, 20.0, 15.0, 10.0]
-## Özel ekranda (süre doldu + hedef tamamlandı) gösterilecek genel kart sayısı; yanına 1 özel kart eklenir.
-@export_range(0, 5) var special_screen_general_count: int = 2
+## Genel sıra 1..5 için çıkma ağırlığı (%). Eldeki her kart için sıra ayrı ayrı zarla seçilir,
+## sonra o sıradan (eldekiler hariç) rastgele bir kart gelir.
+@export var general_tier_weights: Array[float] = [32.0, 28.0, 20.0, 13.0, 7.0]
+## Sıra zarı bağımsız zar yerine "torba" ile çekilir: her `tier_bag_size` kartlık torbada her sıra
+## tam ağırlığı kadar bulunur (100'lük torbada %7 = tam 7 kart). Böylece nadir sıralar seri gelmez.
+@export_range(10, 400, 1) var tier_bag_size: int = 100
+## Aynı sıra tekrar çıkmadan önce en az kaç kart geçmeli (Sıra 1..5). Nadir kartların arka arkaya gelmesini önler.
+@export var tier_min_gap: Array[int] = [0, 0, 1, 3, 7]
 
 @export_group("General Kart Üretici (Her Süre Bitiminde 3 Kart)")
 @export var use_recipe_card_generator: bool = true
@@ -173,12 +204,28 @@ var _kill_feed: KillFeedUI = null
 var _squad_roster: SquadRosterUI = null
 var _is_level_transition_pending: bool = false
 var _pending_card_phase: CardPhase = CardPhase.NONE
-## Açık olan build/özel ekranı kart kataloğundan (2 genel + 1 özel) mı üretildi?
-var _special_screen_from_catalog: bool = false
+
+## Kontrol edilen bedenin kendi kart build'i (Player bu nesneyi paylaşır; Q ile beden değişince değişir).
+var player_build: UnitBuild = UnitBuild.new()
+
+## El sonu kart sırası: safımızdaki her asker sırayla kendi 3'lü kartını seçer.
+var _pick_queue: Array[Node3D] = []
+var _pick_total: int = 0
+var _pick_target: Node3D = null
+var _pick_levels_up: bool = false
+var _round_was_glowing: bool = false
+
+## Genel kart sırası torbası (bkz. _roll_general_tier).
+var _tier_bag: Array[int] = []
+## Sıra -> en son çekildiği andaki _tier_draw_count
+var _tier_last_draw: Dictionary = {}
+var _tier_draw_count: int = 0
+var _card_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_card_rng.randomize()
 	cards_offered_per_pick = 3
 	_ensure_registry()
 	_ensure_balance_tables()
@@ -206,11 +253,14 @@ func _exit_tree() -> void:
 func _process(delta: float) -> void:
 	if _is_level_transition_pending:
 		return
+	# ESC menüsü (duraklatma) açıkken tur süresi ilerlemez.
+	if get_tree().paused:
+		return
 	if not is_instance_valid(SquadManager) or not SquadManager.is_gameplay_active():
 		return
 
 	var total_dur: float = get_current_round_duration()
-	round_elapsed = minf(total_dur, round_elapsed + delta)
+	round_elapsed = minf(total_dur, round_elapsed + delta * get_squad_time_multiplier())
 	var progress: float = clampf(round_elapsed / total_dur, 0.0, 1.0)
 	var remaining: float = maxf(0.0, total_dur - round_elapsed)
 
@@ -226,6 +276,20 @@ func _process(delta: float) -> void:
 
 	if round_elapsed >= total_dur:
 		_on_round_timer_finished()
+
+
+## Oyuncu ordusunun büyüklüğüne göre el süresinin akış hızı. Azalan getirili (yumuşak tavanlı) eğri:
+## ilk üyeler squad_time_speedup_per_member kadar hızlandırır, kalabalıklaştıkça squad_time_max_multiplier'a yaklaşır.
+func get_squad_time_multiplier() -> float:
+	if not squad_time_speedup_enabled or not is_instance_valid(SquadManager):
+		return 1.0
+	var extra: int = SquadManager.get_faction_size(SquadManager.PLAYER_FACTION_ID) - squad_time_free_members
+	if extra <= 0:
+		return 1.0
+	var headroom: float = squad_time_max_multiplier - 1.0
+	if headroom <= 0.0 or squad_time_speedup_per_member <= 0.0:
+		return 1.0
+	return 1.0 + headroom * (1.0 - exp(-float(extra) * squad_time_speedup_per_member / headroom))
 
 
 func get_current_round_duration() -> float:
@@ -258,7 +322,7 @@ func _get_required_at_index(idx: int) -> int:
 		return maxi(1, recruits_required_per_level[safe_idx])
 	var last_val: int = maxi(1, recruits_required_per_level[recruits_required_per_level.size() - 1])
 	var overflow: int = safe_idx - (recruits_required_per_level.size() - 1)
-	return maxi(1, last_val + overflow * maxi(1, extra_recruits_per_level_after_array))
+	return maxi(1, last_val + overflow * maxi(0, extra_recruits_per_level_after_array))
 
 
 func get_active_player_class_profile() -> UnitClassProfile:
@@ -301,7 +365,8 @@ func get_room_modifier_display_name(mod: RoomModifier) -> String:
 			return ""
 
 
-func apply_player_mutations_to_stats(stats: UnitStats) -> void:
+## Kontrol edilen beden: player_* (kalıcı güçlendirme ödülleri) + bedenin kendi kart build'i.
+func apply_player_mutations_to_stats(stats: UnitStats, build: UnitBuild = null) -> void:
 	if stats == null:
 		return
 	stats.max_hp_multiplier = maxf(0.15, player_hp_mult)
@@ -311,35 +376,75 @@ func apply_player_mutations_to_stats(stats: UnitStats) -> void:
 	stats.attack_speed_multiplier = maxf(0.20, player_attack_speed_mult)
 	stats.attack_cooldown_multiplier = clampf(player_cooldown_mult, 0.25, 3.0)
 	stats.range_multiplier = maxf(0.30, player_range_mult)
+	var b: UnitBuild = build if build != null else player_build
+	if b != null:
+		b.apply_to_stats(stats)
 
 
-func apply_player_combat_bonuses(combat: MeleeCombatComponent, profile: UnitClassProfile, class_level: int = 1) -> void:
+## Savaş bonuslarını sınıf/seviye tabanının üzerine yazar.
+## include_meta = true: kontrol edilen beden (güçlendirme ödülleri dahil); false: yapay zeka askeri (sadece build).
+func apply_player_combat_bonuses(
+	combat: MeleeCombatComponent,
+	profile: UnitClassProfile,
+	class_level: int = 1,
+	build: UnitBuild = null,
+	include_meta: bool = true
+) -> void:
 	if not is_instance_valid(combat):
 		return
+	var b: UnitBuild = build if build != null else player_build
+	if b == null:
+		b = UnitBuild.new()
+	var m: float = 1.0 if include_meta else 0.0
+
 	var base_dodge: float = profile.get_effective_dodge_chance(class_level) if profile != null else 0.0
-	combat.dodge_chance = clampf(base_dodge + player_dodge_bonus, 0.0, 0.90)
+	combat.dodge_chance = clampf(base_dodge + player_dodge_bonus * m + b.dodge_bonus, 0.0, 0.90)
 
 	if profile != null and profile.can_block():
 		var base_block: float = profile.get_effective_auto_block_chance(class_level)
-		combat.auto_block_chance = clampf(base_block + player_block_bonus, 0.0, 0.95)
+		combat.auto_block_chance = clampf(base_block + player_block_bonus * m + b.block_bonus, 0.0, 0.95)
 	else:
 		combat.auto_block_chance = 0.0
 
 	var base_instadeath: float = profile.get_effective_instant_death_chance(class_level) if profile != null else 0.0
-	combat.instant_death_chance = clampf(base_instadeath + player_instant_death_bonus, 0.0, 1.0)
+	combat.instant_death_chance = clampf(base_instadeath + player_instant_death_bonus * m + b.instant_death_bonus, 0.0, 1.0)
 
 	var base_kb_res: float = profile.knockback_resistance if profile != null else 0.0
-	combat.knockback_resistance = clampf(base_kb_res + player_knockback_res_bonus, 0.0, 0.95)
-	combat.one_shot_vulnerability_chance = clampf(player_one_shot_risk, 0.0, 0.95)
-	combat.crit_chance = clampf(player_crit_chance, 0.0, 0.95)
+	combat.knockback_resistance = clampf(base_kb_res + player_knockback_res_bonus * m + b.knockback_res_bonus, 0.0, 0.95)
+	combat.one_shot_vulnerability_chance = clampf(player_one_shot_risk * m + b.one_shot_risk, 0.0, 0.95)
+	combat.crit_chance = clampf(player_crit_chance * m + b.crit_chance, 0.0, 0.95)
 
 	var owner_health: HealthComponent = combat.get_node_or_null("../HealthComponent") as HealthComponent
 	if owner_health != null:
-		owner_health.regen_per_second = get_player_regen_per_second()
+		owner_health.regen_per_second = float(get_unit_regen_level(b, include_meta)) * regen_per_level
+
+
+## Regen seviyesi = (kontrol edilen bedense güçlendirme ödülü) + askerin kendi kartları.
+func get_unit_regen_level(build: UnitBuild, include_meta: bool) -> int:
+	var lvl: int = build.regen_level if build != null else 0
+	if include_meta:
+		lvl += player_regen_level
+	return clampi(lvl, 0, max_regen_level)
+
+
+## Kontrol edilen bedenin regen seviyesi (HUD).
+func get_controlled_regen_level() -> int:
+	return get_unit_regen_level(player_build, true)
 
 
 func get_player_regen_per_second() -> float:
-	return float(player_regen_level) * regen_per_level
+	return float(get_controlled_regen_level()) * regen_per_level
+
+
+## Kontrol edilen beden değişince (Q, lider devri, sınıf/seviye değişimi) Player çağırır.
+func sync_controlled_body(profile: UnitClassProfile, level: int, build: UnitBuild) -> void:
+	if profile != null:
+		selected_class_profile = profile
+		selected_class_type = profile.class_type
+	selected_class_level = clampi(level, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+	if build != null:
+		player_build = build
+	_refresh_hud()
 
 
 func get_army_hp_multiplier() -> float:
@@ -451,14 +556,25 @@ func get_scaled_enemy_damage_multiplier(is_rival: bool, is_leader: bool) -> floa
 	return neutral_damage_mult_start + float(r - 1) * neutral_damage_growth_per_round
 
 
-func get_recruit_chance_for_faction(faction_id: int) -> float:
+## killer verilirse oyuncu tarafında öldüren askerin kendi sınıfı ve kart build'i kullanılır;
+## verilmezse kontrol edilen beden baz alınır.
+func get_recruit_chance_for_faction(faction_id: int, killer: Node3D = null) -> float:
 	if faction_id == SquadManager.PLAYER_FACTION_ID:
 		var base_pct: float = float(starting_recruit_pct.get("player", 25.0))
-		var class_bonus: float = 0.0
 		var profile: UnitClassProfile = get_active_player_class_profile()
-		if profile != null:
-			class_bonus = profile.get_effective_recruit_chance_bonus(selected_class_level)
-		return clampf((base_pct / 100.0) + class_bonus + player_recruit_chance_bonus, 0.0, 1.0)
+		var lvl: int = selected_class_level
+		var build: UnitBuild = player_build
+		if is_instance_valid(killer):
+			var kp: UnitClassProfile = _get_node_profile(killer)
+			if kp != null:
+				profile = kp
+				lvl = _get_node_level(killer)
+			var kb: UnitBuild = _get_node_build(killer)
+			if kb != null:
+				build = kb
+		var class_bonus: float = profile.get_effective_recruit_chance_bonus(lvl) if profile != null else 0.0
+		var build_bonus: float = build.recruit_bonus if build != null else 0.0
+		return clampf((base_pct / 100.0) + class_bonus + player_recruit_chance_bonus + build_bonus, 0.0, 1.0)
 	if faction_id > SquadManager.PLAYER_FACTION_ID:
 		var entry: RivalRoundScaling = _get_rival_round_entry(current_level)
 		if entry != null:
@@ -555,7 +671,8 @@ func reset_progression() -> void:
 
 	acquired_mutations.clear()
 	acquired_card_counts.clear()
-	_special_screen_from_catalog = false
+	player_build = UnitBuild.new()
+	_clear_pick_queue()
 	rival_kill_counts.clear()
 	_apply_meta_bonuses()
 	_is_level_transition_pending = false
@@ -569,7 +686,7 @@ func reset_progression() -> void:
 	_refresh_hud()
 
 
-## Açılmış başarımların kalıcı ödüllerini taban değerlerin üzerine ekler (koşu başında).
+## Satın alınmış güçlendirmelerin kalıcı ödüllerini taban değerlerin üzerine ekler (koşu başında).
 func _apply_meta_bonuses() -> void:
 	if not is_instance_valid(StatsManager):
 		return
@@ -578,12 +695,14 @@ func _apply_meta_bonuses() -> void:
 		_add_meta_reward(int(reward), float(totals[reward]))
 
 
-## Koşu sırasında yeni açılan başarım ödülünü anında uygular.
+## Koşu sırasında yeni alınan güçlendirme ödülünü anında uygular.
 func apply_meta_reward(reward: int, value: float) -> void:
 	_add_meta_reward(reward, value)
-	_refresh_live_player_stats(reward == AchievementCatalog.RewardType.MAX_HP_FLAT)
+	_refresh_live_player_stats(reward == AchievementCatalog.RewardType.MAX_HP_FLAT or reward == AchievementCatalog.RewardType.MAX_HP_PCT)
 	if reward == AchievementCatalog.RewardType.ARMY_HP_PCT or reward == AchievementCatalog.RewardType.ARMY_DAMAGE_PCT:
 		_refresh_live_army_stats()
+	if reward == AchievementCatalog.RewardType.ENEMY_SLOW_PCT:
+		_refresh_live_enemy_stats()
 	_refresh_hud()
 
 
@@ -616,6 +735,14 @@ func _add_meta_reward(reward: int, value: float) -> void:
 			army_hp_mult += pct
 		AchievementCatalog.RewardType.ARMY_DAMAGE_PCT:
 			army_damage_mult += pct
+		AchievementCatalog.RewardType.MAX_HP_PCT:
+			player_hp_mult += pct
+		AchievementCatalog.RewardType.COOLDOWN_DOWN_PCT:
+			player_cooldown_mult = clampf(player_cooldown_mult - pct, 0.25, 3.0)
+		AchievementCatalog.RewardType.INSTANT_DEATH_PCT:
+			player_instant_death_bonus = clampf(player_instant_death_bonus + pct, 0.0, 1.0)
+		AchievementCatalog.RewardType.ENEMY_SLOW_PCT:
+			enemy_slowdown_pct = clampf(enemy_slowdown_pct + pct, 0.0, 0.70)
 
 
 ## Ana menüdeyken oyun içi HUD katmanlarını gizler/gösterir.
@@ -712,38 +839,132 @@ func _on_round_timer_finished() -> void:
 
 	level_up_triggered.emit(current_level + 1)
 
-	# 1) Süre dolmadan talep karşılandıysa ve oyuncu parladıysa:
-	#    - Small Lv.5'e ulaştıysa -> Medium / Large / King (3 kart) sınıf seçimi!
-	#    - Değilse -> Aktif karaktere özgü 3 Build kartı!
-	if is_evolution_ready:
-		if selected_class_type == UnitClassProfile.UnitClassType.SMALL and selected_class_level >= UnitClassProfile.MAX_CLASS_LEVEL:
-			_show_class_selection()
-			return
-		else:
-			_show_build_cards()
-			return
-
-	# 2) Parlamadıysa bile her el bitiminde Build'den ayrı 3 General kartı gelir.
-	_show_general_round_cards()
+	# Ana karakter yok: safımızdaki her asker sırayla kendi 3'lü kartını seçer (önce kontrol edilen beden).
+	# Parlama varsa: Small -> 3 genel (+1 seviye), Medium/Large/King -> 2 genel + 1 özel (+1 seviye),
+	# Small Lv.5 -> önce o askere sınıf seçimi. Parlama yoksa herkese 3 genel kart (seviye sabit).
+	_round_was_glowing = is_evolution_ready
+	_start_squad_card_queue()
 
 
-func _show_class_selection() -> void:
+# --- El sonu kart sırası (asker başı) -------------------------------------------
+
+func _clear_pick_queue() -> void:
+	_pick_queue.clear()
+	_pick_total = 0
+	_pick_target = null
+	_pick_levels_up = false
+	_round_was_glowing = false
+
+
+func _start_squad_card_queue() -> void:
+	_pick_queue = _get_player_squad_bodies()
+	_pick_total = _pick_queue.size()
+	_advance_card_queue()
+
+
+## Kontrol edilen beden (pivot modunda değilse) + yaşayan tüm asker; kontrol edilen önce.
+func _get_player_squad_bodies() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if not is_instance_valid(SquadManager):
+		return out
+	var leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if _is_valid_pick_target(leader):
+		out.append(leader)
+	for member: Node3D in SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID):
+		if _is_valid_pick_target(member) and not out.has(member):
+			out.append(member)
+	return out
+
+
+func _is_valid_pick_target(node: Node3D) -> bool:
+	if not is_instance_valid(node) or node.is_queued_for_deletion():
+		return false
+	if SquadManager.is_non_combatant_pivot(node):
+		return false
+	var h: HealthComponent = SquadManager.get_unit_health(node)
+	return h == null or not h.is_dead
+
+
+func _advance_card_queue() -> void:
+	while not _pick_queue.is_empty():
+		var target: Node3D = _pick_queue.pop_front()
+		if not _is_valid_pick_target(target):
+			continue
+		_pick_target = target
+		_show_cards_for_target(target, false)
+		return
+	_pick_target = null
+	_finalize_round_advance()
+
+
+## evolved_now: asker bu el sınıf değiştirdi (seviye atlama onun yerine geçer) -> 3 genel kart, seviye sabit.
+func _show_cards_for_target(target: Node3D, evolved_now: bool) -> void:
+	var profile: UnitClassProfile = _get_node_profile(target)
+	var level: int = _get_node_level(target)
+	var max_level: int = profile.get_max_level() if profile != null else UnitClassProfile.MAX_CLASS_LEVEL
+	var ctype: UnitClassProfile.UnitClassType = profile.class_type if profile != null else UnitClassProfile.UnitClassType.SMALL
+	var is_small: bool = ctype == UnitClassProfile.UnitClassType.SMALL
+
+	if _round_was_glowing and not evolved_now and is_small and level >= max_level:
+		_show_class_selection_for(target)
+		return
+
+	var glow_upgrade: bool = _round_was_glowing and not evolved_now
+	_pick_levels_up = glow_upgrade and level < max_level
+	_pending_card_phase = CardPhase.BUILD_UPGRADE if glow_upgrade else CardPhase.GENERAL_ROUND
+
+	var offer_count: int = maxi(1, cards_offered_per_pick)
+	var hand: Array[UpgradeCardData] = []
+	if glow_upgrade and not is_small:
+		hand = _build_special_hand(profile, offer_count)
+	else:
+		hand = _draw_general_hand(offer_count)
+
+	if hand.is_empty():
+		# Kart yoksa bile parlamanın seviyesi verilir.
+		if _pick_levels_up:
+			_level_up_target(target)
+		_advance_card_queue()
+		return
+
+	var cls_name: String = profile.display_name.to_upper() if profile != null else "SMALL"
+	var title: String = "%s  •  %s LV.%d" % [_get_node_display_name(target), cls_name, level]
+	_mutation_ui.show_upgrade_cards(title, "", hand, _build_pick_preview(target, profile, level, _pick_levels_up))
+
+
+func _show_class_selection_for(target: Node3D) -> void:
 	var preview_sheet: Texture2D = null
 	var body_count: int = 15
-	if is_instance_valid(SquadManager):
-		var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-		if is_instance_valid(player_node):
-			var body_vis: BodyVisualComponent = player_node.get_node_or_null("BodyVisualComponent") as BodyVisualComponent
-			if body_vis != null:
-				body_count = body_vis.body_count
-				if body_vis.idle_sheet != null:
-					preview_sheet = body_vis.idle_sheet
-				elif is_instance_valid(body_vis.get_sprite()):
-					preview_sheet = body_vis.get_sprite().texture
+	var body_vis: BodyVisualComponent = target.get_node_or_null("BodyVisualComponent") as BodyVisualComponent
+	if body_vis != null:
+		body_count = body_vis.body_count
+		if body_vis.idle_sheet != null:
+			preview_sheet = body_vis.idle_sheet
+		elif is_instance_valid(body_vis.get_sprite()):
+			preview_sheet = body_vis.get_sprite().texture
+
+	# Kart ekranı sıradaki asker için açık bekliyor olabilir; sınıf ekranının üstünde kalmasın.
+	if is_instance_valid(_mutation_ui):
+		_mutation_ui.hide_selection()
 
 	# Small Lv.5 sonrası tam 3 kart: Medium, Large ve King.
 	var choices: Array[UnitClassProfile] = class_registry.get_evolved_profiles()
-	_class_ui.show_selection(current_level, choices, preview_sheet, body_count)
+	if is_instance_valid(_hud):
+		_hud.show_banner("%s evrimleşiyor!" % _get_node_display_name(target), timer_glow_color, 2.0)
+	var profile: UnitClassProfile = _get_node_profile(target)
+	var level: int = _get_node_level(target)
+	var cls_name: String = profile.display_name if profile != null else "Small"
+	var unit_preview: Dictionary = {
+		"name": _get_node_display_name(target),
+		"counter": _pick_counter_text(),
+		"accent": SquadManager.get_faction_color(SquadManager.PLAYER_FACTION_ID),
+		"before_tex": _make_class_portrait(profile, level, target),
+		"before_text": "%s Lv.%d" % [cls_name, level],
+		"after_tex": null,
+		"after_text": "Medium / Large / King Lv.1",
+		"level_up": true,
+	}
+	_class_ui.show_selection(current_level, choices, preview_sheet, body_count, unit_preview)
 
 
 func _on_class_chosen(profile: UnitClassProfile) -> void:
@@ -751,97 +972,136 @@ func _on_class_chosen(profile: UnitClassProfile) -> void:
 		_ensure_registry()
 		profile = class_registry.get_profile(UnitClassProfile.UnitClassType.MEDIUM)
 
-	# Seçilen tür adamla artık oyun sonuna kadar gidilir (ölünürse Small Lv.1'den baştan başlar).
-	selected_class_profile = profile
-	selected_class_type = profile.class_type
-	selected_class_level = 1
-	evolution_stage += 1
+	var target: Node3D = _pick_target
+	if not _is_valid_pick_target(target):
+		_advance_card_queue()
+		return
 
-	_apply_profile_to_live_player(profile, selected_class_level, true)
+	# Seçilen tür adamla artık oyun sonuna kadar gidilir.
+	_apply_class_to_target(target, profile)
 	class_selected.emit(profile)
 	_refresh_hud()
 
-	# Build/Sınıf aşaması bittikten sonra ayrı olarak 3 General kartı sunulur.
-	_show_general_round_cards()
-
-
-func _show_build_cards() -> void:
-	_pending_card_phase = CardPhase.BUILD_UPGRADE
-	var profile: UnitClassProfile = get_active_player_class_profile()
-	var offer_count: int = maxi(1, cards_offered_per_pick)
-	var hand: Array[UpgradeCardData] = []
-
-	# Kart sıraları: 2 genel (zarla gelen sıradan) + 1 özel (sınıfa özgü, ortada) -> biri seçilir.
-	_special_screen_from_catalog = _has_card_catalog()
-	if _special_screen_from_catalog:
-		hand = _build_special_screen_hand(offer_count)
-		if hand.is_empty():
-			_finalize_round_advance()
-			return
-		var sp_cls: String = profile.display_name.to_upper() if profile != null else "ÖZEL"
-		var sp_lv: int = mini(profile.get_max_level() if profile != null else 5, selected_class_level + 1)
-		_mutation_ui.show_upgrade_cards("ÖZEL  •  %s LV.%d" % [sp_cls, sp_lv], "", hand)
-		return
-
-	if profile != null and not profile.class_stat_pool.is_empty():
-		var recipes: Array[CardRecipeRule] = profile.class_card_recipes if not profile.class_card_recipes.is_empty() else card_recipes
-		hand = _generate_cards_from_recipes(recipes, profile.class_stat_pool, offer_count, "build_" + profile.display_name.to_lower())
-	else:
-		hand = _generate_character_build_cards(profile, offer_count)
-
-	if hand.is_empty():
-		_show_general_round_cards()
-		return
-
-	var cls_name: String = profile.display_name.to_upper() if profile != null else "BUILD"
-	var next_cls_lv: int = mini(profile.get_max_level() if profile != null else 5, selected_class_level + 1)
-	var title: String = "BUILD  •  %s LV.%d" % [cls_name, next_cls_lv]
-	_mutation_ui.show_upgrade_cards(title, "", hand)
-
-
-func _show_general_round_cards() -> void:
-	_pending_card_phase = CardPhase.GENERAL_ROUND
-	_ensure_balance_tables()
-	_ensure_general_cards()
-
-	var offer_count: int = maxi(1, cards_offered_per_pick)
-	var hand: Array[UpgradeCardData] = []
-	if _has_card_catalog():
-		hand = _draw_tiered_general_cards(offer_count, _roll_general_tier())
-	elif use_recipe_card_generator and not card_recipes.is_empty() and not general_stat_pool.is_empty():
-		hand = _generate_cards_from_recipes(card_recipes, general_stat_pool, offer_count, "gen")
-	if hand.is_empty():
-		hand = _draw_cards_from_pool(general_round_cards, offer_count)
-
-	if hand.is_empty():
-		_finalize_round_advance()
-		return
-
-	var title: String = "GENEL  •  EL %d" % current_level
-	_mutation_ui.show_upgrade_cards(title, "", hand)
+	# Sınıf değişiminden sonra aynı askere 3 genel kart sunulur.
+	_show_cards_for_target(target, true)
 
 
 func _on_upgrade_card_chosen(card: UpgradeCardData) -> void:
+	var target: Node3D = _pick_target
 	var was_build_phase: bool = (_pending_card_phase == CardPhase.BUILD_UPGRADE)
-	_apply_upgrade_card(card)
+	var levels_up: bool = _pick_levels_up
+	_pick_levels_up = false
+	_apply_upgrade_card(card, target)
 	card_selected.emit(card, was_build_phase)
+	if levels_up and _is_valid_pick_target(target):
+		_level_up_target(target)
+	_refresh_hud()
+	_advance_card_queue()
 
-	if was_build_phase:
-		evolution_stage += 1
-		if selected_class_profile != null and selected_class_level < selected_class_profile.get_max_level():
-			selected_class_level = mini(selected_class_profile.get_max_level(), selected_class_level + 1)
-			_apply_profile_to_live_player(selected_class_profile, selected_class_level, true)
-		_refresh_hud()
-		if _special_screen_from_catalog:
-			# Özel ekranda tek seçim yapılır (2 genel + 1 özel); ardından ayrı genel ekran gelmez.
-			_special_screen_from_catalog = false
-			_finalize_round_advance()
-			return
-		# Build kartı seçildikten sonra her el sonu olduğu gibi ayrı 3 General kartı gelir.
-		_show_general_round_cards()
-	else:
-		_refresh_hud()
-		_finalize_round_advance()
+
+func _level_up_target(target: Node3D) -> void:
+	var profile: UnitClassProfile = _get_node_profile(target)
+	var level: int = _get_node_level(target)
+	if profile == null or level >= profile.get_max_level():
+		return
+	if target is Player:
+		_apply_profile_to_live_player(profile, level + 1, true)
+	elif target.has_method("apply_level_up"):
+		target.call("apply_level_up", level + 1, true)
+
+
+func _apply_class_to_target(target: Node3D, profile: UnitClassProfile) -> void:
+	if target is Player:
+		_apply_profile_to_live_player(profile, 1, true)
+	elif target.has_method("apply_class_change"):
+		target.call("apply_class_change", profile, 1)
+
+
+# --- Asker bilgisi yardımcıları -----------------------------------------------
+
+func _get_node_profile(node: Node3D) -> UnitClassProfile:
+	if not is_instance_valid(node):
+		return null
+	if node is Player:
+		return (node as Player).starting_class_profile
+	if node.has_method("get_class_profile"):
+		return node.call("get_class_profile") as UnitClassProfile
+	return null
+
+
+func _get_node_level(node: Node3D) -> int:
+	if is_instance_valid(node) and node.has_method("get_class_level"):
+		return clampi(int(node.call("get_class_level")), 1, UnitClassProfile.MAX_CLASS_LEVEL)
+	return 1
+
+
+func _get_node_build(node: Node3D) -> UnitBuild:
+	if is_instance_valid(node) and node.has_method("get_build"):
+		return node.call("get_build") as UnitBuild
+	return null
+
+
+func _get_node_display_name(node: Node3D) -> String:
+	if node is Player:
+		return (node as Player).get_controlled_body_name()
+	return UnitNameGenerator.get_display_name(node)
+
+
+## Kart ekranının ortasındaki "şu an -> kart sonrası" önizlemesi.
+## Sağ taraf her zaman askerin bir üst seviyesini gösterir (Lv.5'te Small için evrim, diğerleri için MAX).
+## levels_up: bu kart seçimiyle o seviyeye gerçekten geçiliyor mu (ok/yazı vurgusu).
+func _build_pick_preview(target: Node3D, profile: UnitClassProfile, level: int, levels_up: bool) -> Dictionary:
+	var max_level: int = profile.get_max_level() if profile != null else UnitClassProfile.MAX_CLASS_LEVEL
+	var cls_name: String = profile.display_name if profile != null else "Small"
+	var before_tex: Texture2D = _make_class_portrait(profile, level, target)
+	var after_tex: Texture2D = before_tex
+	var after_text: String = "%s MAX" % cls_name
+	if level < max_level:
+		after_tex = _make_class_portrait(profile, level + 1, target)
+		after_text = "%s Lv.%d" % [cls_name, level + 1]
+	elif profile == null or profile.class_type == UnitClassProfile.UnitClassType.SMALL:
+		var evolved: Array[UnitClassProfile] = class_registry.get_evolved_profiles()
+		if not evolved.is_empty() and evolved[0] != null:
+			after_tex = _make_class_portrait(evolved[0], 1, target)
+		after_text = "Evrim"
+	if after_tex == null:
+		after_tex = before_tex
+	return {
+		"name": _get_node_display_name(target),
+		"counter": _pick_counter_text(),
+		"before_tex": before_tex,
+		"before_text": "%s Lv.%d" % [cls_name, level],
+		"after_tex": after_tex,
+		"after_text": after_text,
+		"level_up": levels_up,
+		"has_next": not _pick_queue.is_empty(),
+		"accent": SquadManager.get_faction_color(SquadManager.PLAYER_FACTION_ID) if is_instance_valid(SquadManager) else Color.WHITE,
+	}
+
+
+## "2 - 5" (ka1 yazı tipinde "/" yok). Tek asker varsa boş (sayaç gizlenir).
+func _pick_counter_text() -> String:
+	if _pick_total <= 1:
+		return ""
+	return "%d - %d" % [clampi(_pick_total - _pick_queue.size(), 1, _pick_total), _pick_total]
+
+
+## Sınıfın o seviyedeki bekleme animasyonunun ilk karesi; klip yoksa askerin o anki sprite karesi.
+func _make_class_portrait(profile: UnitClassProfile, level: int, fallback_node: Node3D) -> Texture2D:
+	var clip: SpriteAnimationClip = profile.get_idle_clip_for_level(level) if profile != null else null
+	if clip != null and clip.is_valid_clip():
+		var atlas := AtlasTexture.new()
+		atlas.atlas = clip.sheet
+		if clip.use_region:
+			atlas.region = clip.get_frame_region(0)
+		else:
+			var frames: int = maxi(1, clip.get_frame_count())
+			var fw: float = float(clip.sheet.get_width()) / float(frames)
+			atlas.region = Rect2(0.0, 0.0, fw, float(clip.sheet.get_height()))
+		return atlas
+	if profile != null and profile.preview_icon != null:
+		return profile.preview_icon
+	return HudIcons.make_portrait(fallback_node)
 
 
 func _finalize_round_advance() -> void:
@@ -850,6 +1110,10 @@ func _finalize_round_advance() -> void:
 	round_elapsed = 0.0
 	is_evolution_ready = false
 	_pending_card_phase = CardPhase.NONE
+	_clear_pick_queue()
+	# Sıradaki asker beklenirken açık kalan kart ekranı (örn. sıradaki asker o arada öldüyse) kapanır.
+	if is_instance_valid(_mutation_ui) and not _mutation_ui.is_open():
+		_mutation_ui.hide_selection()
 	_set_player_evolution_glow(false)
 
 	_refresh_hud()
@@ -907,85 +1171,47 @@ func on_biome_scene_entered(biome_name: String, accent: Color) -> void:
 		_hud.show_banner("Biyom: %s" % biome_name, accent, 2.8)
 
 
-func _apply_upgrade_card(card: UpgradeCardData) -> void:
+## Kartı seçen askere uygular. Asker başı etkiler (PLAYER_*) o askerin build'ine yazılır;
+## ordu / harita geneli etkiler ve iyileştirmeler herkese aittir. target null ise kontrol edilen beden.
+func _apply_upgrade_card(card: UpgradeCardData, target: Node3D = null) -> void:
 	if card == null:
 		return
+	if not is_instance_valid(target) and is_instance_valid(SquadManager):
+		target = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	var build: UnitBuild = _get_node_build(target)
+	if build == null:
+		build = player_build
+
 	var cid: String = card.id if not card.id.is_empty() else card.title
 	acquired_mutations.append(cid)
 	acquired_card_counts[cid] = int(acquired_card_counts.get(cid, 0)) + 1
+	build.card_count += 1
 
+	var target_dirty: bool = false
 	var player_dirty: bool = false
-	var player_max_hp_increased: bool = false
 	var army_dirty: bool = false
 	var enemies_dirty: bool = false
+	var flags: Dictionary = {}
 
 	for entry: CardEffectEntry in card.effects:
 		if entry == null:
 			continue
 		# Sürpriz kartlarda (random_max_value) değer burada bir kez çekilir.
 		var value: float = entry.roll_value()
+		if build.apply_effect(entry.effect_type, value, max_regen_level, flags):
+			target_dirty = true
+			continue
 		var pct: float = value / 100.0
 		var abs_pct: float = absf(value) / 100.0
 		match entry.effect_type:
-			CardEffectEntry.EffectType.PLAYER_MAX_HP_PCT:
-				player_hp_mult = maxf(0.25, player_hp_mult * (1.0 + pct))
-				player_dirty = true
-				if pct > 0.0:
-					player_max_hp_increased = true
-			CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT:
-				player_bonus_max_hp += value
-				player_dirty = true
-				if value > 0.0:
-					player_max_hp_increased = true
 			CardEffectEntry.EffectType.PLAYER_HEAL_FLAT:
-				_heal_player_flat(absf(value))
-			CardEffectEntry.EffectType.PLAYER_REGEN_LEVEL:
-				player_regen_level = clampi(player_regen_level + int(round(value)), 0, max_regen_level)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_DAMAGE_PCT:
-				player_damage_mult = maxf(0.15, player_damage_mult * (1.0 + pct))
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_MOVE_SPEED_PCT:
-				player_speed_mult = maxf(0.25, player_speed_mult * (1.0 + pct))
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_SLOWDOWN_WALK_PCT:
-				player_speed_mult = maxf(0.25, player_speed_mult * (1.0 - abs_pct))
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_ATTACK_SPEED_PCT:
-				player_attack_speed_mult = maxf(0.20, player_attack_speed_mult * (1.0 + pct))
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT:
-				player_cooldown_mult = clampf(player_cooldown_mult * (1.0 + abs_pct), 0.25, 3.0)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT:
-				player_cooldown_mult = clampf(player_cooldown_mult * (1.0 - abs_pct), 0.25, 3.0)
-				player_dirty = true
+				# Elma kartları: can, takımda en çok ihtiyacı olandan başlayarak dağıtılır.
+				_distribute_heal_hearts(absf(value))
+			CardEffectEntry.EffectType.HEAL_PLAYER_PCT:
+				_heal_neediest_pct(clampf(value / 100.0, 0.0, 1.0))
 			CardEffectEntry.EffectType.SLOWDOWN_EVERYTHING_PCT:
 				enemy_slowdown_pct = clampf(enemy_slowdown_pct + abs_pct, 0.0, 0.70)
 				enemies_dirty = true
-			CardEffectEntry.EffectType.PLAYER_RANGE_PCT:
-				player_range_mult = maxf(0.30, player_range_mult * (1.0 + pct))
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT:
-				player_dodge_bonus = clampf(player_dodge_bonus + pct, -0.50, 0.85)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT:
-				player_block_bonus = clampf(player_block_bonus + pct, -0.50, 0.90)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT:
-				player_instant_death_bonus = clampf(player_instant_death_bonus + abs_pct, 0.0, 1.0)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT:
-				player_recruit_chance_bonus = clampf(player_recruit_chance_bonus + abs_pct, 0.0, 1.0)
-			CardEffectEntry.EffectType.PLAYER_ONE_SHOT_RISK_PCT:
-				player_one_shot_risk = clampf(player_one_shot_risk + abs_pct, 0.0, 0.95)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_KNOCKBACK_RES_PCT:
-				player_knockback_res_bonus = clampf(player_knockback_res_bonus + pct, -0.50, 0.90)
-				player_dirty = true
-			CardEffectEntry.EffectType.PLAYER_CRIT_CHANCE_PCT:
-				player_crit_chance = clampf(player_crit_chance + pct, 0.0, 0.95)
-				player_dirty = true
 			CardEffectEntry.EffectType.ARMY_MAX_HP_PCT:
 				army_hp_mult = maxf(0.15, army_hp_mult * (1.0 + pct))
 				army_dirty = true
@@ -1004,17 +1230,20 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 				_heal_wounded_allies(maxi(1, int(round(absf(value)))))
 			CardEffectEntry.EffectType.HEAL_ALL_UNITS_PCT:
 				_heal_all_player_units_pct(clampf(value / 100.0, 0.0, 1.0))
-			CardEffectEntry.EffectType.HEAL_PLAYER_PCT:
-				_heal_player_pct(clampf(value / 100.0, 0.0, 1.0))
-			CardEffectEntry.EffectType.PLAYER_RECRUIT_CHANCE_PCT:
-				player_recruit_chance_bonus = clampf(player_recruit_chance_bonus + pct, -0.50, 1.0)
 			CardEffectEntry.EffectType.SPAWN_ALLY_UNITS:
 				_spawn_player_allies(maxi(1, int(round(absf(value)))), false)
 			CardEffectEntry.EffectType.SPAWN_RANDOM_CLASS_ALLIES:
 				_spawn_player_allies(maxi(1, int(round(absf(value)))), true)
 
+	var fill_hp: bool = bool(flags.get("hp", false))
+	if target_dirty and is_instance_valid(target):
+		if target is Player:
+			_refresh_live_player_stats(fill_hp)
+			player_dirty = false
+		elif target.has_method("refresh_build_stats"):
+			target.call("refresh_build_stats", fill_hp)
 	if player_dirty:
-		_refresh_live_player_stats(player_max_hp_increased)
+		_refresh_live_player_stats(false)
 	if army_dirty:
 		_refresh_live_army_stats()
 	if enemies_dirty:
@@ -1022,95 +1251,79 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 
 
 func _heal_wounded_allies(count: int) -> void:
-	if not is_instance_valid(SquadManager):
-		return
-	var members: Array[Node3D] = SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID)
 	var candidates: Array[Dictionary] = []
-	for member: Node3D in members:
-		if not is_instance_valid(member):
-			continue
+	for member: Node3D in _get_player_squad_bodies():
 		var h: HealthComponent = SquadManager.get_unit_health(member)
-		if h == null or h.is_dead:
+		if h == null or h.is_dead or h.current_hp >= h.max_hp:
 			continue
-		candidates.append({
-			"node": member,
-			"health": h,
-			"ratio": h.get_health_ratio()
-		})
+		candidates.append({"node": member, "health": h, "ratio": h.get_health_ratio()})
 
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["ratio"]) < float(b["ratio"])
 	)
 
-	var healed_count: int = 0
-	for item: Dictionary in candidates:
-		if healed_count >= count:
-			break
-		var h: HealthComponent = item["health"] as HealthComponent
-		var node: Node3D = item["node"] as Node3D
-		if h.current_hp < h.max_hp:
-			h.heal(h.max_hp)
-			_play_heal_feedback(node)
-			healed_count += 1
-
-	if healed_count < count:
-		var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-		if not SquadManager.is_non_combatant_pivot(player_node):
-			var ph: HealthComponent = SquadManager.get_unit_health(player_node)
-			if ph != null and not ph.is_dead and ph.current_hp < ph.max_hp:
-				ph.heal(ph.max_hp)
-				_play_heal_feedback(player_node)
+	for i: int in range(mini(count, candidates.size())):
+		var h: HealthComponent = candidates[i]["health"] as HealthComponent
+		h.heal(h.max_hp)
+		_play_heal_feedback(candidates[i]["node"] as Node3D)
 
 
 func _heal_all_player_units_pct(ratio: float) -> void:
-	if not is_instance_valid(SquadManager) or ratio <= 0.0:
+	if ratio <= 0.0:
 		return
-	var allies: Array[Node3D] = SquadManager.get_faction_allies(SquadManager.PLAYER_FACTION_ID)
-	for unit_node: Node3D in allies:
+	for unit_node: Node3D in _get_player_squad_bodies():
 		var h: HealthComponent = SquadManager.get_unit_health(unit_node)
 		if h != null and not h.is_dead:
 			if h.heal(h.max_hp * ratio) > 0.0:
 				_play_heal_feedback(unit_node)
 
 
-func _heal_player_pct(ratio: float) -> void:
-	if not is_instance_valid(SquadManager) or ratio <= 0.0:
-		return
-	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-	if SquadManager.is_non_combatant_pivot(player_node):
-		_heal_all_player_units_pct(ratio)
-		return
-	var h: HealthComponent = SquadManager.get_unit_health(player_node)
-	if h != null and not h.is_dead:
-		if h.heal(h.max_hp * ratio) > 0.0:
-			_play_heal_feedback(player_node)
+## Can oranı en düşük (canı eksik) yaşayan asker; yoksa null.
+func _find_neediest_squad_body() -> Node3D:
+	var best: Node3D = null
+	var lowest: float = 2.0
+	for member: Node3D in _get_player_squad_bodies():
+		var h: HealthComponent = SquadManager.get_unit_health(member)
+		if h == null or h.is_dead or h.current_hp >= h.max_hp - 0.001:
+			continue
+		var r: float = h.get_health_ratio()
+		if r < lowest:
+			lowest = r
+			best = member
+	return best
 
 
-func _heal_player_flat(hearts: float) -> void:
-	if not is_instance_valid(SquadManager) or hearts <= 0.0:
+## Kalpleri yarım kalp adımlarla, her adımda o an en çok ihtiyacı olana dağıtır (max can asla geçilmez).
+func _distribute_heal_hearts(hearts: float) -> void:
+	if hearts <= 0.0 or not is_instance_valid(SquadManager):
 		return
-	var player_node: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
-	if SquadManager.is_non_combatant_pivot(player_node):
-		var members: Array[Node3D] = SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID)
-		var best_member: Node3D = null
-		var best_h: HealthComponent = null
-		var lowest_ratio: float = 2.0
-		for member: Node3D in members:
-			var mh: HealthComponent = SquadManager.get_unit_health(member)
-			if mh != null and not mh.is_dead and mh.current_hp < mh.max_hp:
-				var r: float = mh.get_health_ratio()
-				if r < lowest_ratio:
-					lowest_ratio = r
-					best_member = member
-					best_h = mh
-		if best_h != null and best_h.heal(hearts) > 0.0:
-			_play_heal_feedback(best_member)
+	const STEP: float = 0.5
+	var remaining: float = hearts
+	var healed_nodes: Array[Node3D] = []
+	while remaining > 0.001:
+		var target: Node3D = _find_neediest_squad_body()
+		if target == null:
+			break
+		var h: HealthComponent = SquadManager.get_unit_health(target)
+		var healed: float = h.heal(minf(STEP, remaining))
+		if healed <= 0.0:
+			break
+		remaining -= healed
+		if not healed_nodes.has(target):
+			healed_nodes.append(target)
+	for n: Node3D in healed_nodes:
+		_play_heal_feedback(n)
+
+
+func _heal_neediest_pct(ratio: float) -> void:
+	if ratio <= 0.0 or not is_instance_valid(SquadManager):
 		return
-	var h: HealthComponent = SquadManager.get_unit_health(player_node)
-	if h != null and not h.is_dead and h.current_hp < h.max_hp:
-		# Max can kesinlikle geçilemez (HealthComponent.heal minf(max_hp, ...) uygular).
-		if h.heal(hearts) > 0.0:
-			_play_heal_feedback(player_node)
+	var target: Node3D = _find_neediest_squad_body()
+	if target == null:
+		return
+	var h: HealthComponent = SquadManager.get_unit_health(target)
+	if h.heal(h.max_hp * ratio) > 0.0:
+		_play_heal_feedback(target)
 
 
 func _play_heal_feedback(unit_node: Node3D) -> void:
@@ -1488,33 +1701,82 @@ func _is_card_available(card: UpgradeCardData) -> bool:
 	return int(acquired_card_counts.get(cid, 0)) < card.max_stacks
 
 
-## Ağırlıklara göre genel kart sırası (1..5) seçer: varsayılan %30 / %25 / %20 / %15 / %10.
+## Genel kart sırası (1..5) seçer. Bağımsız zar yerine karıştırılmış bir "torba" kullanılır:
+## torbada her sıra ağırlığı kadar bulunur (100'lük torbada %32 / %28 / %20 / %13 / %7 = 32/28/20/13/7 kart)
+## ve torba bitene kadar yerine konmaz. Ayrıca `tier_min_gap` kadar kart geçmeden aynı nadir sıra
+## tekrar çekilmez (sıradaki uygun kart alınır, bekletilen kart torbada kalır).
 func _roll_general_tier() -> int:
+	if _tier_bag.is_empty():
+		_refill_tier_bag()
+	if _tier_bag.is_empty():
+		return 1
+	var pick_idx: int = 0
+	for i: int in range(_tier_bag.size()):
+		if _is_tier_gap_ok(_tier_bag[i]):
+			pick_idx = i
+			break
+	var tier: int = _tier_bag[pick_idx]
+	_tier_bag.remove_at(pick_idx)
+	_tier_draw_count += 1
+	_tier_last_draw[tier] = _tier_draw_count
+	return tier
+
+
+func _is_tier_gap_ok(tier: int) -> bool:
+	var idx: int = tier - 1
+	if idx < 0 or idx >= tier_min_gap.size() or not _tier_last_draw.has(tier):
+		return true
+	return _tier_draw_count - int(_tier_last_draw[tier]) >= maxi(0, tier_min_gap[idx])
+
+
+## Torbayı ağırlıklara göre (en büyük kalan yöntemiyle tam sayıya yuvarlayarak) doldurup karıştırır.
+func _refill_tier_bag() -> void:
+	_tier_bag.clear()
 	var total: float = 0.0
 	for w: float in general_tier_weights:
 		total += maxf(0.0, w)
 	if total <= 0.0:
-		return 1
-	var roll: float = randf() * total
-	for i: int in range(general_tier_weights.size()):
-		roll -= maxf(0.0, general_tier_weights[i])
-		if roll <= 0.0:
-			return i + 1
-	return general_tier_weights.size()
+		return
+	var bag_n: int = maxi(10, tier_bag_size)
+	var counts: Array[int] = []
+	var remainders: Array[float] = []
+	var used: int = 0
+	for w: float in general_tier_weights:
+		var exact: float = maxf(0.0, w) / total * float(bag_n)
+		var c: int = int(floor(exact))
+		counts.append(c)
+		remainders.append(exact - float(c))
+		used += c
+	while used < bag_n:
+		var best: int = 0
+		for i: int in range(remainders.size()):
+			if remainders[i] > remainders[best]:
+				best = i
+		counts[best] += 1
+		remainders[best] = -1.0
+		used += 1
+	for i: int in range(counts.size()):
+		for _k: int in range(counts[i]):
+			_tier_bag.append(i + 1)
+	# Fisher-Yates karıştırma (kendi RNG'si ile).
+	for i: int in range(_tier_bag.size() - 1, 0, -1):
+		var j: int = _card_rng.randi_range(0, i)
+		var tmp: int = _tier_bag[i]
+		_tier_bag[i] = _tier_bag[j]
+		_tier_bag[j] = tmp
 
 
-## Seçilen sıradan rastgele `count` genel kart çeker. Sırada yeterli kart yoksa
-## (örn. Sıra 5'te 2 kart var) eksikler en yakın sıralardan (önce alt sıra) tamamlanır.
+## Seçilen sıradan rastgele `count` genel kart çeker. Sırada yeterli kart yoksa eksikler önce
+## ALT sıralardan, alt sıralarda da yoksa üst sıralardan tamamlanır (boş sıra nadir kart çıkarmasın).
 func _draw_tiered_general_cards(count: int, p_tier: int, exclude: Array[UpgradeCardData] = []) -> Array[UpgradeCardData]:
 	var hand: Array[UpgradeCardData] = []
 	if card_catalog == null or count <= 0:
 		return hand
 	var tier_order: Array[int] = [p_tier]
-	for dist: int in range(1, 5):
-		if p_tier - dist >= 1:
-			tier_order.append(p_tier - dist)
-		if p_tier + dist <= 5:
-			tier_order.append(p_tier + dist)
+	for t: int in range(p_tier - 1, 0, -1):
+		tier_order.append(t)
+	for t: int in range(p_tier + 1, 6):
+		tier_order.append(t)
 
 	for t: int in tier_order:
 		var pool: Array[UpgradeCardData] = []
@@ -1531,21 +1793,45 @@ func _draw_tiered_general_cards(count: int, p_tier: int, exclude: Array[UpgradeC
 	return hand
 
 
-## Özel ekran: zarla gelen sıradan 2 genel + sınıfa özgü 1 özel kart (ortada).
-## Sınıfın özel kartı yoksa (örn. Small) 3 genel kart gelir.
-func _build_special_screen_hand(offer_count: int) -> Array[UpgradeCardData]:
-	var special: UpgradeCardData = null
+## Genel el: her kart için sıra (1..5) torbadan ayrı ayrı çekilir (%32 / %28 / %20 / %13 / %7),
+## sonra o sıradan eldekiler hariç rastgele bir kart gelir.
+func _draw_general_hand(count: int) -> Array[UpgradeCardData]:
+	var hand: Array[UpgradeCardData] = []
+	if _has_card_catalog():
+		for _i: int in range(maxi(1, count)):
+			var picked: Array[UpgradeCardData] = _draw_tiered_general_cards(1, _roll_general_tier(), hand)
+			if picked.is_empty():
+				break
+			hand.append(picked[0])
+	elif use_recipe_card_generator and not card_recipes.is_empty() and not general_stat_pool.is_empty():
+		hand = _generate_cards_from_recipes(card_recipes, general_stat_pool, count, "gen")
+	if hand.is_empty():
+		_ensure_general_cards()
+		hand = _draw_cards_from_pool(general_round_cards, count)
+	return hand
+
+
+## Özel el (parlama + Medium/Large/King): 2 genel + sınıfa özgü 1 özel kart, özel kart rastgele bir slotta.
+## Sınıfın özel kartı yoksa tamamı genel gelir.
+func _build_special_hand(profile: UnitClassProfile, offer_count: int) -> Array[UpgradeCardData]:
+	if not _has_card_catalog():
+		# Katalog yoksa eski sınıf build üreticileri.
+		if profile != null and not profile.class_stat_pool.is_empty():
+			var recipes: Array[CardRecipeRule] = profile.class_card_recipes if not profile.class_card_recipes.is_empty() else card_recipes
+			return _generate_cards_from_recipes(recipes, profile.class_stat_pool, offer_count, "build_" + profile.display_name.to_lower())
+		return _generate_character_build_cards(profile, offer_count)
+
+	var ctype: UnitClassProfile.UnitClassType = profile.class_type if profile != null else UnitClassProfile.UnitClassType.SMALL
 	var specials: Array[UpgradeCardData] = []
-	for c: UpgradeCardData in card_catalog.get_special_cards(selected_class_type):
+	for c: UpgradeCardData in card_catalog.get_special_cards(ctype):
 		if _is_card_available(c):
 			specials.append(c)
-	if not specials.is_empty():
-		special = specials[randi() % specials.size()]
+	if specials.is_empty():
+		return _draw_general_hand(offer_count)
 
-	var general_count: int = special_screen_general_count if special != null else offer_count
-	var hand: Array[UpgradeCardData] = _draw_tiered_general_cards(general_count, _roll_general_tier())
-	if special != null:
-		hand.insert(floori(hand.size() / 2.0), special)
+	var special: UpgradeCardData = specials[randi() % specials.size()]
+	var hand: Array[UpgradeCardData] = _draw_general_hand(maxi(0, offer_count - 1))
+	hand.insert(randi() % (hand.size() + 1), special)
 	return hand
 
 
@@ -1687,6 +1973,16 @@ func _configure_hud_timer_visuals() -> void:
 		flip_right_sprite_h,
 		timer_glow_color
 	)
+	_hud.configure_round_timer_sheet(
+		round_timer_sheet,
+		round_timer_frame_size,
+		round_timer_frames_per_step,
+		round_timer_step_fps,
+		round_timer_display_scale,
+		round_timer_top_margin,
+		round_timer_rise_distance,
+		round_timer_rise_duration
+	)
 
 
 func _refresh_hud() -> void:
@@ -1746,6 +2042,12 @@ func debug_reset_player_bonuses() -> void:
 	player_crit_chance = 0.0
 	player_recruit_chance_bonus = 0.0
 	player_regen_level = 0
+	var b: UnitBuild = UnitBuild.new()
+	player_build = b
+	if is_instance_valid(SquadManager):
+		var leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+		if leader is Player:
+			(leader as Player).build = b
 	_refresh_live_player_stats(false)
 	_refresh_hud()
 

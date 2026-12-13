@@ -11,8 +11,8 @@ extends CanvasLayer
 signal upgrade_card_chosen(card: UpgradeCardData)
 
 ## Cards.png kartları (47x80 piksel) bu tam sayı katıyla, filtresiz (pixel-perfect) büyütülür.
-const CARD_ART_SCALE: float = 4.0
-const LEGACY_CARD_SIZE: Vector2 = Vector2(188.0, 320.0)
+const CARD_ART_SCALE: float = 5.0
+const LEGACY_CARD_SIZE: Vector2 = Vector2(235.0, 400.0)
 const CARD_GAP: int = 40
 const BUFF_TEXT_COLOR: Color = Color(0.50, 0.96, 0.66, 1.0)
 const NERF_TEXT_COLOR: Color = Color(1.0, 0.44, 0.48, 1.0)
@@ -69,6 +69,17 @@ void fragment() {
 ## Arka plandaki ışık huzmeleri ve süzülen toz parçacıkları (vinyet hariç). Beğenilmezse false yap.
 @export var background_fx_enabled: bool = true
 
+@export_group("Asker Önizlemesi (Şu an -> Bir Üst Seviye)")
+## Kartların altındaki önizleme sahnesi. Boşsa Scenes/UI/card_unit_preview.tscn kullanılır (oradan düzenlenir).
+@export var unit_preview_scene: PackedScene = null
+## Asker kutusunun bölgesinin başladığı yükseklik oranı: kutu ekranın alt (1 - bu değer) kısmının ortasında durur.
+## Kartlar her zaman ekranın tam ortasındadır. 0.75 = kutu alttaki %25'lik alanda.
+@export_range(0.05, 0.95, 0.01) var cards_area_ratio: float = 0.75
+## Sıradaki askere geçerken asker kartı kayıp yerleştikten sonra kartların dağıtılmaya başlama gecikmesi.
+@export_range(0.0, 1.5, 0.05, "suffix:sn") var chain_deal_delay: float = 0.3
+
+const DEFAULT_UNIT_PREVIEW_SCENE: String = "res://Scenes/UI/card_unit_preview.tscn"
+
 
 class CardView extends RefCounted:
 	enum Phase { DEALING, IDLE, LEAVING }
@@ -106,6 +117,8 @@ var _rays_mat: ShaderMaterial = null
 var _motes: CPUParticles2D = null
 var _cards_row: HBoxContainer = null
 
+var _preview_root: CardUnitPreview = null
+
 var _views: Array[CardView] = []
 var _tweens: Array[Tween] = []
 var _hovered_idx: int = -1
@@ -117,22 +130,33 @@ var _show_serial: int = 0
 var _is_open: bool = false
 var _input_unlocked: bool = false
 var _is_closing: bool = false
+## Bu ekrandan sonra sıradaki askerin kart ekranı gelecek mi (preview "has_next").
+var _has_next: bool = false
+## Önceki ekran sıradaki askere geçmek için kapandı; arka plan açık bekliyor.
+var _chain_ready: bool = false
 
 
 func _ready() -> void:
 	layer = 105
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	visible = false
 	_build_ui()
 
 
 ## Başlık/alt başlık parametreleri uyumluluk için duruyor; ekranda yazı gösterilmez.
+## preview (opsiyonel): name, counter, before_tex, before_text, after_tex, after_text, level_up, accent.
 func show_upgrade_cards(
 	_title: String,
 	_subtitle: String,
-	cards: Array[UpgradeCardData]
+	cards: Array[UpgradeCardData],
+	preview: Dictionary = {}
 ) -> void:
+	var chained: bool = _chain_ready and visible
+	_chain_ready = false
 	_kill_tweens()
+	_apply_preview(preview)
 	_show_serial += 1
 	var serial: int = _show_serial
 	_is_open = true
@@ -144,13 +168,26 @@ func show_upgrade_cards(
 	visible = true
 
 	_rebuild_cards(cards)
-	_play_backdrop_in()
+	var deal_delay: float = 0.0
+	if chained:
+		# Sıradaki asker: arka plan açık kalır, asker kartı sağdan kayarak gelir, kartlar ardından dağıtılır.
+		_vignette_mat.set_shader_parameter("strength", 1.0)
+		_bg_fx.modulate.a = 1.0
+		if _preview_root != null and _preview_root.visible:
+			_preview_root.play_enter(1)
+			deal_delay = chain_deal_delay
+		if is_instance_valid(AudioManager):
+			AudioManager.play_card_hover()
+	else:
+		_play_backdrop_in()
+		if _preview_root != null and _preview_root.visible:
+			_preview_root.play_enter(0, 0.12)
 
 	# Kartların hedef konumları ancak yerleşim hesaplandıktan sonra bilinir.
 	await get_tree().process_frame
 	if serial != _show_serial or not _is_open:
 		return
-	_start_deal()
+	_start_deal(deal_delay)
 
 
 func hide_selection() -> void:
@@ -158,6 +195,7 @@ func hide_selection() -> void:
 	_show_serial += 1
 	_is_open = false
 	_is_closing = false
+	_chain_ready = false
 	_input_unlocked = false
 	_hovered_idx = -1
 	if _motes != null:
@@ -221,16 +259,58 @@ func _build_ui() -> void:
 	_motes.color_ramp = _make_fade_gradient(true)
 	_bg_fx.add_child(_motes)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root_control.add_child(center)
+	# Kartlar ekranın tam ortasında; asker kutusu ekranın alt bölgesinin (1 - cards_area_ratio) ortasında.
+	var cards_area := CenterContainer.new()
+	cards_area.name = "CardsArea"
+	cards_area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cards_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root_control.add_child(cards_area)
 
 	_cards_row = HBoxContainer.new()
 	_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_cards_row.add_theme_constant_override("separation", CARD_GAP)
 	_cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(_cards_row)
+	cards_area.add_child(_cards_row)
+
+	var preview_area := CenterContainer.new()
+	preview_area.name = "PreviewArea"
+	preview_area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	preview_area.anchor_top = clampf(cards_area_ratio, 0.05, 0.95)
+	preview_area.offset_top = 0.0
+	preview_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root_control.add_child(preview_area)
+
+	# Asker kutusu: solda şu anki hali, sağda bir üst seviyesi.
+	_build_preview(preview_area)
+
+
+# --- Asker önizlemesi (sahne: Scenes/UI/card_unit_preview.tscn) ---------------------
+
+func _build_preview(parent: Control) -> void:
+	var scene: PackedScene = unit_preview_scene
+	if scene == null:
+		scene = load(DEFAULT_UNIT_PREVIEW_SCENE) as PackedScene
+	if scene == null:
+		push_warning("Kart önizleme sahnesi yüklenemedi: %s" % DEFAULT_UNIT_PREVIEW_SCENE)
+		return
+	_preview_root = scene.instantiate() as CardUnitPreview
+	if _preview_root == null:
+		return
+	_preview_root.name = "UnitPreview"
+	_preview_root.visible = false
+	parent.add_child(_preview_root)
+
+
+func _apply_preview(preview: Dictionary) -> void:
+	_has_next = bool(preview.get("has_next", false))
+	if _preview_root == null:
+		return
+	if preview.is_empty():
+		_preview_root.visible = false
+		return
+	_preview_root.visible = true
+	_has_next = bool(preview.get("has_next", false))
+	_preview_root.apply(preview)
 
 
 func _ensure_shaders() -> void:
@@ -449,7 +529,7 @@ func _play_backdrop_in() -> void:
 	tw.tween_property(_bg_fx, "modulate:a", 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
-func _start_deal() -> void:
+func _start_deal(extra_delay: float = 0.0) -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	var deck_point: Vector2 = Vector2(vp.x * 0.5, vp.y + 220.0)
 	for i: int in range(_views.size()):
@@ -460,7 +540,7 @@ func _start_deal() -> void:
 		v.phase = CardView.Phase.DEALING
 		_apply_deal(0.0, v)
 
-		var delay: float = DEAL_START_DELAY + DEAL_STAGGER * float(i)
+		var delay: float = extra_delay + DEAL_START_DELAY + DEAL_STAGGER * float(i)
 		var tw: Tween = _new_tween()
 		tw.tween_interval(delay)
 		tw.tween_callback(func() -> void:
@@ -693,13 +773,40 @@ func _play_select_and_close(selected_idx: int) -> void:
 			tw.tween_property(v.holder, "rotation", dir * 0.7, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.tween_property(v.holder, "modulate:a", 0.0, 0.36).set_delay(0.06)
 
-	tw.tween_method(func(s: float) -> void: _vignette_mat.set_shader_parameter("strength", s), 1.0, 0.0, 0.32).set_delay(0.3)
-	tw.tween_property(_bg_fx, "modulate:a", 0.0, 0.32).set_delay(0.26)
+	var has_preview: bool = _preview_root != null and _preview_root.visible
+	if _has_next:
+		# Sıradaki askere geçiliyor: arka plan açık kalır, bu askerin kartı sola kayıp çıkar.
+		if has_preview:
+			tw.tween_callback(func() -> void: _preview_root.play_exit(-1)).set_delay(0.28)
+	else:
+		tw.tween_method(func(s: float) -> void: _vignette_mat.set_shader_parameter("strength", s), 1.0, 0.0, 0.32).set_delay(0.3)
+		tw.tween_property(_bg_fx, "modulate:a", 0.0, 0.32).set_delay(0.26)
+		if has_preview:
+			tw.tween_callback(func() -> void: _preview_root.play_exit(0)).set_delay(0.3)
 
+	var chain_next: bool = _has_next
 	tw.chain().tween_callback(func() -> void:
-		hide_selection()
+		if chain_next:
+			_close_for_next_unit()
+		else:
+			hide_selection()
 		upgrade_card_chosen.emit(data)
 	)
+
+
+## Ekranı kapatmadan bir sonraki askerin kartlarını bekler (vinyet / arka plan açık kalır).
+## Sıradaki ekran hiç gelmezse ProgressionManager hide_selection() çağırır.
+func _close_for_next_unit() -> void:
+	_kill_tweens()
+	_show_serial += 1
+	_is_open = false
+	_is_closing = false
+	_input_unlocked = false
+	_hovered_idx = -1
+	_chain_ready = true
+	for v: CardView in _views:
+		if is_instance_valid(v.holder):
+			v.holder.modulate.a = 0.0
 
 
 func _new_tween() -> Tween:

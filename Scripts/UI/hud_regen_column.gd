@@ -2,10 +2,11 @@
 class_name HudRegenColumn
 extends Control
 
-## Regeneration göstergesi: seviye arttıkça yeşil sarmaşık alttan yukarı uzar, kalp en üstte kalır.
-## Kontrolün alt kenarı taban çizgisidir; yatayda ortalanır. Editörde "level" ile önizlenebilir.
+## Regeneration göstergesi: her seviye için alta bir yeşil nokta (regenration-heart-point) eklenir,
+## noktalar zincir gibi yukarı doğru uzar ve regen kalbi zincirin en üstünde durur.
+## Kontrolün alt kenarı taban çizgisidir; zincir yatayda ortalanır. Editörde "level" ile önizlenebilir.
 
-@export_range(0, 30) var level: int = 3:
+@export_range(0, 60) var level: int = 3:
 	set(v):
 		level = maxi(0, v)
 		queue_redraw()
@@ -14,36 +15,53 @@ extends Control
 	set(v):
 		pixel_scale = v
 		queue_redraw()
-## Her seviyenin yüksekliği (sanat pikseli).
-@export_range(1.0, 16.0, 0.5) var segment_height: float = 5.0:
-	set(v):
-		segment_height = v
-		queue_redraw()
-@export var heart_texture: Texture2D = preload("res://Resources/Icons/icon_heal.tres"):
+@export var heart_texture: Texture2D = preload("res://Sprites/regenration-heart.png"):
 	set(v):
 		heart_texture = v
 		queue_redraw()
-@export var stem_color: Color = Color(0.11, 0.42, 0.06, 1.0)
-@export var leaf_color: Color = Color(0.40, 1.0, 0.0, 1.0)
-@export var leaf_outline_color: Color = Color(0.0, 0.0, 0.0, 1.0)
+@export var point_texture: Texture2D = preload("res://Sprites/regenration-heart-point.png"):
+	set(v):
+		point_texture = v
+		queue_redraw()
+## Noktalar arası dikey adım (sanat pikseli). 4 = uçlar üst üste biner (example.png'deki gibi).
+@export_range(1.0, 16.0, 0.5) var point_step: float = 4.0:
+	set(v):
+		point_step = v
+		queue_redraw()
+## Nokta dokusunda zincirin geçtiği piksel (üst uç). Zincir bu sütundan ortalanır.
+@export var point_anchor: Vector2 = Vector2(2.0, 0.0):
+	set(v):
+		point_anchor = v
+		queue_redraw()
+## Kalp dokusunda zincire bağlanan sap pikseli (en üstteki noktanın üst ucuna oturur).
+@export var heart_anchor: Vector2 = Vector2(7.0, 8.0):
+	set(v):
+		heart_anchor = v
+		queue_redraw()
 ## Seviye 0 iken kalbin rengi (soluk).
-@export var empty_heart_modulate: Color = Color(0.55, 0.55, 0.6, 0.85)
+@export var empty_heart_modulate: Color = Color(0.55, 0.55, 0.6, 0.85):
+	set(v):
+		empty_heart_modulate = v
+		queue_redraw()
 
 
-func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
-	draw_rect(Rect2(Vector2(x, y) * pixel_scale, Vector2(w, h) * pixel_scale), c)
+func _draw_tex(tex: Texture2D, pos: Vector2, mod: Color = Color.WHITE) -> void:
+	draw_texture_rect(tex, Rect2(pos * pixel_scale, tex.get_size() * pixel_scale), false, mod)
 
 
 func _draw() -> void:
-	var cx: float = size.x * 0.5 / pixel_scale
+	var cx: float = floorf(size.x * 0.5 / pixel_scale)
 	var base_y: float = size.y / pixel_scale
-	for i: int in range(level):
-		var sy: float = base_y - float(i + 1) * segment_height
-		_px(cx - 1.0, sy, 2.0, segment_height, stem_color)
-		var lx: float = cx - 4.0 if (i % 2) == 0 else cx + 1.0
-		_px(lx - 0.5, sy + 0.5, 4.0, 3.0, leaf_outline_color)
-		_px(lx, sy + 1.0, 3.0, 2.0, leaf_color)
+	# Zincirin şu anki üst ucu (kalbin sapı buraya oturur).
+	var chain_top: float = base_y
+	if point_texture != null and level > 0:
+		var ph: float = float(point_texture.get_height())
+		# Alttan yukarı çiz: üstteki nokta alttakinin üstüne biner.
+		for i: int in range(level):
+			var y: float = base_y - ph - float(i) * point_step
+			_draw_tex(point_texture, Vector2(cx - point_anchor.x, y - point_anchor.y))
+			chain_top = y
 	if heart_texture != null:
-		var top: float = base_y - float(level) * segment_height
 		var mod: Color = Color.WHITE if level > 0 else empty_heart_modulate
-		draw_texture_rect(heart_texture, Rect2(Vector2(cx - 8.0, top - 12.0) * pixel_scale, Vector2(16.0, 16.0) * pixel_scale), false, mod)
+		var hy: float = chain_top - heart_anchor.y if level > 0 else base_y - float(heart_texture.get_height())
+		_draw_tex(heart_texture, Vector2(cx - heart_anchor.x, hy), mod)

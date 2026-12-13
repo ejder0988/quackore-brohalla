@@ -21,7 +21,7 @@
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_f60y1"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_fd4e3"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_igrcy"]
 render_priority = 0
 shader = ExtResource("3_pu2lt")
 shader_parameter/sprite_texture = ExtResource("3_vgqql")
@@ -54,7 +54,7 @@ shape = SubResource("BoxShape3D_f60y1")
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=374124852]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5184405, 0)
 layers = 2
-material_override = SubResource("ShaderMaterial_fd4e3")
+material_override = SubResource("ShaderMaterial_igrcy")
 instance_shader_parameters/flash_modifier = 0.0
 instance_shader_parameters/frame_uv_max = Vector2(1, 1)
 instance_shader_parameters/frame_uv_min = Vector2(0, 0)
@@ -72,10 +72,9 @@ silhouette_color = Color(0, 0, 0, 1)
 silhouette_outline_color = Color(0, 0, 0, 1)
 
 [node name="HealthBar3D" type="Node3D" parent="Sprite3D" unique_id=1359403618]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
 script = ExtResource("7_bar")
-heart_pixel_size = 0.04
-heart_y_offset = -0.33999999999999997
+heart_pixel_size = 0.06
 
 [node name="BodyVisualComponent" type="Node" parent="." unique_id=2052721328]
 script = ExtResource("8_visual")

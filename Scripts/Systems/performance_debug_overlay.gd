@@ -883,7 +883,7 @@ func _refresh_test_debug_ui() -> void:
 	if _test_status_label == null or not is_instance_valid(SquadManager):
 		return
 	var squad: int = SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID).size()
-	var regen_lv: int = int(ProgressionManager.get("player_regen_level")) if is_instance_valid(ProgressionManager) else 0
+	var regen_lv: int = ProgressionManager.get_controlled_regen_level() if is_instance_valid(ProgressionManager) else 0
 	var regen_ps: float = ProgressionManager.get_player_regen_per_second() if is_instance_valid(ProgressionManager) else 0.0
 	var recruit_pct: int = int(round(ProgressionManager.get_recruit_chance_for_faction(SquadManager.PLAYER_FACTION_ID) * 100.0)) if is_instance_valid(ProgressionManager) else 0
 	var p: Player = _debug_get_player()

@@ -1,7 +1,7 @@
 class_name MenuWindow
 extends Control
 
-## Ana menüdeki açılır pencerelerin tabanı (Başarımlar, İstatistikler, Güçlendirmeler, Ayarlar).
+## Ana menüdeki açılır pencerelerin tabanı (Güçlendirmeler, İstatistikler, Ayarlar).
 ## Sahnede beklenen yapı: Backdrop (ColorRect) + Panel (Control) ve içinde %CloseButton.
 ## ESC veya arka plana tıklama pencereyi kapatır.
 
@@ -32,7 +32,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_open:
+	if not is_open or not is_visible_in_tree():
 		return
 	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE):
 		get_viewport().set_input_as_handled()

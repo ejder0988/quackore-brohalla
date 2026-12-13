@@ -1,0 +1,212 @@
+[gd_scene format=3 uid="uid://dwgn0s0ory5sn"]
+
+[ext_resource type="Script" uid="uid://clbk62nirjvjr" path="res://Scripts/UI/card_unit_preview.gd" id="1_script"]
+[ext_resource type="FontFile" uid="uid://b55tthlu3uepf" path="res://Fonts/ka1.ttf" id="2_font"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
+content_margin_left = 22.0
+content_margin_top = 10.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+bg_color = Color(0.06, 0.065, 0.1, 0.82)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.96, 0.8, 0.4, 0.6)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0, 0, 0.45)
+shadow_size = 12
+shadow_offset = Vector2(0, 5)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_counter"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(1, 1, 1, 0.08)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_badge_before"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.14, 0.15, 0.2, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.12)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_badge_after"]
+content_margin_left = 10.0
+content_margin_top = 3.0
+content_margin_right = 10.0
+content_margin_bottom = 3.0
+bg_color = Color(0.3, 0.22, 0.05, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.86, 0.3, 0.8)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[node name="CardUnitPreview" type="Control" unique_id=714818962]
+layout_mode = 3
+anchors_preset = 0
+size_flags_horizontal = 4
+mouse_filter = 2
+script = ExtResource("1_script")
+
+[node name="Card" type="PanelContainer" parent="." unique_id=429440467]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="VBox" type="VBoxContainer" parent="Card" unique_id=173557414]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+alignment = 1
+
+[node name="Header" type="HBoxContainer" parent="Card/VBox" unique_id=186962675]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="NameLabel" type="Label" parent="Card/VBox/Header" unique_id=1730639615]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.9)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 18
+text = "Isim"
+
+[node name="CounterBadge" type="PanelContainer" parent="Card/VBox/Header" unique_id=1037707144]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_counter")
+
+[node name="CounterLabel" type="Label" parent="Card/VBox/Header/CounterBadge" unique_id=2090430172]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.7)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 12
+text = "1 / 3"
+
+[node name="Row" type="HBoxContainer" parent="Card/VBox" unique_id=686059681]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="BeforeColumn" type="VBoxContainer" parent="Card/VBox/Row" unique_id=1546413505]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="BeforePortrait" type="TextureRect" parent="Card/VBox/Row/BeforeColumn" unique_id=2068032149]
+unique_name_in_owner = true
+texture_filter = 1
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="BeforeBadge" type="PanelContainer" parent="Card/VBox/Row/BeforeColumn" unique_id=117969554]
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_badge_before")
+
+[node name="BeforeLabel" type="Label" parent="Card/VBox/Row/BeforeColumn/BeforeBadge" unique_id=1890430000]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.85, 0.87, 0.92, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 13
+text = "Small Lv.1"
+horizontal_alignment = 1
+
+[node name="ArrowSlot" type="Control" parent="Card/VBox/Row" unique_id=2016770054]
+custom_minimum_size = Vector2(64, 96)
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+
+[node name="Arrow" type="Polygon2D" parent="Card/VBox/Row/ArrowSlot" unique_id=819911518]
+unique_name_in_owner = true
+position = Vector2(12, 33)
+color = Color(1, 0.86, 0.3, 1)
+polygon = PackedVector2Array(0, 11, 24, 11, 24, 0, 40, 15, 24, 30, 24, 19, 0, 19)
+
+[node name="LevelUpTag" type="Label" parent="Card/VBox/Row/ArrowSlot" unique_id=1396436306]
+unique_name_in_owner = true
+layout_mode = 0
+offset_top = 68.0
+offset_right = 64.0
+offset_bottom = 88.0
+theme_override_colors/font_color = Color(1, 0.86, 0.3, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.9)
+theme_override_constants/outline_size = 5
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 13
+text = "+1 LV"
+horizontal_alignment = 1
+
+[node name="AfterColumn" type="VBoxContainer" parent="Card/VBox/Row" unique_id=1831334362]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="AfterPortrait" type="TextureRect" parent="Card/VBox/Row/AfterColumn" unique_id=1544119523]
+unique_name_in_owner = true
+texture_filter = 1
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="AfterBadge" type="PanelContainer" parent="Card/VBox/Row/AfterColumn" unique_id=1343906388]
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_badge_after")
+
+[node name="AfterLabel" type="Label" parent="Card/VBox/Row/AfterColumn/AfterBadge" unique_id=1008615509]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.86, 0.3, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 13
+text = "Small Lv.2"
+horizontal_alignment = 1

@@ -185,6 +185,8 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	_build_pool()

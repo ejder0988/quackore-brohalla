@@ -70,6 +70,18 @@ signal controlled_body_changed()
 @export_range(0.0, 0.5, 0.02, "suffix:sn") var camera_swap_glide_duration: float = 0.18
 @export var pivot_move_speed_multiplier: float = 1.0
 
+@export_group("Kemik Kırılması")
+@export var enable_bone_fracture: bool = true
+## Düşmandan hasar alınan her darbede kemiğin kırılma şansı (%).
+@export_range(0.0, 100.0, 0.5, "suffix:%") var bone_fracture_chance_pct: float = 8.0
+## Kırıkken hareket hızı çarpanı.
+@export_range(0.1, 1.0, 0.05) var bone_fracture_speed_multiplier: float = 0.5
+## Kendiliğinden iyileşme süresi (0 = sadece can tamamen dolunca, ör. elma ile).
+@export_range(0.0, 120.0, 1.0, "suffix:sn") var bone_fracture_duration: float = 15.0
+## Can tamamen dolunca (elma vb.) kırık hemen iyileşir.
+@export var bone_fracture_heals_on_full_hp: bool = true
+@export var bone_fracture_icon: Texture2D = preload("res://Resources/Icons/icon_oneshot.tres")
+
 @export_group("Ölüm Kamerası (Deathcam)")
 @export var enable_death_cam: bool = true
 ## Ölümden önceki bu süre içinde alınan toplam hasar "ani ölüm" analizi için toplanır.
@@ -127,6 +139,8 @@ var _focus_marker: FocusTargetMarker = null
 ## Q ile devralınan askerin adı; beden tekrar askere dönüşünce aynı isimle geri verilir.
 var _carried_unit_name: String = ""
 var _is_evolution_glowing: bool = false
+## Kontrol edilen bedenin kendi kart build'i (ProgressionManager.player_build ile aynı nesne).
+var build: UnitBuild = null
 var _evolution_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
 var _evolution_glow_time: float = 0.0
 var _is_transferring_leader: bool = false
@@ -136,6 +150,10 @@ var _transfer_target_pos: Vector3 = Vector3.ZERO
 var _transfer_elapsed: float = 0.0
 var _transfer_duration: float = 0.45
 var _transfer_orb: MeshInstance3D = null
+var _bone_fracture_timer: float = 0.0
+var _is_bone_fractured: bool = false
+var _bone_fracture_sprite: Sprite3D = null
+var _bone_fracture_anim_t: float = 0.0
 
 
 func _ready() -> void:
@@ -151,6 +169,10 @@ func _ready() -> void:
 
 	starting_class_profile = active_profile
 	class_level = clampi(active_level, 1, active_profile.get_max_level())
+	if is_instance_valid(ProgressionManager) and ProgressionManager.player_build != null:
+		build = ProgressionManager.player_build
+	else:
+		build = UnitBuild.new()
 	stats = active_profile.create_unit_stats(class_level)
 	_apply_player_mutation_multipliers()
 	speed = stats.move_speed
@@ -285,16 +307,33 @@ func apply_class_profile(profile: UnitClassProfile, p_class_level: int = -1) -> 
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
 	if is_pivot_mode():
 		_apply_pivot_visual_and_combat_state()
+	_sync_controlled_body()
 
 
 func get_class_level() -> int:
 	return class_level
 
 
+func get_class_profile() -> UnitClassProfile:
+	return starting_class_profile
+
+
+func get_build() -> UnitBuild:
+	if build == null:
+		build = UnitBuild.new()
+	return build
+
+
+## ProgressionManager'a kontrol edilen bedenin sınıfını, seviyesini ve build'ini bildirir.
+func _sync_controlled_body() -> void:
+	if is_instance_valid(ProgressionManager):
+		ProgressionManager.sync_controlled_body(starting_class_profile, class_level, get_build())
+
+
 func _apply_player_mutation_multipliers() -> void:
 	if stats == null or not is_instance_valid(ProgressionManager):
 		return
-	ProgressionManager.apply_player_mutations_to_stats(stats)
+	ProgressionManager.apply_player_mutations_to_stats(stats, get_build())
 
 
 ## Yeni kart / mutasyon seçildiğinde tüm istatistik ve savaş bonuslarını yeniler.
@@ -309,8 +348,8 @@ func refresh_mutation_stats(fill_gained_max_hp: bool = false) -> void:
 	if is_instance_valid(melee_combat_component):
 		if starting_class_profile != null:
 			melee_combat_component.apply_class_profile(starting_class_profile, class_level)
-		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_player_combat_bonuses"):
-			ProgressionManager.call("apply_player_combat_bonuses", melee_combat_component, starting_class_profile, class_level)
+		if is_instance_valid(ProgressionManager):
+			ProgressionManager.apply_player_combat_bonuses(melee_combat_component, starting_class_profile, class_level, get_build(), true)
 		melee_combat_component.sync_detection_radius()
 
 
@@ -337,8 +376,8 @@ func _apply_profile_to_components(profile: UnitClassProfile, p_class_level: int 
 		return
 	if is_instance_valid(melee_combat_component):
 		melee_combat_component.apply_class_profile(profile, p_class_level)
-		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_player_combat_bonuses"):
-			ProgressionManager.call("apply_player_combat_bonuses", melee_combat_component, profile, p_class_level)
+		if is_instance_valid(ProgressionManager):
+			ProgressionManager.apply_player_combat_bonuses(melee_combat_component, profile, p_class_level, get_build(), true)
 	if is_instance_valid(bounce_animator):
 		bounce_animator.apply_class_profile(profile)
 	if is_instance_valid(step_dust):
@@ -774,6 +813,9 @@ func _physics_process(delta: float) -> void:
 	melee_combat_component.set_manual_blocking(manual_block_held)
 
 	var effective_speed: float = speed * stats.move_speed_multiplier
+	_tick_bone_fracture(delta)
+	if _is_bone_fractured:
+		effective_speed *= bone_fracture_speed_multiplier
 	if melee_combat_component.is_manual_blocking:
 		effective_speed *= 0.55
 
@@ -807,12 +849,84 @@ func _on_damaged(amount: float, _current_hp: float, _max_hp: float) -> void:
 	_record_damage_event(amount, health_component.last_attacker)
 	if is_pivot_mode():
 		return
+	_try_bone_fracture(amount)
 	if melee_combat_component.last_melee_feedback_frame != Engine.get_physics_frames():
 		body_visual.play_hit_flash()
 
 
 func _on_health_changed(current_hp: float, max_hp: float) -> void:
 	health_bar_3d.update_health(current_hp, max_hp)
+	if _is_bone_fractured and bone_fracture_heals_on_full_hp and max_hp > 0.0 and current_hp >= max_hp - 0.01:
+		_heal_bone_fracture(true)
+
+
+# --- Kemik Kırılması -------------------------------------------------------------
+
+func is_bone_fractured() -> bool:
+	return _is_bone_fractured
+
+
+func _try_bone_fracture(amount: float) -> void:
+	if not enable_bone_fracture or _is_bone_fractured or amount <= 0.0 or is_game_over:
+		return
+	if health_component.current_hp <= 0.0:
+		return
+	if randf() * 100.0 >= bone_fracture_chance_pct:
+		return
+	_is_bone_fractured = true
+	_bone_fracture_timer = bone_fracture_duration
+	_bone_fracture_anim_t = 0.0
+	_ensure_bone_fracture_sprite()
+	if is_instance_valid(_bone_fracture_sprite):
+		_bone_fracture_sprite.visible = true
+	var parent_node: Node = get_parent()
+	if parent_node != null:
+		FloatingText3D.spawn(parent_node, global_position + Vector3(0.0, 2.0, 0.0), "KEMİK KIRILDI!", Color(1.0, 0.35, 0.3, 1.0), 40, 1.0, 1.1)
+	ProceduralSfx.play_at(ProceduralSfx.get_wood_crack(false), global_position, -2.0, 0.1)
+
+
+func _heal_bone_fracture(show_feedback: bool) -> void:
+	if not _is_bone_fractured:
+		return
+	_is_bone_fractured = false
+	_bone_fracture_timer = 0.0
+	if is_instance_valid(_bone_fracture_sprite):
+		_bone_fracture_sprite.visible = false
+	if show_feedback and is_inside_tree() and get_parent() != null:
+		FloatingText3D.spawn(get_parent(), global_position + Vector3(0.0, 2.0, 0.0), "İYİLEŞTİ", Color(0.45, 1.0, 0.5, 1.0), 34, 0.9, 0.9)
+
+
+func _tick_bone_fracture(delta: float) -> void:
+	if not _is_bone_fractured:
+		return
+	if bone_fracture_duration > 0.0:
+		_bone_fracture_timer -= delta
+		if _bone_fracture_timer <= 0.0:
+			_heal_bone_fracture(true)
+			return
+	# Kafanın üstündeki kırık kemik ikonu hafifçe nabız atar.
+	if is_instance_valid(_bone_fracture_sprite):
+		_bone_fracture_anim_t += delta
+		var s: float = 1.0 + sin(_bone_fracture_anim_t * 6.0) * 0.12
+		_bone_fracture_sprite.scale = Vector3(s, s, s)
+
+
+func _ensure_bone_fracture_sprite() -> void:
+	if is_instance_valid(_bone_fracture_sprite) or bone_fracture_icon == null:
+		return
+	_bone_fracture_sprite = Sprite3D.new()
+	_bone_fracture_sprite.name = "BoneFractureIcon"
+	_bone_fracture_sprite.texture = bone_fracture_icon
+	_bone_fracture_sprite.pixel_size = 0.045
+	_bone_fracture_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bone_fracture_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_bone_fracture_sprite.no_depth_test = true
+	_bone_fracture_sprite.render_priority = 10
+	_bone_fracture_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bone_fracture_sprite.layers = 2
+	_bone_fracture_sprite.visible = false
+	add_child(_bone_fracture_sprite)
+	_bone_fracture_sprite.position = Vector3(0.0, 2.45, 0.0)
 
 
 func _on_died(_victim: Node3D, killer: Node3D, _killer_faction_id: int) -> void:
@@ -1026,13 +1140,12 @@ func _finish_leader_transfer() -> void:
 		_transfer_orb.queue_free()
 		_transfer_orb = null
 
+	# Ana karakter yok: kontrol, halefin kendi bedenine (sınıf, seviye, can, kartlar) geçer.
+	var adopted_successor: bool = false
 	if is_instance_valid(_transfer_successor) and not _transfer_successor.is_queued_for_deletion():
 		_transfer_target_pos = _transfer_successor.global_position
-		if _transfer_successor.has_method("deactivate_for_transfer"):
-			_transfer_successor.call("deactivate_for_transfer")
-		else:
-			SquadManager.unregister_unit(faction_id, _transfer_successor)
-			_transfer_successor.queue_free()
+		_adopt_unit_as_player(_transfer_successor)
+		adopted_successor = true
 	_transfer_successor = null
 
 	global_position = _transfer_target_pos
@@ -1050,7 +1163,8 @@ func _finish_leader_transfer() -> void:
 	if is_instance_valid(bounce_animator):
 		bounce_animator.reset_state()
 
-	health_component.reset_health()
+	if not adopted_successor:
+		health_component.reset_health()
 	health_component.set_invulnerable(transfer_invulnerability_time)
 	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
 	body_visual.play_transfer_pop(faction_color)
@@ -1159,6 +1273,7 @@ func _enter_pivot_mode() -> void:
 
 	SquadManager.clear_attack_slots_targeting(self)
 	SquadManager.mark_combatants_dirty()
+	_sync_controlled_body()
 	_is_switching_control = false
 	control_mode_changed.emit(true)
 
@@ -1307,6 +1422,9 @@ func _spawn_follower_from_current_body() -> Unit:
 	spawned.class_profile = starting_class_profile
 	spawned.class_level = class_level
 	spawned.body_index = get_body_index()
+	# Bedenin kartları askere geri döner; Player yeni bedeni devralana kadar boş build taşır.
+	spawned.build = get_build()
+	build = UnitBuild.new()
 	if not _carried_unit_name.is_empty():
 		spawned.unit_display_name = _carried_unit_name
 		_carried_unit_name = ""
@@ -1335,6 +1453,7 @@ func _spawn_follower_from_current_body() -> Unit:
 
 func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	_cancel_class_ability()
+	_heal_bone_fracture(false)  # Kırık eski bedende kalır; yeni beden sağlam gelir.
 	var target_pos: Vector3 = target_unit.global_position
 	var target_facing: Vector3 = facing_dir
 	if target_unit.get("facing_dir") is Vector3:
@@ -1360,6 +1479,12 @@ func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	var target_health: HealthComponent = SquadManager.get_unit_health(target_unit)
 	if is_instance_valid(target_health):
 		target_hp_ratio = target_health.get_health_ratio()
+
+	# Ana karakter yok: devralınan askerin kendi kartları bedenle birlikte gelir.
+	var target_build: UnitBuild = null
+	if target_unit.has_method("get_build"):
+		target_build = target_unit.call("get_build") as UnitBuild
+	build = target_build if target_build != null else UnitBuild.new()
 
 	_carried_unit_name = UnitNameGenerator.get_display_name(target_unit)
 	if target_unit.has_method("deactivate_for_transfer"):
@@ -1395,6 +1520,7 @@ func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
 	_apply_player_outline()
+	_sync_controlled_body()
 	controlled_body_changed.emit()
 
 

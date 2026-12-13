@@ -78,6 +78,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ESC menüsü açıkken bu düğüm de durur (PauseMenuUI).
+	add_to_group(PauseMenuUI.FREEZE_GROUP)
 	set_process(false)
 	if is_instance_valid(SquadManager):
 		if not SquadManager.match_state_changed.is_connected(_on_match_state_changed):

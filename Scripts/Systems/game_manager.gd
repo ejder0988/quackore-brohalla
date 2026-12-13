@@ -17,7 +17,7 @@ signal player_spawned(player: Player, biome: BiomeType)
 const PLAYER_SCENE: PackedScene = preload("res://Scenes/player.tscn")
 ## "Yeniden Başla" (Game Over / Duraklatma menüsü / Ctrl+R) her zaman bu sahneyi açar.
 const RESTART_SCENE_PATH: String = "res://Scenes/maingame.tscn"
-## Ana menü (başarımlar ve istatistikler burada).
+## Ana menü (güçlendirmeler ve istatistikler burada).
 const MAIN_MENU_SCENE_PATH: String = "res://Scenes/main_menu.tscn"
 
 const BIOME_DEFS: Array[Dictionary] = [
@@ -56,6 +56,8 @@ var _fade_layer: CanvasLayer = null
 var _fade_rect: ColorRect = null
 var _fade_tween: Tween = null
 var _game_over_ui: GameOverUI = null
+## Ölüm ekranı sahnesi (görünüm buradan düzenlenir).
+const GAME_OVER_UI_SCENE: PackedScene = preload("res://Scenes/UI/game_over_ui.tscn")
 
 
 func _ready() -> void:
@@ -140,7 +142,7 @@ func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 
 
 func _build_game_over_ui() -> void:
-	_game_over_ui = GameOverUI.new()
+	_game_over_ui = GAME_OVER_UI_SCENE.instantiate() as GameOverUI
 	_game_over_ui.name = "GameOverUI"
 	_game_over_ui.restart_requested.connect(restart_game)
 	_game_over_ui.main_menu_requested.connect(go_to_main_menu)

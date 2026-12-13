@@ -2,7 +2,8 @@ class_name PickupItem
 extends Node3D
 
 ## Kırılabilir objelerden saçılan toplanabilir ganimet (şimdilik elma).
-## Oyuncu, takım arkadaşları, tarafsızlar ve rakipler — canı eksik olan herkes alabilir.
+## Sahipsizse oyuncu, takım arkadaşları, tarafsızlar ve rakipler — canı eksik olan herkes alabilir.
+## `reserved_for` atanmışsa (oyuncu grubundan biri kırdıysa) yalnızca o birim alır ve ganimet ona doğru kayar.
 ## Yeni tür eklemek: PickupType'a değer ekle, _apply_effect ve _build_default_texture'a dal ekle.
 
 enum PickupType { APPLE }
@@ -25,6 +26,12 @@ static var _texture_cache: Dictionary = {}
 @export_range(0.0, 2.0, 0.05, "suffix:sn") var pickup_delay: float = 0.4
 ## True ise canı tam olan birimler elmayı almaz (boşa gitmez, yerde kalır).
 @export var only_when_needed: bool = true
+## Sahipli ganimet, sahibine uzaktan doğru kayar (mıknatıs yarıçapı yerine bu menzil).
+@export_range(1.0, 40.0, 0.5) var reserved_homing_range: float = 18.0
+@export_range(1.0, 20.0, 0.5) var reserved_homing_speed: float = 7.5
+
+## Ganimeti kıran oyuncu grubu birimi. Atanmışsa yalnızca o alabilir; ölür/yok olursa herkese açılır.
+var reserved_for: Node3D = null
 
 @export_group("Ömür")
 @export_range(3.0, 120.0, 0.5, "suffix:sn") var lifetime: float = 30.0
@@ -122,20 +129,61 @@ func _physics_process(delta: float) -> void:
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
 		_scan_timer = 0.07
-		_scan_for_collector()
+		if _has_live_owner():
+			_scan_reserved_owner()
+		else:
+			reserved_for = null
+			_scan_for_collector()
 
 	if is_instance_valid(_magnet_target):
 		var to_target: Vector3 = _magnet_target.global_position - global_position
+		var vertical: float = absf(to_target.y)
 		to_target.y = 0.0
 		var dist: float = to_target.length()
-		if dist <= pickup_radius:
+		if dist <= pickup_radius and vertical <= 1.6:
 			var hc: HealthComponent = SquadManager.get_unit_health(_magnet_target)
 			if _is_valid_collector(_magnet_target, hc):
 				_collect(_magnet_target, hc)
 			return
-		var pull_speed: float = lerpf(5.5, 1.6, clampf(dist / maxf(0.01, magnet_radius), 0.0, 1.0))
+		if dist <= 0.0001:
+			return
+		var pull_speed: float
+		if _magnet_target == reserved_for:
+			pull_speed = reserved_homing_speed * lerpf(0.7, 1.6, clampf(dist / maxf(0.01, reserved_homing_range), 0.0, 1.0))
+		else:
+			pull_speed = lerpf(5.5, 1.6, clampf(dist / maxf(0.01, magnet_radius), 0.0, 1.0))
 		global_position += to_target / dist * minf(dist, pull_speed * delta)
+		if _magnet_target == reserved_for:
+			# Sahibine kayarken zemini takip et (basamak/yokuşta havada kalmasın).
+			_probe_ground(global_position)
+			if _has_ground:
+				global_position.y = _ground_y
 		_update_shadow()
+
+
+func _has_live_owner() -> bool:
+	if reserved_for == null:
+		return false
+	if not is_instance_valid(reserved_for) or reserved_for.is_queued_for_deletion():
+		return false
+	var hc: HealthComponent = SquadManager.get_unit_health(reserved_for)
+	if not is_instance_valid(hc) or hc.is_dead:
+		return false
+	# Sahip oyuncu grubundan ayrıldıysa (ör. dönüştürüldüyse) ganimet serbest kalır.
+	if reserved_for.has_method("get_faction_id") and int(reserved_for.call("get_faction_id")) != SquadManager.PLAYER_FACTION_ID:
+		return false
+	return true
+
+
+## Sahipli ganimet: yalnızca sahibine yönelir; sahibin canı tamsa (elma) yerde bekler.
+func _scan_reserved_owner() -> void:
+	var hc: HealthComponent = SquadManager.get_unit_health(reserved_for)
+	var d: Vector3 = reserved_for.global_position - global_position
+	d.y = 0.0
+	if d.length() <= reserved_homing_range and _is_valid_collector(reserved_for, hc):
+		_magnet_target = reserved_for
+	else:
+		_magnet_target = null
 
 
 func _scan_for_collector() -> void:

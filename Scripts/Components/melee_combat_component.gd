@@ -1078,11 +1078,14 @@ func play_recruit_pose(duration: float = 0.45) -> void:
 	_body_visual.restart_pose_animation()
 
 
-## Sadece oyuncunun kontrol ettiği karakter kırılabilir objeleri hedefler (takım/rakip AI'ları dokunmaz).
+## Oyuncunun grubundaki herkes (kontrol edilen karakter + takım arkadaşları) kırılabilir objeleri hedefler;
+## tarafsız ve rakip AI'lar dokunmaz. Çıkan ganimet kıran birime ayrılır (bkz. BreakableProp._drop_loot).
 func _find_breakable_target(max_range: float, turn_to_face: bool) -> BreakableProp:
 	if BreakableProp.active_props.is_empty():
 		return null
-	if not (_owner_node is Player) or faction_id != SquadManager.PLAYER_FACTION_ID:
+	if faction_id != SquadManager.PLAYER_FACTION_ID:
+		return null
+	if SquadManager.is_non_combatant_pivot(_owner_node):
 		return null
 	var prop: BreakableProp = BreakableProp.find_target(
 		_owner_node.global_position, facing_dir, max_range, false, 0.0, max_vertical_attack_delta

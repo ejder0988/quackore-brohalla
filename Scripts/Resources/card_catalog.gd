@@ -3,7 +3,8 @@ extends Resource
 
 ## Kart seçim ekranlarının kullandığı tüm kartlar.
 ## - Genel kartlar: her kartın tier (1..5) alanı hangi sırada olduğunu belirler.
-##   Ekran açılınca önce sıra zarı atılır (ProgressionManager.general_tier_weights), sonra o sıradan rastgele kartlar seçilir.
+##   Her kart için önce sıra torbadan çekilir (ProgressionManager.general_tier_weights / tier_bag_size / tier_min_gap),
+##   sonra o sıradan rastgele bir kart seçilir.
 ## - Özel kartlar: sınıfa özgü (renkli outline). Süre dolduğunda hedef tamamlandıysa 2 genel + 1 özel kart gelir.
 
 @export_group("Genel Kartlar (Sıra 1-5)")

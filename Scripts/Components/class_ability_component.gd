@@ -22,7 +22,7 @@ enum DriveMode {
 @export var enabled: bool = true
 ## Kartlardan gelen cooldown çarpanı (Cooldown Up / Down) yetenek bekleme süresine de uygulanır.
 @export var apply_card_cooldown_multiplier: bool = true
-@export var show_hud: bool = true
+@export var show_hud: bool = false
 ## Hücum sırasında yoldaki varil/çömlek/sandıkları da kırar.
 @export var charge_breaks_props: bool = true
 
