@@ -360,12 +360,43 @@ func play_round_end() -> void:
 ## Sınıf / upgrade kartı seçildiğinde.
 func play_card_select() -> void:
 	var lib: SoundLibrary = sound_library
-	if lib == null:
-		return
-	var stream: AudioStream = _pick_stream(lib.card_select_sounds, &"card_select")
+	var stream: AudioStream = _pick_stream(lib.card_select_sounds, &"card_select") if lib != null else null
+	var vol: float = lib.card_select_volume_db if lib != null else 0.0
 	if stream == null:
-		return
-	_play_2d_sfx(stream, sfx_volume_db + lib.card_select_volume_db, lib.card_select_pitch_variation)
+		stream = CardSfxSynth.select()
+		vol -= 3.0
+	_play_2d_sfx(stream, sfx_volume_db + vol, lib.card_select_pitch_variation if lib != null else 0.03)
+
+
+## Kart dönerek ekrana gelirken. order: kaçıncı kart (her kart biraz daha tiz).
+func play_card_deal(order: int = 0) -> void:
+	var lib: SoundLibrary = sound_library
+	var stream: AudioStream = _pick_stream(lib.card_deal_sounds, &"card_deal") if lib != null else null
+	var vol: float = lib.card_deal_volume_db if lib != null else -4.0
+	if stream == null:
+		stream = CardSfxSynth.deal()
+	_play_2d_sfx_pitch(stream, sfx_volume_db + vol, 1.0 + 0.06 * float(order) + randf_range(-0.03, 0.03))
+
+
+## Kart yerine sertçe çarptığında. heavy: nadir / özel kart (daha tok ve yüksek).
+func play_card_land(heavy: bool = false) -> void:
+	var lib: SoundLibrary = sound_library
+	var stream: AudioStream = _pick_stream(lib.card_land_sounds, &"card_land") if lib != null else null
+	var vol: float = lib.card_land_volume_db if lib != null else 0.0
+	if stream == null:
+		stream = CardSfxSynth.land()
+	var pitch: float = randf_range(0.82, 0.88) if heavy else randf_range(0.97, 1.06)
+	_play_2d_sfx_pitch(stream, sfx_volume_db + vol + (2.5 if heavy else 0.0), pitch)
+
+
+## Mouse kartın üzerine geldiğinde.
+func play_card_hover() -> void:
+	var lib: SoundLibrary = sound_library
+	var stream: AudioStream = _pick_stream(lib.card_hover_sounds, &"card_hover") if lib != null else null
+	var vol: float = lib.card_hover_volume_db if lib != null else -8.0
+	if stream == null:
+		stream = CardSfxSynth.hover()
+	_play_2d_sfx_pitch(stream, sfx_volume_db + vol, randf_range(0.95, 1.08))
 
 
 ## Düşman parçalanıp organları saçıldığında.

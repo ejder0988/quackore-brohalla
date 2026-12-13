@@ -23,6 +23,7 @@ ProgressionManager="*res://Scenes/Systems/progression_manager.tscn"
 GameManager="*res://Scripts/Systems/game_manager.gd"
 AudioManager="*res://Scripts/Systems/audio_manager.gd"
 StatsManager="*res://Scripts/Systems/stats_manager.gd"
+SettingsManager="*res://Scripts/Systems/settings_manager.gd"
 
 [display]
 

@@ -1092,8 +1092,8 @@ func _spawn_transfer_orb() -> void:
 # --- Kontrol Modu (Pivot <-> Bireysel) ve Q ile Asker Değiştirme --------------
 
 func _is_switch_control_event(event: InputEvent) -> bool:
-	if InputMap.has_action("switch_control") and event.is_action("switch_control"):
-		return true
+	if InputMap.has_action("switch_control"):
+		return event.is_action("switch_control")
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event as InputEventKey
 		return key_ev.physical_keycode == KEY_Q or key_ev.keycode == KEY_Q
@@ -1101,8 +1101,8 @@ func _is_switch_control_event(event: InputEvent) -> bool:
 
 
 func _is_switch_control_pressed() -> bool:
-	if InputMap.has_action("switch_control") and Input.is_action_pressed("switch_control"):
-		return true
+	if InputMap.has_action("switch_control"):
+		return Input.is_action_pressed("switch_control")
 	return Input.is_key_pressed(KEY_Q)
 
 

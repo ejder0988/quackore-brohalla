@@ -1,0 +1,128 @@
+[gd_resource type="Resource" script_class="MetaUpgradeCatalog" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Resources/meta_upgrade_catalog.gd" id="1_catalog"]
+[ext_resource type="Script" path="res://Scripts/Resources/meta_upgrade_data.gd" id="2_data"]
+
+[sub_resource type="Resource" id="up_keskin_yumruk"]
+script = ExtResource("2_data")
+id = "keskin_yumruk"
+title = "Keskin Yumruk"
+description = "Verdiğin tüm hasar artar."
+accent_color = Color(1, 0.42, 0.32, 1)
+reward_type = 0
+value_per_level = 3.0
+max_level = 5
+base_cost = 8
+cost_growth = 1.55
+
+[sub_resource type="Resource" id="up_demir_yurek"]
+script = ExtResource("2_data")
+id = "demir_yurek"
+title = "Demir Yürek"
+description = "Her koşuya fazladan kalple başla."
+accent_color = Color(1, 0.36, 0.45, 1)
+reward_type = 1
+value_per_level = 0.5
+max_level = 4
+base_cost = 20
+cost_growth = 1.8
+
+[sub_resource type="Resource" id="up_cevik_adim"]
+script = ExtResource("2_data")
+id = "cevik_adim"
+title = "Çevik Adım"
+description = "Hareket hızın artar."
+accent_color = Color(0.45, 0.88, 0.36, 1)
+reward_type = 2
+value_per_level = 2.0
+max_level = 5
+base_cost = 6
+cost_growth = 1.5
+
+[sub_resource type="Resource" id="up_seri_el"]
+script = ExtResource("2_data")
+id = "seri_el"
+title = "Seri El"
+description = "Saldırı hızın artar."
+accent_color = Color(1, 0.84, 0.3, 1)
+reward_type = 3
+value_per_level = 3.0
+max_level = 5
+base_cost = 10
+cost_growth = 1.6
+
+[sub_resource type="Resource" id="up_keskin_goz"]
+script = ExtResource("2_data")
+id = "keskin_goz"
+title = "Keskin Göz"
+description = "Kritik vuruş şansın artar."
+accent_color = Color(1, 0.6, 0.2, 1)
+reward_type = 4
+value_per_level = 2.0
+max_level = 5
+base_cost = 14
+cost_growth = 1.65
+
+[sub_resource type="Resource" id="up_golge_adim"]
+script = ExtResource("2_data")
+id = "golge_adim"
+title = "Gölge Adım"
+description = "Gelen saldırılardan kaçınma şansın artar."
+accent_color = Color(0.4, 0.7, 1, 1)
+reward_type = 5
+value_per_level = 2.0
+max_level = 5
+base_cost = 10
+cost_growth = 1.6
+
+[sub_resource type="Resource" id="up_uzun_kol"]
+script = ExtResource("2_data")
+id = "uzun_kol"
+title = "Uzun Kol"
+description = "Saldırı menzilin artar."
+accent_color = Color(0.75, 0.55, 1, 1)
+reward_type = 10
+value_per_level = 3.0
+max_level = 3
+base_cost = 15
+cost_growth = 1.7
+
+[sub_resource type="Resource" id="up_karizma"]
+script = ExtResource("2_data")
+id = "karizma"
+title = "Karizma"
+description = "Öldürdüğün düşmanların safına katılma şansı artar."
+accent_color = Color(0, 0.9, 1, 1)
+reward_type = 8
+value_per_level = 2.0
+max_level = 5
+base_cost = 12
+cost_growth = 1.65
+
+[sub_resource type="Resource" id="up_sadik_ordu"]
+script = ExtResource("2_data")
+id = "sadik_ordu"
+title = "Sadık Ordu"
+description = "Ordundaki askerlerin canı artar."
+accent_color = Color(0.3, 0.85, 0.75, 1)
+reward_type = 11
+value_per_level = 5.0
+max_level = 5
+base_cost = 10
+cost_growth = 1.6
+
+[sub_resource type="Resource" id="up_savas_borusu"]
+script = ExtResource("2_data")
+id = "savas_borusu"
+title = "Savaş Borusu"
+description = "Ordundaki askerlerin hasarı artar."
+accent_color = Color(0.92, 0.25, 0.3, 1)
+reward_type = 12
+value_per_level = 4.0
+max_level = 5
+base_cost = 12
+cost_growth = 1.6
+
+[resource]
+script = ExtResource("1_catalog")
+upgrades = Array[ExtResource("2_data")]([SubResource("up_keskin_yumruk"), SubResource("up_demir_yurek"), SubResource("up_cevik_adim"), SubResource("up_seri_el"), SubResource("up_keskin_goz"), SubResource("up_golge_adim"), SubResource("up_uzun_kol"), SubResource("up_karizma"), SubResource("up_sadik_ordu"), SubResource("up_savas_borusu")])

@@ -66,6 +66,15 @@ extends Resource
 @export var card_select_sounds: Array[AudioStream] = []
 @export_range(-40.0, 12.0, 0.5) var card_select_volume_db: float = 0.0
 @export_range(0.0, 0.4, 0.01) var card_select_pitch_variation: float = 0.04
+## Kart ekrana dönerek gelirken (savrulma). Boşsa kodla üretilen ses kullanılır.
+@export var card_deal_sounds: Array[AudioStream] = []
+@export_range(-40.0, 12.0, 0.5) var card_deal_volume_db: float = -4.0
+## Kart yerine sertçe çarptığında. Boşsa kodla üretilen ses kullanılır.
+@export var card_land_sounds: Array[AudioStream] = []
+@export_range(-40.0, 12.0, 0.5) var card_land_volume_db: float = 0.0
+## Mouse kartın üzerine geldiğinde. Boşsa kodla üretilen ses kullanılır.
+@export var card_hover_sounds: Array[AudioStream] = []
+@export_range(-40.0, 12.0, 0.5) var card_hover_volume_db: float = -8.0
 
 @export_group("Organ / Parçalanma")
 ## Düşman parçalanıp organları saçıldığında çalan ses.

@@ -7,9 +7,21 @@ extends Node
 
 signal achievement_unlocked(achievement: Dictionary)
 signal stats_reset()
+## Altın miktarı değişti (delta: + kazanç, - harcama).
+signal currency_changed(new_amount: int, delta: int)
+signal meta_upgrade_purchased(upgrade: MetaUpgradeData, new_level: int)
+signal recent_events_changed()
 
 const SAVE_PATH: String = "user://player_profile.json"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
+const META_CATALOG_PATH: String = "res://Resources/MetaUpgrades/meta_upgrade_catalog.tres"
+const MAX_RECENT_EVENTS: int = 12
+
+@export_group("Altın (Para Birimi)")
+## Oyuncunun safına katılan her asker için kazanılan altın.
+@export_range(0, 100, 1) var currency_per_recruit: int = 1
+## Koşu sonunda ulaşılan her el için verilen ek altın.
+@export_range(0, 100, 1) var currency_per_round_bonus: int = 2
 
 @export_group("Kayıt")
 @export_range(5.0, 300.0, 1.0, "suffix:sn") var autosave_interval: float = 30.0
@@ -25,8 +37,19 @@ var run: Dictionary = {}
 ## Açılan başarımlar: id -> unix zamanı
 var unlocked: Dictionary = {}
 var visited_biomes: Array[String] = []
+## Harcanabilir altın (BUDget altın eli).
+var currency: int = 0
+## Güçlendirme seviyeleri: upgrade id -> seviye
+var meta_levels: Dictionary = {}
+## Ana menüdeki "Son Gelişmeler" kartları: en yenisi başta.
+## {type, title, desc, color(html), time}
+var recent_events: Array[Dictionary] = []
+var meta_catalog: MetaUpgradeCatalog = null
 
 var _run_active: bool = false
+var _run_round: int = 1
+var _run_currency: int = 0
+var _best_round_at_start: float = 0.0
 var _player: Player = null
 var _last_pos: Vector3 = Vector3.ZERO
 var _has_last_pos: bool = false
@@ -38,6 +61,8 @@ var _toast: AchievementToastUI = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if ResourceLoader.exists(META_CATALOG_PATH):
+		meta_catalog = load(META_CATALOG_PATH) as MetaUpgradeCatalog
 	_build_index()
 	load_profile()
 	_toast = AchievementToastUI.new()
@@ -55,6 +80,7 @@ func _notification(what: int) -> void:
 func _connect_signals() -> void:
 	if is_instance_valid(SquadManager):
 		SquadManager.enemy_killed.connect(_on_enemy_killed)
+		SquadManager.unit_converted.connect(_on_unit_converted)
 		SquadManager.unit_registered.connect(_on_unit_registered)
 		SquadManager.faction_eliminated.connect(_on_faction_eliminated)
 		SquadManager.match_state_changed.connect(_on_match_state_changed)
@@ -126,7 +152,99 @@ func get_reward_totals() -> Dictionary:
 			continue
 		var r: int = int(ach["reward"])
 		totals[r] = float(totals.get(r, 0.0)) + float(ach["value"])
+	# Dükkandan alınan güçlendirmeler de aynı ödül sistemine eklenir.
+	if meta_catalog != null:
+		for upg: MetaUpgradeData in meta_catalog.upgrades:
+			if upg == null:
+				continue
+			var lvl: int = get_meta_level(upg.id)
+			if lvl <= 0:
+				continue
+			var rt: int = int(upg.reward_type)
+			totals[rt] = float(totals.get(rt, 0.0)) + upg.get_total_value(lvl)
 	return totals
+
+
+# --- Altın ve Güçlendirmeler ----------------------------------------------------
+
+func get_currency() -> int:
+	return currency
+
+
+func add_currency(amount: int) -> void:
+	if amount == 0:
+		return
+	currency = maxi(0, currency + amount)
+	_dirty = true
+	currency_changed.emit(currency, amount)
+
+
+func get_meta_level(upgrade_id: String) -> int:
+	return int(meta_levels.get(upgrade_id, 0))
+
+
+func get_meta_upgrades() -> Array[MetaUpgradeData]:
+	var out: Array[MetaUpgradeData] = []
+	if meta_catalog != null:
+		for u: MetaUpgradeData in meta_catalog.upgrades:
+			if u != null:
+				out.append(u)
+	return out
+
+
+## Bir sonraki seviyenin fiyatı; maksimumdaysa -1.
+func get_meta_next_cost(upg: MetaUpgradeData) -> int:
+	var lvl: int = get_meta_level(upg.id)
+	if lvl >= upg.max_level:
+		return -1
+	return upg.get_cost_for_level(lvl)
+
+
+func can_buy_meta_upgrade(upg: MetaUpgradeData) -> bool:
+	var cost: int = get_meta_next_cost(upg)
+	return cost > 0 and currency >= cost
+
+
+## Altın harcayıp yükseltmeyi bir seviye artırır. Ödül anında kalıcı bonuslara eklenir.
+func buy_meta_upgrade(upg: MetaUpgradeData) -> bool:
+	if upg == null or not can_buy_meta_upgrade(upg):
+		return false
+	var cost: int = get_meta_next_cost(upg)
+	var new_level: int = get_meta_level(upg.id) + 1
+	meta_levels[upg.id] = new_level
+	add_currency(-cost)
+	# Koşu sırasında alınırsa canlı oyuncuya da uygula.
+	if _run_active and is_instance_valid(ProgressionManager) and ProgressionManager.has_method("apply_meta_reward"):
+		ProgressionManager.apply_meta_reward(int(upg.reward_type), upg.value_per_level)
+	push_recent_event("upgrade", "%s Sv.%d" % [upg.title, new_level],
+		"%s  •  -%d altın" % [AchievementCatalog.format_reward(int(upg.reward_type), upg.value_per_level), cost],
+		upg.accent_color)
+	meta_upgrade_purchased.emit(upg, new_level)
+	save_profile()
+	return true
+
+
+# --- Son Gelişmeler ------------------------------------------------------------
+
+func push_recent_event(type: String, title: String, desc: String, color: Color = Color(1.0, 0.84, 0.30, 1.0)) -> void:
+	recent_events.push_front({
+		"type": type,
+		"title": title,
+		"desc": desc,
+		"color": color.to_html(true),
+		"time": Time.get_unix_time_from_system(),
+	})
+	while recent_events.size() > MAX_RECENT_EVENTS:
+		recent_events.pop_back()
+	_dirty = true
+	recent_events_changed.emit()
+
+
+func get_recent_events(count: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in mini(count, recent_events.size()):
+		out.append(recent_events[i])
+	return out
 
 
 ## Başka sistemlerin sayaç artırması için (ör. elma toplama, obje kırma).
@@ -173,6 +291,9 @@ func begin_run() -> void:
 		return
 	_run_active = true
 	run.clear()
+	_run_round = 1
+	_run_currency = 0
+	_best_round_at_start = get_stat("best_round")
 	_add("runs_started", 1.0)
 	_set_max("best_round", 1.0)
 
@@ -181,20 +302,40 @@ func begin_run() -> void:
 func end_run(died: bool) -> void:
 	if not _run_active:
 		return
-	_run_active = false
 	if died:
 		_add("deaths", 1.0)
+	_run_active = false
+	# El bonusu: ulaşılan her el için ek altın.
+	var round_bonus: int = maxi(0, _run_round - 1) * currency_per_round_bonus
+	if round_bonus > 0:
+		add_currency(round_bonus)
+		_run_currency += round_bonus
+		lifetime["gold_earned"] = get_stat("gold_earned") + float(round_bonus)
+	if float(_run_round) > _best_round_at_start and _run_round > 1:
+		push_recent_event("record", "Yeni Rekor: %d. El" % _run_round,
+			"Şimdiye kadarki en uzun koşun!", Color(1.0, 0.84, 0.30, 1.0))
+	if get_run_stat("kills_total") > 0.0 or _run_round > 1 or _run_currency > 0:
+		push_recent_event("run", "Koşu Bitti — %d. El" % _run_round,
+			"%d öldürme  •  %d asker  •  +%d altın" % [int(get_run_stat("kills_total")), int(get_run_stat("recruits")), _run_currency],
+			Color(0.55, 0.85, 1.0, 1.0))
 	_player = null
 	_has_last_pos = false
 	save_profile()
 
 
+## İstatistikleri, başarımları, altını ve güçlendirmeleri siler.
 func reset_all_stats() -> void:
 	lifetime.clear()
 	run.clear()
 	unlocked.clear()
 	visited_biomes.clear()
+	meta_levels.clear()
+	recent_events.clear()
+	var old_currency: int = currency
+	currency = 0
 	save_profile()
+	currency_changed.emit(0, -old_currency)
+	recent_events_changed.emit()
 	stats_reset.emit()
 
 
@@ -206,6 +347,9 @@ func save_profile() -> void:
 		"stats": lifetime,
 		"unlocked": unlocked,
 		"biomes": visited_biomes,
+		"currency": currency,
+		"meta_levels": meta_levels,
+		"recent_events": recent_events,
 	}
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -220,6 +364,9 @@ func load_profile() -> void:
 	lifetime.clear()
 	unlocked.clear()
 	visited_biomes.clear()
+	meta_levels.clear()
+	recent_events.clear()
+	currency = 0
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var text: String = FileAccess.get_file_as_string(SAVE_PATH)
@@ -240,6 +387,16 @@ func load_profile() -> void:
 	if bio_v is Array:
 		for b: Variant in (bio_v as Array):
 			visited_biomes.append(String(b))
+	currency = maxi(0, int(data.get("currency", 0)))
+	var meta_v: Variant = data.get("meta_levels", {})
+	if meta_v is Dictionary:
+		for k: Variant in (meta_v as Dictionary).keys():
+			meta_levels[String(k)] = int((meta_v as Dictionary)[k])
+	var ev_v: Variant = data.get("recent_events", [])
+	if ev_v is Array:
+		for e: Variant in (ev_v as Array):
+			if e is Dictionary:
+				recent_events.append(e as Dictionary)
 	# Katalog güncellendiyse eski kayıttaki eşiği geçmiş başarımları sessizce aç.
 	for ach: Dictionary in AchievementCatalog.ACHIEVEMENTS:
 		var id: String = String(ach["id"])
@@ -298,6 +455,9 @@ func _unlock(ach: Dictionary) -> void:
 		ProgressionManager.apply_meta_reward(int(ach["reward"]), float(ach["value"]))
 	if is_instance_valid(_toast):
 		_toast.push(ach)
+	push_recent_event("achievement", String(ach["title"]),
+		"Ödül: %s" % AchievementCatalog.format_reward(int(ach["reward"]), float(ach["value"])),
+		AchievementCatalog.get_category_color(String(ach["cat"])))
 	achievement_unlocked.emit(ach)
 	save_profile()
 
@@ -363,6 +523,18 @@ func _on_enemy_killed(victim: Node3D, old_faction_id: int, killer_faction_id: in
 		UnitClassProfile.UnitClassType.KING: _add("kills_king", 1.0)
 
 
+## Oyuncunun safına katılan her asker (kim öldürmüş olursa olsun) altın kazandırır;
+## sağ üstteki BUDget altın eli animasyonu da aynı olayda oynar.
+func _on_unit_converted(_unit: Node3D, old_faction_id: int, new_faction_id: int) -> void:
+	if new_faction_id != SquadManager.PLAYER_FACTION_ID or old_faction_id == new_faction_id:
+		return
+	if not _is_tracking() or currency_per_recruit <= 0:
+		return
+	add_currency(currency_per_recruit)
+	_run_currency += currency_per_recruit
+	_add("gold_earned", float(currency_per_recruit))
+
+
 func _on_unit_registered(faction_id: int, _unit: Node3D) -> void:
 	if faction_id != SquadManager.PLAYER_FACTION_ID or not _is_tracking():
 		return
@@ -391,6 +563,7 @@ func _on_level_up(next_round: int) -> void:
 	if not _run_active:
 		return
 	_add("rounds_completed", 1.0)
+	_run_round = maxi(_run_round, next_round)
 	_set_max("best_round", float(next_round))
 
 

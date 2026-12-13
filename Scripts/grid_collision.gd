@@ -11,62 +11,84 @@ extends GridMap
 
 
 func _ready() -> void:
-	if apply_ground_detail_material or optimize_box_colliders:
-		_prepare_runtime_mesh_library()
+	if apply_ground_detail_material and ground_detail_material != null:
+		_apply_ground_materials_in_place()
+	if optimize_box_colliders:
+		_optimize_library_colliders()
 	_generate_boundary_walls()
 
 
-func _prepare_runtime_mesh_library() -> void:
+## Zemin materyalini kütüphanedeki mesh'lerin üzerine doğrudan uygular.
+## mesh_library'yi yeniden atamak GridMap'in zaten kurulmuş octant'larını yıkıp yeniden kurar;
+## sahne change_scene ile yüklendiğinde bu Godot 4.8'de "Parameter mesh is null" hatası üretiyor.
+## Mesh materyalini yerinde değiştirmek GridMap'i yeniden kurdurmaz. Değişiklik sadece bellekte
+## olur, diskteki .meshlib/.tres dosyası değişmez.
+func _apply_ground_materials_in_place() -> void:
 	if mesh_library == null:
 		return
+	var material_cache: Dictionary = {}
+	for id: int in mesh_library.get_item_list():
+		var item_mesh: Mesh = mesh_library.get_item_mesh(id)
+		if item_mesh == null:
+			continue
+		if item_mesh is PrimitiveMesh:
+			var prim: PrimitiveMesh = item_mesh as PrimitiveMesh
+			var prim_target: ShaderMaterial = _resolve_cached_ground_material(prim.material, material_cache)
+			if prim_target != null and prim.material != prim_target:
+				prim.material = prim_target
+			continue
+		for surf_idx: int in range(item_mesh.get_surface_count()):
+			var orig_mat: Material = item_mesh.surface_get_material(surf_idx)
+			var target_mat: ShaderMaterial = _resolve_cached_ground_material(orig_mat, material_cache)
+			if target_mat != null and orig_mat != target_mat:
+				item_mesh.surface_set_material(surf_idx, target_mat)
 
-	# Diskteki .meshlib dosyasını bozmadan çalışma zamanında materyal ve collider optimizasyonu uygula.
+
+## Düz küp ConcavePolygonShape3D şekillerini BoxShape3D'ye çevirir. Kütüphane yalnızca
+## gerçekten değiştirilecek bir şekil varsa kopyalanıp yeniden atanır (GridMap yeniden kurulur).
+func _optimize_library_colliders() -> void:
+	if mesh_library == null:
+		return
+	var box_shape_cache: Dictionary = {}
+	var pending_shapes: Dictionary = {} # item id -> güncellenmiş şekil dizisi
+
+	for id: int in mesh_library.get_item_list():
+		var raw_shapes: Array = mesh_library.get_item_shapes(id)
+		if raw_shapes.size() < 2:
+			continue
+		var updated_shapes: Array = raw_shapes.duplicate()
+		var replaced_any: bool = false
+		for i: int in range(0, updated_shapes.size(), 2):
+			var shape_res: Shape3D = updated_shapes[i] as Shape3D
+			if not (shape_res is ConcavePolygonShape3D):
+				continue
+			var box_info: Dictionary = _detect_axis_aligned_box(shape_res as ConcavePolygonShape3D)
+			if not bool(box_info.get("is_box", false)):
+				continue
+			var box_size: Vector3 = box_info["size"] as Vector3
+			var box_center: Vector3 = box_info["center"] as Vector3
+			var size_key: String = "%.3f_%.3f_%.3f" % [box_size.x, box_size.y, box_size.z]
+			var cached_box: BoxShape3D = box_shape_cache.get(size_key) as BoxShape3D
+			if cached_box == null:
+				cached_box = BoxShape3D.new()
+				cached_box.size = box_size
+				box_shape_cache[size_key] = cached_box
+			updated_shapes[i] = cached_box
+			var shape_xform: Transform3D = updated_shapes[i + 1] as Transform3D
+			shape_xform.origin += shape_xform.basis * box_center
+			updated_shapes[i + 1] = shape_xform
+			replaced_any = true
+		if replaced_any:
+			pending_shapes[id] = updated_shapes
+
+	if pending_shapes.is_empty():
+		return
+
 	var runtime_lib: MeshLibrary = mesh_library.duplicate() as MeshLibrary
 	if runtime_lib == null:
 		return
-
-	var material_cache: Dictionary = {}
-	var box_shape_cache: Dictionary = {}
-
-	for id: int in runtime_lib.get_item_list():
-		if apply_ground_detail_material and ground_detail_material != null:
-			var item_mesh: Mesh = runtime_lib.get_item_mesh(id)
-			if item_mesh != null:
-				var mesh_copy: Mesh = item_mesh.duplicate() as Mesh
-				if mesh_copy != null:
-					for surf_idx: int in range(mesh_copy.get_surface_count()):
-						var orig_mat: Material = mesh_copy.surface_get_material(surf_idx)
-						var target_mat: ShaderMaterial = _resolve_cached_ground_material(orig_mat, material_cache)
-						if target_mat != null:
-							mesh_copy.surface_set_material(surf_idx, target_mat)
-					runtime_lib.set_item_mesh(id, mesh_copy)
-
-		if optimize_box_colliders:
-			var raw_shapes: Array = runtime_lib.get_item_shapes(id)
-			if raw_shapes.size() >= 2:
-				var updated_shapes: Array = raw_shapes.duplicate()
-				var replaced_any: bool = false
-				for i: int in range(0, updated_shapes.size(), 2):
-					var shape_res: Shape3D = updated_shapes[i] as Shape3D
-					if shape_res is ConcavePolygonShape3D:
-						var box_info: Dictionary = _detect_axis_aligned_box(shape_res as ConcavePolygonShape3D)
-						if bool(box_info.get("is_box", false)):
-							var box_size: Vector3 = box_info["size"] as Vector3
-							var box_center: Vector3 = box_info["center"] as Vector3
-							var size_key: String = "%.3f_%.3f_%.3f" % [box_size.x, box_size.y, box_size.z]
-							var cached_box: BoxShape3D = box_shape_cache.get(size_key) as BoxShape3D
-							if cached_box == null:
-								cached_box = BoxShape3D.new()
-								cached_box.size = box_size
-								box_shape_cache[size_key] = cached_box
-							updated_shapes[i] = cached_box
-							var shape_xform: Transform3D = updated_shapes[i + 1] as Transform3D
-							shape_xform.origin += shape_xform.basis * box_center
-							updated_shapes[i + 1] = shape_xform
-							replaced_any = true
-				if replaced_any:
-					runtime_lib.set_item_shapes(id, updated_shapes)
-
+	for id: int in pending_shapes:
+		runtime_lib.set_item_shapes(id, pending_shapes[id] as Array)
 	mesh_library = runtime_lib
 
 

@@ -56,6 +56,7 @@ const STATS: Dictionary = {
 	"recruits": {"name": "Safına Katılan Asker", "fmt": StatFormat.INT},
 	"max_army_size": {"name": "En Büyük Ordu", "fmt": StatFormat.INT},
 	"leader_transfers": {"name": "Liderlik Devri", "fmt": StatFormat.INT},
+	"gold_earned": {"name": "Kazanılan Altın", "fmt": StatFormat.INT},
 
 	"evolutions": {"name": "Sınıf Evrimi", "fmt": StatFormat.INT},
 	"max_class_level": {"name": "En Yüksek Sınıf Seviyesi", "fmt": StatFormat.INT},
@@ -76,7 +77,7 @@ const STAT_SECTIONS: Array[Dictionary] = [
 	{"title": "Genel", "keys": ["play_time_s", "runs_started", "deaths", "rounds_completed", "best_round", "biomes_visited", "distance_m"]},
 	{"title": "Savaş", "keys": ["damage_dealt", "army_damage_dealt", "damage_taken", "healing_received", "hits_landed", "crits", "instant_kills", "dodges", "blocks"]},
 	{"title": "Öldürmeler", "keys": ["kills_personal", "kills_total", "kills_small", "kills_medium", "kills_large", "kills_king", "enemy_leaders_killed", "factions_eliminated"]},
-	{"title": "Ordu ve Gelişim", "keys": ["recruits", "max_army_size", "leader_transfers", "evolutions", "max_class_level", "cards_picked", "abilities_used", "sense_used"]},
+	{"title": "Ordu ve Gelişim", "keys": ["recruits", "max_army_size", "leader_transfers", "gold_earned", "evolutions", "max_class_level", "cards_picked", "abilities_used", "sense_used"]},
 	{"title": "Keşif", "keys": ["apples_collected", "props_broken"]},
 	{"title": "Rekorlar", "keys": ["best_kills_run", "best_recruits_run", "best_damage_run"]},
 ]

@@ -205,6 +205,8 @@ func set_input_enabled(enabled: bool) -> void:
 ## Mevcut rotasyonu (base_yaw, base_pitch, WASD tilt) bozmadan yalnızca Camera3D h_offset / v_offset
 ## üzerinden yönlü tekme + yüksek frekanslı sönümlenen gerçek zamanlı sarsıntı uygular.
 func add_screen_shake(intensity: float, duration: float, punch_dir: Vector3 = Vector3.ZERO) -> void:
+	if is_instance_valid(SettingsManager):
+		intensity *= SettingsManager.get_screen_shake_scale()
 	if intensity <= 0.001 or duration <= 0.001:
 		return
 	if not is_instance_valid(camera_3d):

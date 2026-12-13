@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bm51o38p2gnvh"
+path="res://.godot/imported/broke object.mp3-e02e08dd1d399960d945d5860d3b57f4.mp3str"
+
+[deps]
+
+source_file="res://Sounds/broke object.mp3"
+dest_files=["res://.godot/imported/broke object.mp3-e02e08dd1d399960d945d5860d3b57f4.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
