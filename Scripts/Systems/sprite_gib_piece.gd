@@ -14,6 +14,8 @@ static var _cached_cam_valid: bool = false
 
 var velocity: Vector3 = Vector3.ZERO
 var gravity: float = 32.0
+## False ise (örn. kırılan varil/sandık parçaları) yere çarpınca kan lekesi bırakmaz.
+var emit_blood: bool = true
 var stay_duration: float = 6.0
 var fade_duration: float = 1.2
 
@@ -184,7 +186,7 @@ func _on_push_body_entered(body: Node3D) -> void:
 	_air_time = 0.0
 	_push_cooldown = 0.14
 	_play_impact_squash(0.32)
-	if _has_ground:
+	if _has_ground and emit_blood:
 		var parent_node: Node = get_parent()
 		if is_instance_valid(parent_node):
 			CombatEffects.spawn_ground_blood_drop(
@@ -303,6 +305,8 @@ func _spawn_thud_dust() -> void:
 	var parent_node: Node = get_parent()
 	if is_instance_valid(parent_node):
 		CombatEffects.spawn_gib_thud_dust(parent_node, Vector3(global_position.x, _ground_y + 0.03, global_position.z))
+		if not emit_blood:
+			return
 		CombatEffects.spawn_ground_blood_drop(
 			parent_node,
 			Vector3(global_position.x, _ground_y, global_position.z),
@@ -312,7 +316,7 @@ func _spawn_thud_dust() -> void:
 
 func _spawn_bounce_blood() -> void:
 	var parent_node: Node = get_parent()
-	if is_instance_valid(parent_node):
+	if is_instance_valid(parent_node) and emit_blood:
 		CombatEffects.spawn_ground_blood_drop(
 			parent_node,
 			Vector3(global_position.x, _ground_y, global_position.z),

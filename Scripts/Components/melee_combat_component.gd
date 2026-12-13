@@ -85,6 +85,19 @@ class MeleeHitData:
 @export_range(0.0, 1.0) var knockback_resistance: float = 0.0
 @export var knockback_dealt_multiplier: float = 1.0
 
+@export_group("Vuruş VFX (Smear / Darbe)")
+@export var punch_smear_enabled: bool = true
+## Normal yumruk hilalinin iç bant rengi (dış kenar her zaman beyazdır).
+@export var smear_tint: Color = Color(1.0, 0.97, 0.78, 0.95)
+## Oyuncu yumruklarında sıcak sarı vurgu.
+@export var player_smear_tint: Color = Color(1.0, 0.86, 0.38, 1.0)
+## Kritik / anında öldürme yumruklarında turuncu vurgu.
+@export var heavy_smear_tint: Color = Color(1.0, 0.58, 0.16, 1.0)
+## Temas noktasının hedef gövde merkezinden yüksekliği.
+@export var impact_height_offset: float = 0.36
+## Temas noktasının hedeften saldırgana doğru çekilme mesafesi.
+@export var impact_contact_pull: float = 0.28
+
 @export_group("Ses Efektleri (SFX)")
 ## Saldırı / yumruk sallama sesleri (istediğin kadar ekle, rastgele çalar)
 @export var attack_sounds: Array[AudioStream] = []
@@ -103,6 +116,8 @@ class MeleeHitData:
 var facing_dir: Vector3 = Vector3.RIGHT
 var current_target: Node3D = null
 var is_manual_blocking: bool = false
+## Aktif (otomatik) sınıf yeteneği sürerken otomatik saldırı ve poz yönetimi durdurulur.
+var ability_override: bool = false
 var last_melee_feedback_frame: int = -1
 
 var _owner_node: Node3D = null
@@ -120,6 +135,7 @@ var _is_winding_up: bool = false
 var _active_pose: BodyVisualComponent.Pose = BodyVisualComponent.Pose.IDLE
 var _dodge_side_sign: float = 1.0
 var _cooldown_scan_timer: float = 0.0
+var _smear_flip: bool = false
 
 var _last_sfx_indices: Dictionary = {}
 
@@ -131,6 +147,12 @@ const DEFAULT_DODGE_SOUNDS: Array[String] = [
 	"res://Sounds/dodge1.wav",
 	"res://Sounds/dodge2.wav"
 ]
+
+const READY_SCAN_INTERVAL_SEC: float = 0.05
+var _is_ai_owner: bool = false
+var _half_rate_skip: bool = false
+var _half_rate_accum: float = 0.0
+
 
 func _ready() -> void:
 	_cleanup_legacy_detection_area()
@@ -157,6 +179,8 @@ func setup(
 	p_faction_id: int
 ) -> void:
 	_owner_node = p_owner
+	_is_ai_owner = not (p_owner is Player)
+	_half_rate_skip = randf() < 0.5
 	_owner_health = p_health
 	_stats = p_stats
 	_body_visual = p_body_visual
@@ -208,6 +232,27 @@ func set_manual_blocking(blocking: bool) -> void:
 		_set_pose(BodyVisualComponent.Pose.IDLE)
 
 
+func set_ability_override(active: bool) -> void:
+	ability_override = active
+	_is_winding_up = false
+	_windup_timer = 0.0
+	if not active:
+		_pose_timer = 0.0
+		_set_pose(BodyVisualComponent.Pose.BLOCK if is_manual_blocking else BodyVisualComponent.Pose.IDLE)
+
+
+func play_hit_sfx() -> void:
+	_play_random_sfx(hit_sounds, &"hit")
+
+
+func play_dodge_sfx() -> void:
+	_play_random_sfx(dodge_sounds, &"dodge")
+
+
+func play_attack_sfx() -> void:
+	_play_random_sfx(attack_sounds, &"attack")
+
+
 func is_in_hitstop() -> bool:
 	return _hitstop_timer > 0.0
 
@@ -222,6 +267,19 @@ func sync_detection_radius() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Yapay zeka birimlerinde bileşen kaydırmalı olarak 30 Hz çalışır (zamanlayıcılar biriken delta ile ilerler);
+	# oyuncu her kare çalışır ki tepkisi gecikmesin.
+	if _is_ai_owner:
+		_half_rate_accum += delta
+		_half_rate_skip = not _half_rate_skip
+		if _half_rate_skip:
+			return
+		delta = _half_rate_accum
+		_half_rate_accum = 0.0
+	_physics_tick(delta)
+
+
+func _physics_tick(delta: float) -> void:
 	if not SquadManager.is_gameplay_active():
 		_is_winding_up = false
 		_windup_timer = 0.0
@@ -230,6 +288,10 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(_owner_node) or _stats == null:
 		return
 	if _owner_health != null and _owner_health.is_dead:
+		return
+	if ability_override:
+		_is_winding_up = false
+		_windup_timer = 0.0
 		return
 
 	if _hitstop_timer > 0.0:
@@ -268,18 +330,28 @@ func _physics_process(delta: float) -> void:
 		if _windup_timer <= 0.0:
 			_is_winding_up = false
 			var targets_now: Array[Node3D] = find_enemies_in_attack_arc(attack_range * 1.08)
+			if targets_now.is_empty():
+				var prop_now: BreakableProp = _find_breakable_target(attack_range * 1.08, false)
+				if prop_now != null:
+					targets_now.append(prop_now)
 			if not targets_now.is_empty():
 				_perform_melee_attack(targets_now)
 		return
 
-	# Saldırı bekleme süresindeyken hedef taramasını her kare yapmak yerine 12.5 Hz'e düşür
+	# Saldırı bekleme süresindeyken hedef taramasını her kare yapmak yerine 12.5 Hz'e düşür.
+	# Saldırıya hazırken de yapay zeka birimleri 20 Hz tarar (oyuncu her kare tarar, tepki gecikmesin).
 	if _attack_cooldown_timer > 0.08:
 		_cooldown_scan_timer -= delta
 		if _cooldown_scan_timer > 0.0:
 			return
 		_cooldown_scan_timer = 0.08
-	else:
+	elif _owner_node is Player:
 		_cooldown_scan_timer = 0.0
+	else:
+		_cooldown_scan_timer -= delta
+		if _cooldown_scan_timer > 0.0:
+			return
+		_cooldown_scan_timer = READY_SCAN_INTERVAL_SEC * randf_range(0.8, 1.2)
 
 	var targets: Array[Node3D] = find_enemies_in_attack_arc(attack_range)
 	if targets.is_empty() and auto_turn_to_rear_enemy and _attack_cooldown_timer <= 0.0:
@@ -299,7 +371,13 @@ func _physics_process(delta: float) -> void:
 			if targets.is_empty():
 				targets.append(rear_enemy)
 
-	current_target = targets[0] if not targets.is_empty() else null
+	# Menzilde düşman yoksa oyuncu yakındaki kırılabilir objeye (varil/çömlek/sandık) vurur.
+	if targets.is_empty() and _attack_cooldown_timer <= 0.0:
+		var prop: BreakableProp = _find_breakable_target(attack_range, true)
+		if prop != null:
+			targets.append(prop)
+
+	current_target = targets[0] if not targets.is_empty() and not (targets[0] is BreakableProp) else null
 
 	if not targets.is_empty() and _attack_cooldown_timer <= 0.0:
 		if pre_attack_windup > 0.0:
@@ -329,20 +407,17 @@ func find_nearest_enemy(max_range: float = -1.0, require_arc: bool = false) -> N
 		return null
 
 	var search_range: float = max_range if max_range > 0.0 else _stats.get_effective_detection_range()
-	var search_range_sq: float = search_range * search_range
 	var origin: Vector3 = _owner_node.global_position
-	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
 	var min_dot: float = cos(deg_to_rad(attack_arc_degrees * 0.5)) if require_arc else -2.0
 	var protect_player: bool = faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace()
 	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if protect_player else null
 
 	var nearest: Node3D = null
-	var nearest_dist_sq: float = search_range_sq
+	var nearest_dist_sq: float = search_range * search_range
 
-	for candidate: Node3D in candidates:
-		if not _is_valid_target_fast(candidate, protect_player, player_leader):
-			continue
-		var delta_vec: Vector3 = candidate.global_position - origin
+	# Uzamsal ızgara: sadece menzil içindeki hücrelerdeki adaylar taranır.
+	for idx: int in SquadManager.query_spatial(origin, search_range):
+		var delta_vec: Vector3 = SquadManager.spatial_positions[idx] - origin
 		if absf(delta_vec.y) > max_vertical_attack_delta:
 			continue
 		delta_vec.y = 0.0
@@ -353,8 +428,10 @@ func find_nearest_enemy(max_range: float = -1.0, require_arc: bool = false) -> N
 			var inv_dist: float = 1.0 / sqrt(dist_sq)
 			if facing_dir.dot(delta_vec * inv_dist) < min_dot:
 				continue
+		if not _is_valid_spatial_target(idx, protect_player, player_leader):
+			continue
 		nearest_dist_sq = dist_sq
-		nearest = candidate
+		nearest = SquadManager.spatial_nodes[idx]
 
 	return nearest
 
@@ -366,18 +443,16 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 
 	var range_sq: float = max_range * max_range
 	var origin: Vector3 = _owner_node.global_position
-	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
 	var min_dot: float = cos(deg_to_rad(attack_arc_degrees * 0.5))
 	var protect_player: bool = faction_id != SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace()
 	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) if protect_player else null
+	var nearby: PackedInt32Array = SquadManager.query_spatial(origin, max_range)
 
 	if not hit_all_in_arc:
 		var best_node: Node3D = null
 		var best_dist_sq: float = range_sq
-		for candidate: Node3D in candidates:
-			if not _is_valid_target_fast(candidate, protect_player, player_leader):
-				continue
-			var delta_vec: Vector3 = candidate.global_position - origin
+		for idx: int in nearby:
+			var delta_vec: Vector3 = SquadManager.spatial_positions[idx] - origin
 			if absf(delta_vec.y) > max_vertical_attack_delta:
 				continue
 			delta_vec.y = 0.0
@@ -388,17 +463,17 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 				var inv_dist: float = 1.0 / sqrt(dist_sq)
 				if facing_dir.dot(delta_vec * inv_dist) < min_dot:
 					continue
+			if not _is_valid_spatial_target(idx, protect_player, player_leader):
+				continue
 			best_dist_sq = dist_sq
-			best_node = candidate
+			best_node = SquadManager.spatial_nodes[idx]
 		if best_node != null:
 			result.append(best_node)
 		return result
 
 	var scored: Array[Dictionary] = []
-	for candidate: Node3D in candidates:
-		if not _is_valid_target_fast(candidate, protect_player, player_leader):
-			continue
-		var delta_vec: Vector3 = candidate.global_position - origin
+	for idx: int in nearby:
+		var delta_vec: Vector3 = SquadManager.spatial_positions[idx] - origin
 		if absf(delta_vec.y) > max_vertical_attack_delta:
 			continue
 		delta_vec.y = 0.0
@@ -409,8 +484,10 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 			var inv_dist: float = 1.0 / sqrt(dist_sq)
 			if facing_dir.dot(delta_vec * inv_dist) < min_dot:
 				continue
+		if not _is_valid_spatial_target(idx, protect_player, player_leader):
+			continue
 		scored.append({
-			"node": candidate,
+			"node": SquadManager.spatial_nodes[idx],
 			"dist_sq": dist_sq
 		})
 
@@ -422,6 +499,21 @@ func find_enemies_in_attack_arc(max_range: float) -> Array[Node3D]:
 		result.append(entry["node"] as Node3D)
 
 	return result
+
+
+## Uzamsal ızgara girdisi için hızlı geçerlilik kontrolü (pivot/ölü/silinen düğümler ızgaraya zaten girmez).
+func _is_valid_spatial_target(idx: int, protect_player: bool, player_leader: Node3D) -> bool:
+	var candidate: Node3D = SquadManager.spatial_nodes[idx]
+	if candidate == _owner_node or not is_instance_valid(candidate):
+		return false
+	var target_health: HealthComponent = SquadManager.spatial_healths[idx]
+	if not is_instance_valid(target_health) or target_health.is_dead:
+		return false
+	if not SquadManager.is_hostile(faction_id, target_health.faction_id):
+		return false
+	if protect_player and candidate == player_leader:
+		return false
+	return true
 
 
 func receive_melee_hit(hit_data: MeleeHitData) -> HitOutcome:
@@ -486,7 +578,8 @@ func apply_blocked_recoil(recoil_dir: Vector3, hitstop_duration: float) -> void:
 func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	_attack_cooldown_timer = _stats.get_effective_attack_cooldown()
 	var damage_amount: float = _stats.get_effective_damage()
-	if crit_chance > 0.0 and randf() < crit_chance:
+	var is_crit: bool = crit_chance > 0.0 and randf() < crit_chance
+	if is_crit:
 		damage_amount *= maxf(1.2, crit_damage_multiplier)
 
 	var triggered_instant_death: bool = (instant_death_chance > 0.0 and randf() < instant_death_chance)
@@ -500,6 +593,7 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 	_set_pose(BodyVisualComponent.Pose.PUNCH)
 	_pose_timer = punch_pose_duration
 	_play_random_sfx(attack_sounds, &"attack")
+	_spawn_punch_smear(is_crit or triggered_instant_death)
 
 	if is_instance_valid(_body_visual):
 		# Kare kare yumruk animasyonu varsa pozu animasyon bitene kadar koru.
@@ -515,6 +609,15 @@ func _perform_melee_attack(targets: Array[Node3D]) -> void:
 		_body_visual.play_punch_lunge(local_dir, lunge_distance, lunge_out, lunge_ret)
 
 	for target: Node3D in targets:
+		if not is_instance_valid(target):
+			continue
+		if target is BreakableProp:
+			var prop_dir: Vector3 = target.global_position - _owner_node.global_position
+			prop_dir.y = 0.0
+			prop_dir = prop_dir.normalized() if prop_dir.length_squared() > 0.0001 else facing_dir
+			if not target.is_queued_for_deletion():
+				(target as BreakableProp).receive_player_hit(_owner_node, prop_dir, is_crit or triggered_instant_death)
+			continue
 		if not _is_valid_target(target):
 			continue
 
@@ -757,8 +860,7 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 
 	var scene_root: Node = _get_vfx_parent()
 	if scene_root != null:
-		var attacker_color: Color = SquadManager.get_faction_color(hit_data.attacker_faction_id)
-		CombatEffects.spawn_hit_sparks(scene_root, _owner_node.global_position, hit_data.hit_direction, attacker_color)
+		_spawn_hit_impact(hit_data, was_lethal)
 		CombatEffects.spawn_blood_splash(scene_root, _owner_node.global_position, hit_data.hit_direction, was_lethal)
 
 	var owner_max_hp: float = _owner_health.max_hp if _owner_health != null else 100.0
@@ -772,6 +874,44 @@ func _handle_unblocked_hit(hit_data: MeleeHitData) -> void:
 		HitFeedbackController.trigger_player_damaged(effective_damage, owner_max_hp, hit_data.hit_direction)
 
 
+## PUNCH pozuna geçildiği anda karakterin önünde piksel hilal (havuzdan, yeni düğüm üretmez).
+func _spawn_punch_smear(is_heavy: bool) -> void:
+	if not punch_smear_enabled or not CombatEffects.particles_globally_enabled:
+		return
+	if not is_instance_valid(_owner_node) or _stats == null:
+		return
+	var pool: CombatVFXPool = CombatVFXPool.get_pool(_owner_node)
+	if pool == null:
+		return
+	var tint: Color = smear_tint
+	if is_heavy:
+		tint = heavy_smear_tint
+	elif _owner_node is Player:
+		tint = player_smear_tint
+	_smear_flip = not _smear_flip
+	pool.spawn_punch_smear(_owner_node.global_position, facing_dir, _stats.get_effective_attack_range(), _smear_flip, tint)
+
+
+## Bloklanmamış isabette temas noktasında 35°'lik yönlü kıvılcım + 0.06 sn beyaz piksel yıldız.
+func _spawn_hit_impact(hit_data: MeleeHitData, was_lethal: bool) -> void:
+	if not CombatEffects.particles_globally_enabled:
+		return
+	var pool: CombatVFXPool = CombatVFXPool.get_pool(_owner_node)
+	if pool == null:
+		return
+	var punch_dir := Vector3(hit_data.hit_direction.x, 0.0, hit_data.hit_direction.z)
+	if punch_dir.length_squared() < 0.0001 and is_instance_valid(hit_data.attacker_combat):
+		punch_dir = hit_data.attacker_combat.facing_dir
+	punch_dir = punch_dir.normalized() if punch_dir.length_squared() > 0.0001 else Vector3.FORWARD
+	var contact: Vector3 = _owner_node.global_position + Vector3(0.0, impact_height_offset, 0.0) - punch_dir * impact_contact_pull
+	var intensity: float = 1.0
+	if was_lethal or hit_data.is_instant_death:
+		intensity = 1.45
+	elif hit_data.attacker is Player:
+		intensity = 1.15
+	pool.spawn_hit_impact(contact, punch_dir, intensity)
+
+
 func play_recruit_pose(duration: float = 0.45) -> void:
 	if not is_instance_valid(_body_visual):
 		return
@@ -781,6 +921,30 @@ func play_recruit_pose(duration: float = 0.45) -> void:
 	_pose_timer = maxf(_pose_timer, maxf(duration, anim_len))
 	_set_pose(BodyVisualComponent.Pose.RECRUIT)
 	_body_visual.restart_pose_animation()
+
+
+## Sadece oyuncunun kontrol ettiği karakter kırılabilir objeleri hedefler (takım/rakip AI'ları dokunmaz).
+func _find_breakable_target(max_range: float, turn_to_face: bool) -> BreakableProp:
+	if BreakableProp.active_props.is_empty():
+		return null
+	if not (_owner_node is Player) or faction_id != SquadManager.PLAYER_FACTION_ID:
+		return null
+	var prop: BreakableProp = BreakableProp.find_target(
+		_owner_node.global_position, facing_dir, max_range, false, 0.0, max_vertical_attack_delta
+	)
+	if prop == null or not turn_to_face:
+		return prop
+	var to_prop: Vector3 = prop.global_position - _owner_node.global_position
+	to_prop.y = 0.0
+	if to_prop.length_squared() > 0.0001:
+		var turn_dir: Vector3 = to_prop.normalized()
+		facing_dir = turn_dir
+		if _owner_node.has_method("set_facing_dir"):
+			_owner_node.call("set_facing_dir", turn_dir)
+		elif is_instance_valid(_body_visual):
+			_body_visual.set_facing_dir(turn_dir)
+		_facing_lock_timer = maxf(_facing_lock_timer, minf(punch_pose_duration, 0.16))
+	return prop
 
 
 func _set_pose(pose: BodyVisualComponent.Pose) -> void:

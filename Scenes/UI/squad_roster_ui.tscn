@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/squad_roster_ui.gd" id="1_roster"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/squad_card.tscn" id="2_card"]
+[ext_resource type="FontFile" path="res://Fonts/ka1.ttf" id="3_font"]
+
+[node name="SquadRosterUI" type="CanvasLayer"]
+layer = 51
+script = ExtResource("1_roster")
+card_scene = ExtResource("2_card")
+
+[node name="Roster" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -228.0
+offset_top = -620.0
+offset_right = -18.0
+offset_bottom = -18.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = -10
+alignment = 2
+
+[node name="MoreLabel" type="Label" parent="Roster"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.78, 0, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.03, 0.06, 1)
+theme_override_constants/outline_size = 5
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_font_sizes/font_size = 16
+text = "+3"
+horizontal_alignment = 2

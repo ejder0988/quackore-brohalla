@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://cm0dqy36jemq0" path="res://Scripts/Resources/card_recipe_rule.gd" id="1_cu4xl"]
 [ext_resource type="Script" uid="uid://hx8gyaj4jcgk" path="res://Scripts/Resources/unit_class_profile.gd" id="1_profile"]
 [ext_resource type="Script" uid="uid://hv620vnfl3q6" path="res://Scripts/Resources/card_stat_roll_entry.gd" id="2_bxtq8"]
-[ext_resource type="Resource" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
+[ext_resource type="Resource" uid="uid://bqpevdb1ix42v" path="res://Resources/Animations/normal_man_hit_clip.tres" id="2_punch_clip"]
 [ext_resource type="Script" uid="uid://cabs18xbsfcfp" path="res://Scripts/Resources/sprite_animation_clip.gd" id="2_tovfw"]
 [ext_resource type="Script" uid="uid://cnas6visd3g0q" path="res://Scripts/Resources/class_level_data.gd" id="3_level_data"]
 [ext_resource type="Script" uid="uid://bq1hcle2p3fnx" path="res://Scripts/Resources/upgrade_card_data.gd" id="4_card_script"]

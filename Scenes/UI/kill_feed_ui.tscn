@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/kill_feed_ui.gd" id="1_feed"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/kill_feed_row.tscn" id="2_row"]
+
+[node name="KillFeedUI" type="CanvasLayer"]
+layer = 58
+script = ExtResource("1_feed")
+row_scene = ExtResource("2_row")
+
+[node name="Feed" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -720.0
+offset_top = 168.0
+offset_right = -18.0
+offset_bottom = 520.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 4

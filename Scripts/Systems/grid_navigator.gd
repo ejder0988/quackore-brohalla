@@ -36,6 +36,12 @@ var _ids: Dictionary = {}          # Vector2i -> int (sadece geçilebilir hücre
 var _cells_by_id: Array[Vector2i] = []
 var _component_by_id: PackedInt32Array = PackedInt32Array()
 var _astar: AStar2D = null
+## Komşuluğunda prop (ağaç/kaya gibi serbest konumlu çarpışma) bulunan hücreler. Bu hücrelerde
+## ızgara tabanlı hareket güvenilmez; birim gerçek fizik (move_and_slide) kullanır.
+var _prop_adjacent_cells: Dictionary = {}
+## Kendisi ve 8 komşusu aynı yükseklikte geçilebilir hücreler: merkezi burada olan birim hiçbir engele değemez.
+var _open_cells: Dictionary = {}
+const INVALID_MOVE: Vector3 = Vector3(INF, INF, INF)
 var _is_built: bool = false
 
 
@@ -82,6 +88,68 @@ func cell_to_world(cell: Vector2i) -> Vector3:
 
 func is_cell_walkable(cell: Vector2i) -> bool:
 	return _ids.has(cell)
+
+
+## Fizik motoru kullanmadan çember (birim) hareketi: GridMap engelleri tam hücre kareleri olduğundan
+## hareket sonrası çember komşu dolu karelerden dışarı itilir (duvar boyunca kayma kendiliğinden oluşur).
+## Prop yakınında, basamakta veya geçersiz hücrede INVALID_MOVE döner -> çağıran move_and_slide kullanmalı.
+func move_circle(pos: Vector3, motion: Vector3, radius: float) -> Vector3:
+	if not _is_built:
+		return INVALID_MOVE
+	var px: float = pos.x + motion.x
+	var pz: float = pos.z + motion.z
+	var start_cell: Vector2i = world_to_cell(pos)
+	# En sık durum: hedef nokta tamamen açık bir hücrede -> çarpışma imkansız, döngüsüz dön.
+	if _open_cells.has(start_cell) and _open_cells.has(world_to_cell(Vector3(px, 0.0, pz))):
+		return Vector3(px, pos.y, pz)
+	if not _ids.has(start_cell) or _prop_adjacent_cells.has(start_cell):
+		return INVALID_MOVE
+	var h: float = float(_heights[start_cell])
+	var half: float = _cell_size * 0.5
+
+	for _pass: int in range(2):
+		var center_cell: Vector2i = world_to_cell(Vector3(px, 0.0, pz))
+		if center_cell != start_cell and (not _ids.has(center_cell) or _prop_adjacent_cells.has(center_cell)):
+			# Birim merkezi dolu/prop yakını bir hücreye girmeye çalışıyor: fizik halletsin.
+			if not _ids.has(center_cell) and _heights.has(center_cell) and absf(float(_heights[center_cell]) - h) <= MAX_STEP_HEIGHT:
+				return INVALID_MOVE
+			if _prop_adjacent_cells.has(center_cell):
+				return INVALID_MOVE
+		var pushed: bool = false
+		for dx: int in range(-1, 2):
+			for dz: int in range(-1, 2):
+				var c: Vector2i = center_cell + Vector2i(dx, dz)
+				if _is_cell_open_at_height(c, h):
+					continue
+				# Dolu kare: çemberin kareye en yakın noktası.
+				var cx: float = _origin.x + float(c.x) * _cell_size
+				var cz: float = _origin.y + float(c.y) * _cell_size
+				var nx: float = clampf(px, cx - half, cx + half)
+				var nz: float = clampf(pz, cz - half, cz + half)
+				var ox: float = px - nx
+				var oz: float = pz - nz
+				var d_sq: float = ox * ox + oz * oz
+				if d_sq >= radius * radius:
+					continue
+				if d_sq < 0.000001:
+					# Merkez karenin içinde (olmamalı): güvenli tarafa fizik karar versin.
+					return INVALID_MOVE
+				var d: float = sqrt(d_sq)
+				var push: float = radius - d
+				px += ox / d * push
+				pz += oz / d * push
+				pushed = true
+		if not pushed:
+			break
+
+	var end_cell: Vector2i = world_to_cell(Vector3(px, 0.0, pz))
+	if not _ids.has(end_cell) or _prop_adjacent_cells.has(end_cell) or absf(float(_heights[end_cell]) - h) > 0.01:
+		return INVALID_MOVE
+	return Vector3(px, pos.y, pz)
+
+
+func _is_cell_open_at_height(cell: Vector2i, h: float) -> bool:
+	return _ids.has(cell) and absf(float(_heights[cell]) - h) <= 0.01
 
 
 ## from -> to arasında gövde genişliğinde engelsiz ve basamaksız düz bir yol olup olmadığını döndürür.
@@ -233,6 +301,34 @@ func _build_graph(passable: Dictionary) -> void:
 			_astar.connect_points(id, int(_ids[nb]), true)
 
 	_compute_components()
+
+	# Prop engelli hücre: sütunu var, yüksekliği komşusuyla aynı ama fizik taramasında dolu çıktı.
+	# (Boşluk duvarları ve yükseltilmiş bloklar tam hücre karesidir; ızgara hareketi onları kesin çözer.)
+	_prop_adjacent_cells.clear()
+	for key: Variant in passable.keys():
+		if bool(passable[key]):
+			continue
+		var blocked: Vector2i = key as Vector2i
+		var bh: float = float(_heights[blocked])
+		# Prop silindiri (r<=0.45) kendi hücresinden en fazla 1 halka taşar; birim (r~0.34) 2. halkadan ona değemez.
+		for dx: int in range(-1, 2):
+			for dz: int in range(-1, 2):
+				var nb: Vector2i = blocked + Vector2i(dx, dz)
+				if _ids.has(nb) and absf(float(_heights[nb]) - bh) <= MAX_STEP_HEIGHT:
+					_prop_adjacent_cells[nb] = true
+
+	_open_cells.clear()
+	for cell: Vector2i in _cells_by_id:
+		if _prop_adjacent_cells.has(cell):
+			continue
+		var ch: float = float(_heights[cell])
+		var open: bool = true
+		for off: Vector2i in _NEIGHBOR_OFFSETS:
+			if not _is_cell_open_at_height(cell + off, ch):
+				open = false
+				break
+		if open:
+			_open_cells[cell] = true
 
 
 func _compute_components() -> void:

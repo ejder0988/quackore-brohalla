@@ -1,0 +1,121 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/kill_feed_row.gd" id="1_row"]
+[ext_resource type="FontFile" path="res://Fonts/ka1.ttf" id="2_font"]
+[ext_resource type="Texture2D" path="res://Sprites/Icon 1.png" id="3_icons"]
+
+[sub_resource type="AtlasTexture" id="icon_tomb"]
+atlas = ExtResource("3_icons")
+region = Rect2(32, 32, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_skull"]
+atlas = ExtResource("3_icons")
+region = Rect2(112, 96, 16, 16)
+
+[sub_resource type="AtlasTexture" id="icon_recruit"]
+atlas = ExtResource("3_icons")
+region = Rect2(112, 144, 16, 16)
+
+[sub_resource type="StyleBoxFlat" id="portrait_frame"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.2, 0.2, 0.24, 0.95)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.05, 0.05, 0.07, 1)
+
+[node name="KillFeedRow" type="HBoxContainer"]
+texture_filter = 1
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 2
+script = ExtResource("1_row")
+death_icon = SubResource("icon_tomb")
+leader_death_icon = SubResource("icon_skull")
+
+[node name="VictimFrame" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("portrait_frame")
+
+[node name="VictimPortrait" type="TextureRect" parent="VictimFrame"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="VictimName" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.03, 0.06, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 18
+text = "Ali Topal"
+vertical_alignment = 1
+
+[node name="DeathIcon" type="TextureRect" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+mouse_filter = 2
+texture = SubResource("icon_tomb")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ByLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.18, 0.18, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.03, 0.06, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 18
+text = "by"
+vertical_alignment = 1
+
+[node name="KillerFrame" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("portrait_frame")
+
+[node name="KillerPortrait" type="TextureRect" parent="KillerFrame"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="KillerName" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.4, 1, 0, 1)
+theme_override_colors/font_outline_color = Color(0.04, 0.03, 0.06, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 18
+text = "Aras Yilmaz"
+vertical_alignment = 1
+
+[node name="RecruitIcon" type="TextureRect" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+mouse_filter = 2
+texture = SubResource("icon_recruit")
+expand_mode = 1
+stretch_mode = 5
+

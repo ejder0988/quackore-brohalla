@@ -102,6 +102,11 @@ func _process(delta: float) -> void:
 		_apply_visual_transform()
 		return
 
+	# Ekran dışındaki birimin yürüme zıplaması / tozu görünmez; hesaplamayı atla.
+	if not BodyVisualComponent.is_point_on_screen(self, _body.global_position):
+		_was_on_floor = _body.is_on_floor()
+		return
+
 	var gameplay_active: bool = is_instance_valid(SquadManager) and SquadManager.is_gameplay_active()
 	is_action_override = _body_visual.is_action_override_active()
 

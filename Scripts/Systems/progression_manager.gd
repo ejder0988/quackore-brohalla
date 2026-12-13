@@ -48,10 +48,42 @@ signal room_modifier_changed(modifier: RoomModifier)
 	"rival_bot": 25.0
 }
 @export var rival_round_table: Array[RivalRoundScaling] = []
-@export_range(0.0, 1.0, 0.01) var overflow_hp_growth_per_round: float = 0.14
-@export_range(0.0, 1.0, 0.01) var overflow_damage_growth_per_round: float = 0.10
+## Tablo bittikten sonraki her el için ek çarpan (düşman seviyeleri zaten büyüdüğü için düşük tutulur).
+@export_range(0.0, 1.0, 0.01) var overflow_hp_growth_per_round: float = 0.06
+@export_range(0.0, 1.0, 0.01) var overflow_damage_growth_per_round: float = 0.04
 @export_range(0.0, 0.25, 0.005) var overflow_speed_growth_per_round: float = 0.02
 @export_range(1.0, 2.5, 0.05) var max_rival_speed_mult: float = 1.35
+
+@export_group("Düşman Seviye Eğrisi (Oyuncuyla Birlikte Güçlenme)")
+## Her el için düşmanların taban sınıf seviyesi (1..5). Dizi bitince son değer kullanılır.
+## Oyuncu ~her el 1 seviye atlar (Small 1-5, sonra Medium/Large/King 1-5); düşmanlar yarım hızla takip eder.
+@export var enemy_level_by_round: Array[int] = [1, 1, 2, 2, 3, 3, 3, 4, 4, 5]
+## Doğan düşmanın tabandan +1 seviye ile gelme olasılığı (çeşitlilik).
+@export_range(0.0, 1.0, 0.01) var enemy_bonus_level_chance: float = 0.25
+## Rakip bot askerleri / liderleri için taban seviyeye eklenen sabit bonus.
+@export_range(0, 4) var rival_follower_level_bonus: int = 0
+@export_range(0, 4) var rival_leader_level_bonus: int = 1
+## Rakip lider, ordusunun öldürdüğü düşman sayısı bu eşikleri geçtikçe ek seviye atlar (oyuncu gibi).
+@export var rival_leader_kills_per_level: Array[int] = [4, 10, 18, 28]
+
+@export_group("Düşman Can ve Hasar Eğrisi")
+## Sınıf başına Lv.1 düşman canı (kalp). Small < King < Medium < Large.
+@export var enemy_small_base_hp: float = 1.0
+@export var enemy_medium_base_hp: float = 1.6
+@export var enemy_large_base_hp: float = 2.2
+@export var enemy_king_base_hp: float = 1.4
+## Her sınıf seviyesi için can artışı (Lv.5 = 1 + 4 x bu değer).
+@export_range(0.0, 1.0, 0.01) var enemy_hp_growth_per_level: float = 0.30
+## Seviyeden bağımsız her el için ek can artışı (sonsuz ilerlemede baskı).
+@export_range(0.0, 0.5, 0.01) var enemy_hp_growth_per_round: float = 0.06
+## Tarafsız düşman hasar çarpanı: başlangıç + el başına artış (seviye hasarı ayrıca gelir).
+@export_range(0.1, 2.0, 0.01) var neutral_damage_mult_start: float = 0.70
+@export_range(0.0, 0.5, 0.01) var neutral_damage_growth_per_round: float = 0.05
+## Yapay zeka düşmanlarının saldırı bekleme süresi çarpanı (oyuncu sınıf eğrileri düşmana birebir uygulanınca
+## Small Lv.5 gibi çok hızlı vuranlar haksız olmasın).
+@export_range(1.0, 3.0, 0.05) var enemy_attack_cooldown_mult: float = 1.3
+## Safına katılan askerin canı = düşman taban canı (el artışı hariç) x bu çarpan.
+@export_range(0.5, 3.0, 0.05) var army_unit_hp_mult: float = 1.5
 
 @export_group("General Kart Üretici (Her Süre Bitiminde 3 Kart)")
 @export var use_recipe_card_generator: bool = true
@@ -65,6 +97,11 @@ signal room_modifier_changed(modifier: RoomModifier)
 @export_group("Harita ve Sınıf Kaynakları")
 @export var map_scenes: Array[PackedScene] = []
 @export var class_registry: UnitClassRegistry = preload("res://Resources/Classes/unit_class_registry.tres")
+
+@export_group("Yenilenme (Regen)")
+## Her regen seviyesinin saniyede yenilediği can (kalp). HUD'daki yeşil sarmaşık seviye sayısını gösterir.
+@export_range(0.0, 1.0, 0.005, "suffix:kalp/sn") var regen_per_level: float = 0.04
+@export_range(1, 20) var max_regen_level: int = 10
 
 var current_level: int = 1
 var evolution_stage: int = 0
@@ -95,6 +132,7 @@ var player_one_shot_risk: float = 0.0
 var player_knockback_res_bonus: float = 0.0
 var player_crit_chance: float = 0.0
 var player_recruit_chance_bonus: float = 0.0
+var player_regen_level: int = 0
 
 ## General: Slowdown Everything -> haritadaki tüm düşmanları yavaşlatır (0.0 .. 0.70)
 var enemy_slowdown_pct: float = 0.0
@@ -106,9 +144,16 @@ var army_speed_mult: float = 1.0
 var acquired_mutations: Array[String] = []
 var acquired_card_counts: Dictionary = {}
 
+## Rakip fraksiyon id -> o fraksiyonun bu haritada yaptığı öldürme sayısı (lider seviyesi için).
+var rival_kill_counts: Dictionary = {}
+
 var _hud: ProgressionHUD = null
 var _class_ui: ClassSelectionUI = null
 var _mutation_ui: MutationSelectionUI = null
+var _recruit_popup: RecruitBudgetPopupUI = null
+var _player_stats_hud: PlayerStatsHUD = null
+var _kill_feed: KillFeedUI = null
+var _squad_roster: SquadRosterUI = null
 var _is_level_transition_pending: bool = false
 var _pending_card_phase: CardPhase = CardPhase.NONE
 
@@ -268,6 +313,14 @@ func apply_player_combat_bonuses(combat: MeleeCombatComponent, profile: UnitClas
 	combat.one_shot_vulnerability_chance = clampf(player_one_shot_risk, 0.0, 0.95)
 	combat.crit_chance = clampf(player_crit_chance, 0.0, 0.95)
 
+	var owner_health: HealthComponent = combat.get_node_or_null("../HealthComponent") as HealthComponent
+	if owner_health != null:
+		owner_health.regen_per_second = get_player_regen_per_second()
+
+
+func get_player_regen_per_second() -> float:
+	return float(player_regen_level) * regen_per_level
+
 
 func get_army_hp_multiplier() -> float:
 	return maxf(0.15, army_hp_mult)
@@ -286,32 +339,89 @@ func get_enemy_speed_multiplier() -> float:
 
 
 func get_enemy_attack_cooldown_multiplier() -> float:
-	return clampf(1.0 + enemy_slowdown_pct, 1.0, 2.25)
+	return clampf(1.0 + enemy_slowdown_pct, 1.0, 2.25) * maxf(1.0, enemy_attack_cooldown_mult)
 
 
-## Oyun başında düşmanlar 1 veya 2 canla başlar; ilerledikçe (el arttıkça) canları artar.
-func get_scaled_enemy_max_hp(class_type: UnitClassProfile.UnitClassType, is_leader: bool) -> float:
-	var r: int = maxi(1, current_level)
-	if r == 1:
+## Bu elde düşmanların taban sınıf seviyesi.
+func get_enemy_base_level_for_round(round_index: int = -1) -> int:
+	var r: int = maxi(1, current_level if round_index < 1 else round_index)
+	if enemy_level_by_round.is_empty():
+		return clampi(1 + (r - 1) / 2, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+	var idx: int = clampi(r - 1, 0, enemy_level_by_round.size() - 1)
+	return clampi(enemy_level_by_round[idx], 1, UnitClassProfile.MAX_CLASS_LEVEL)
+
+
+## Rakip liderin kendi ordusunun öldürmelerinden kazandığı ek seviye.
+func get_rival_kill_level_bonus(faction_id: int) -> int:
+	var kills: int = int(rival_kill_counts.get(faction_id, 0))
+	var bonus: int = 0
+	for threshold: int in rival_leader_kills_per_level:
+		if kills >= threshold:
+			bonus += 1
+	return bonus
+
+
+## Var olan bir düşmanın ulaşması gereken minimum seviye (el atlayınca / lider olunca yükselir).
+func get_enemy_target_level(faction_id: int, is_leader: bool) -> int:
+	var lvl: int = get_enemy_base_level_for_round()
+	if faction_id > SquadManager.PLAYER_FACTION_ID:
 		if is_leader:
-			return 2.0
-		match class_type:
-			UnitClassProfile.UnitClassType.LARGE, UnitClassProfile.UnitClassType.MEDIUM:
-				return 2.0
-			_:
-				return 1.0
-	var base_r1: float = 2.0 if (is_leader or class_type == UnitClassProfile.UnitClassType.LARGE or class_type == UnitClassProfile.UnitClassType.MEDIUM) else 1.0
-	var per_round_growth: float = 1.15 if is_leader else (0.95 if class_type == UnitClassProfile.UnitClassType.LARGE else 0.75)
-	return maxf(1.0, round(base_r1 + float(r - 1) * per_round_growth))
+			lvl += rival_leader_level_bonus + get_rival_kill_level_bonus(faction_id)
+		else:
+			lvl += rival_follower_level_bonus
+	return clampi(lvl, 1, UnitClassProfile.MAX_CLASS_LEVEL)
 
 
-## Düşman hasarı el ilerledikçe kademeli artar (tarafsız ve rakip birimler dahil).
+## Yeni doğan düşmanın seviyesi: hedef seviye + rastgele +1 şansı.
+func get_enemy_spawn_level(faction_id: int, is_leader: bool) -> int:
+	var lvl: int = get_enemy_target_level(faction_id, is_leader)
+	if randf() < enemy_bonus_level_chance:
+		lvl += 1
+	return clampi(lvl, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+
+
+func reset_rival_kill_levels() -> void:
+	rival_kill_counts.clear()
+
+
+func _get_enemy_class_base_hp(class_type: UnitClassProfile.UnitClassType) -> float:
+	match class_type:
+		UnitClassProfile.UnitClassType.MEDIUM:
+			return enemy_medium_base_hp
+		UnitClassProfile.UnitClassType.LARGE:
+			return enemy_large_base_hp
+		UnitClassProfile.UnitClassType.KING:
+			return enemy_king_base_hp
+		_:
+			return enemy_small_base_hp
+
+
+## Düşman canı = sınıf taban canı x seviye artışı x el artışı (0.5 kalbe yuvarlanır).
+## Rakip çarpanları (rival_round_table) bunun üzerine Unit tarafında uygulanır.
+## Örnek: El 1 Small Lv1 = 1 kalp, Medium = 1.5, Large = 2; El 10 Large Lv5 = ~7.5 kalp.
+func get_scaled_enemy_max_hp(class_type: UnitClassProfile.UnitClassType, _is_leader: bool, class_level: int = 1) -> float:
+	var r: int = maxi(1, current_level)
+	var lvl: int = clampi(class_level, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+	var hp: float = _get_enemy_class_base_hp(class_type)
+	hp *= 1.0 + float(lvl - 1) * enemy_hp_growth_per_level
+	hp *= 1.0 + float(r - 1) * enemy_hp_growth_per_round
+	return maxf(1.0, round(hp * 2.0) / 2.0)
+
+
+## Safına katılmış ordu askerinin taban canı (el artışı yok, seviye artışı var).
+func get_army_unit_base_hp(class_type: UnitClassProfile.UnitClassType, class_level: int = 1) -> float:
+	var lvl: int = clampi(class_level, 1, UnitClassProfile.MAX_CLASS_LEVEL)
+	var hp: float = _get_enemy_class_base_hp(class_type) * (1.0 + float(lvl - 1) * enemy_hp_growth_per_level)
+	return maxf(1.0, round(hp * army_unit_hp_mult * 2.0) / 2.0)
+
+
+## Düşman hasar çarpanı. Sınıf seviyesinin hasarı ayrıca stats.damage'dan gelir;
+## bu çarpan el ilerledikçe yumuşak bir ek baskı sağlar.
 func get_scaled_enemy_damage_multiplier(is_rival: bool, is_leader: bool) -> float:
 	var r: int = maxi(1, current_level)
 	if is_rival:
 		return get_rival_damage_multiplier(is_leader)
-	# Tarafsız birimler de oyun ilerledikçe güçlenir.
-	return 0.75 + float(r - 1) * 0.14
+	return neutral_damage_mult_start + float(r - 1) * neutral_damage_growth_per_round
 
 
 func get_recruit_chance_for_faction(faction_id: int) -> float:
@@ -408,6 +518,7 @@ func reset_progression() -> void:
 	player_one_shot_risk = 0.0
 	player_knockback_res_bonus = 0.0
 	player_crit_chance = 0.0
+	player_regen_level = 0
 	player_recruit_chance_bonus = 0.0
 	enemy_slowdown_pct = 0.0
 
@@ -417,6 +528,7 @@ func reset_progression() -> void:
 
 	acquired_mutations.clear()
 	acquired_card_counts.clear()
+	rival_kill_counts.clear()
 	_is_level_transition_pending = false
 	_pending_card_phase = CardPhase.NONE
 
@@ -451,6 +563,9 @@ func _on_enemy_killed(_victim: Node3D, old_faction_id: int, killer_faction_id: i
 		return
 	if not is_instance_valid(SquadManager) or not SquadManager.is_gameplay_active():
 		return
+	if killer_faction_id > SquadManager.PLAYER_FACTION_ID and old_faction_id != killer_faction_id:
+		_register_rival_kill(killer_faction_id)
+		return
 	if killer_faction_id != SquadManager.PLAYER_FACTION_ID:
 		return
 	if old_faction_id == SquadManager.PLAYER_FACTION_ID:
@@ -467,6 +582,17 @@ func _on_enemy_killed(_victim: Node3D, old_faction_id: int, killer_faction_id: i
 		evolution_glow_started.emit(current_level, recruits_this_level, required)
 
 	_refresh_hud()
+
+
+## Rakip ordunun öldürmelerini sayar; eşik geçilince lider anında seviye atlar.
+func _register_rival_kill(rival_faction_id: int) -> void:
+	var prev_bonus: int = get_rival_kill_level_bonus(rival_faction_id)
+	rival_kill_counts[rival_faction_id] = int(rival_kill_counts.get(rival_faction_id, 0)) + 1
+	if get_rival_kill_level_bonus(rival_faction_id) <= prev_bonus:
+		return
+	var leader: Node3D = SquadManager.get_faction_leader(rival_faction_id)
+	if is_instance_valid(leader) and leader.has_method("apply_level_up"):
+		leader.call("apply_level_up", get_enemy_target_level(rival_faction_id, true), true)
 
 
 func _on_round_timer_finished() -> void:
@@ -698,6 +824,9 @@ func _apply_upgrade_card(card: UpgradeCardData) -> void:
 					player_max_hp_increased = true
 			CardEffectEntry.EffectType.PLAYER_HEAL_FLAT:
 				_heal_player_flat(absf(entry.value))
+			CardEffectEntry.EffectType.PLAYER_REGEN_LEVEL:
+				player_regen_level = clampi(player_regen_level + int(round(entry.value)), 0, max_regen_level)
+				player_dirty = true
 			CardEffectEntry.EffectType.PLAYER_DAMAGE_PCT:
 				player_damage_mult = maxf(0.15, player_damage_mult * (1.0 + pct))
 				player_dirty = true
@@ -976,6 +1105,10 @@ func _generate_character_build_cards(profile: UnitClassProfile, count: int) -> A
 				UpgradeCardData.create("build_small_vital_" + lv_tag, "Çevik Kalp", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 14.0, false),
 					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0, false)
+				]),
+				UpgradeCardData.create("build_small_regen_" + lv_tag, "Taze Kan", "BUILD • SMALL", "", Color(0.32, 0.92, 0.56, 1.0), [
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_REGEN_LEVEL, 2.0, false),
+					CardEffectEntry.create(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 6.0, false)
 				])
 			]
 		UnitClassProfile.UnitClassType.LARGE:
@@ -1281,6 +1414,34 @@ func _ensure_ui_nodes() -> void:
 		_mutation_ui.upgrade_card_chosen.connect(_on_upgrade_card_chosen)
 		add_child(_mutation_ui)
 
+	if not is_instance_valid(_recruit_popup):
+		_recruit_popup = RecruitBudgetPopupUI.new()
+		_recruit_popup.name = "RecruitBudgetPopupUI"
+		add_child(_recruit_popup)
+
+	# Bu HUD'lar progression_manager.tscn içinde sahne olarak duruyor (editörden düzenlenebilir);
+	# sahnede yoksa .tscn'den oluşturulur.
+	if not is_instance_valid(_player_stats_hud):
+		_player_stats_hud = _get_or_instance_ui("PlayerStatsHUD", "res://Scenes/UI/player_stats_hud.tscn") as PlayerStatsHUD
+	if not is_instance_valid(_kill_feed):
+		_kill_feed = _get_or_instance_ui("KillFeedUI", "res://Scenes/UI/kill_feed_ui.tscn") as KillFeedUI
+	if not is_instance_valid(_squad_roster):
+		_squad_roster = _get_or_instance_ui("SquadRosterUI", "res://Scenes/UI/squad_roster_ui.tscn") as SquadRosterUI
+
+
+func _get_or_instance_ui(node_name: String, scene_path: String) -> Node:
+	var existing: Node = get_node_or_null(node_name)
+	if existing != null:
+		return existing
+	var scene: PackedScene = load(scene_path) as PackedScene
+	if scene == null:
+		push_warning("UI sahnesi yüklenemedi: %s" % scene_path)
+		return null
+	var inst: Node = scene.instantiate()
+	inst.name = node_name
+	add_child(inst)
+	return inst
+
 
 func _configure_hud_timer_visuals() -> void:
 	if not is_instance_valid(_hud):
@@ -1325,3 +1486,48 @@ func _refresh_hud() -> void:
 		required,
 		is_evolution_ready
 	)
+
+
+# --- Debug (F3 paneli) ----------------------------------------------------------
+
+## Tek bir kart etkisini oyuncuya anında uygular (debug).
+func debug_apply_effect(effect_type: CardEffectEntry.EffectType, value: float) -> void:
+	var entry: CardEffectEntry = CardEffectEntry.create(effect_type, value, false)
+	var effects: Array[CardEffectEntry] = [entry]
+	var card: UpgradeCardData = UpgradeCardData.create("debug_%d_%d" % [int(effect_type), Time.get_ticks_msec()], "Debug", "DEBUG", "", Color.WHITE, effects)
+	_apply_upgrade_card(card)
+	_refresh_hud()
+
+
+## Kartlardan gelen tüm oyuncu bonuslarını sıfırlar (raund / sınıf korunur).
+func debug_reset_player_bonuses() -> void:
+	player_hp_mult = 1.0
+	player_bonus_max_hp = 0.0
+	player_damage_mult = 1.0
+	player_speed_mult = 1.0
+	player_attack_speed_mult = 1.0
+	player_cooldown_mult = 1.0
+	player_range_mult = 1.0
+	player_dodge_bonus = 0.0
+	player_block_bonus = 0.0
+	player_instant_death_bonus = 0.0
+	player_one_shot_risk = 0.0
+	player_knockback_res_bonus = 0.0
+	player_crit_chance = 0.0
+	player_recruit_chance_bonus = 0.0
+	player_regen_level = 0
+	_refresh_live_player_stats(false)
+	_refresh_hud()
+
+
+## Raund süresini bitirir -> kart / sınıf seçimi akışı hemen başlar.
+func debug_finish_round() -> void:
+	round_elapsed = get_current_round_duration()
+
+
+## Raund hedefini tamamlanmış sayar (oyuncu parlar; raund sonunda build kartları / sınıf seçimi gelir).
+func debug_set_evolution_ready() -> void:
+	recruits_this_level = maxi(recruits_this_level, get_recruits_required_for_evolution())
+	is_evolution_ready = true
+	_set_player_evolution_glow(true)
+	_refresh_hud()

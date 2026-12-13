@@ -371,10 +371,6 @@ func _pick_new_roam_point(my_pos: Vector3) -> void:
 func _find_best_neutral(origin: Vector3, prefer_isolated: bool) -> Node3D:
 	var neutrals: Array[Node3D] = SquadManager.get_faction_members_raw(SquadManager.NEUTRAL_FACTION_ID)
 	var max_dist_sq: float = neutral_search_range * neutral_search_range
-	var crowd_sq: float = isolated_prey_check_radius * isolated_prey_check_radius
-	var all_combatants: Array[Node3D] = []
-	if prefer_isolated:
-		all_combatants = SquadManager.get_all_combatants_cached()
 	var my_faction: int = _owner_unit.get_faction_id()
 
 	var best: Node3D = null
@@ -391,15 +387,16 @@ func _find_best_neutral(origin: Vector3, prefer_isolated: bool) -> Node3D:
 		var score: float = 36.0 - dist * 1.15
 
 		if prefer_isolated:
+			# Uzamsal ızgara: sadece avın çevresindeki kalabalık sayılır (tüm birimleri taramak yerine).
 			var nearby_hostiles: int = 0
-			for other: Node3D in all_combatants:
-				if other == unit or other == _owner_unit or not _is_target_alive(other):
+			for idx: int in SquadManager.query_spatial(unit.global_position, isolated_prey_check_radius):
+				var other: Node3D = SquadManager.spatial_nodes[idx]
+				if other == unit or other == _owner_unit:
 					continue
-				var other_health: HealthComponent = SquadManager.get_unit_health(other)
-				if other_health != null and other_health.faction_id == my_faction:
+				var other_health: HealthComponent = SquadManager.spatial_healths[idx]
+				if not is_instance_valid(other_health) or other_health.is_dead or other_health.faction_id == my_faction:
 					continue
-				if _horizontal_delta(unit.global_position, other.global_position).length_squared() <= crowd_sq:
-					nearby_hostiles += 1
+				nearby_hostiles += 1
 			score -= float(nearby_hostiles) * 5.0
 
 		if score > best_score:
@@ -422,27 +419,25 @@ func _evaluate_local_crowd_threat(
 		"centroid": Vector3.ZERO
 	}
 
-	var radius_sq: float = local_threat_radius * local_threat_radius
-	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
 	var hostile_count: int = 0
 	var hostile_power: float = 0.0
 	var centroid_sum: Vector3 = Vector3.ZERO
 	var nearest: Node3D = null
 	var nearest_dist_sq: float = INF
 
-	for cand: Node3D in candidates:
-		if cand == _owner_unit or not _is_target_alive(cand):
+	for idx: int in SquadManager.query_spatial(my_pos, local_threat_radius):
+		var cand: Node3D = SquadManager.spatial_nodes[idx]
+		if cand == _owner_unit or not is_instance_valid(cand):
 			continue
-		var h: HealthComponent = SquadManager.get_unit_health(cand)
-		if h == null or not SquadManager.is_hostile(my_faction, h.faction_id):
+		var h: HealthComponent = SquadManager.spatial_healths[idx]
+		if not is_instance_valid(h) or h.is_dead or not SquadManager.is_hostile(my_faction, h.faction_id):
 			continue
 		if h.faction_id == SquadManager.PLAYER_FACTION_ID and SquadManager.is_player_protected_by_grace():
 			continue
-		var dist_sq: float = _horizontal_delta(my_pos, cand.global_position).length_squared()
-		if dist_sq > radius_sq:
-			continue
+		var cand_pos: Vector3 = SquadManager.spatial_positions[idx]
+		var dist_sq: float = _horizontal_delta(my_pos, cand_pos).length_squared()
 		hostile_count += 1
-		centroid_sum += cand.global_position
+		centroid_sum += cand_pos
 		var weight: float = 1.0
 		if cand.has_method("get_power_weight"):
 			weight = float(cand.call("get_power_weight"))
@@ -500,15 +495,19 @@ func _find_free_alternative_target(blocked_leader: Node3D, origin: Vector3) -> N
 	var max_dist_sq: float = 120.0
 	var best: Node3D = null
 	var best_dist_sq: float = max_dist_sq
-	for cand: Node3D in SquadManager.get_all_combatants_cached():
-		if cand == _owner_unit or cand == blocked_leader or not _is_target_valid_hostile(cand):
+	for idx: int in SquadManager.query_spatial(origin, sqrt(max_dist_sq)):
+		var cand: Node3D = SquadManager.spatial_nodes[idx]
+		if cand == _owner_unit or cand == blocked_leader:
+			continue
+		var dist_sq: float = _horizontal_delta(origin, SquadManager.spatial_positions[idx]).length_squared()
+		if dist_sq >= best_dist_sq:
+			continue
+		if not _is_target_valid_hostile(cand):
 			continue
 		if SquadManager.is_faction_leader_node(cand) and not SquadManager.has_free_attack_slot(cand, _owner_unit):
 			continue
-		var dist_sq: float = _horizontal_delta(origin, cand.global_position).length_squared()
-		if dist_sq < best_dist_sq:
-			best_dist_sq = dist_sq
-			best = cand
+		best_dist_sq = dist_sq
+		best = cand
 	return best
 
 

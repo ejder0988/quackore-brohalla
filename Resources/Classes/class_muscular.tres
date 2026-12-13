@@ -24,7 +24,7 @@ frame_count = 1
 fps = 12.0
 loop = true
 use_region = true
-region_origin = Vector2i(720, 416)
+region_origin = Vector2i(672, 416)
 
 [sub_resource type="Resource" id="Medium_Level_1"]
 script = ExtResource("3_level_data")
@@ -51,7 +51,7 @@ frame_count = 1
 fps = 12.0
 loop = true
 use_region = true
-region_origin = Vector2i(720, 464)
+region_origin = Vector2i(672, 464)
 
 [sub_resource type="Resource" id="Medium_Level_2"]
 script = ExtResource("3_level_data")
@@ -71,7 +71,7 @@ frame_count = 1
 fps = 12.0
 loop = true
 use_region = true
-region_origin = Vector2i(720, 512)
+region_origin = Vector2i(672, 512)
 
 [sub_resource type="Resource" id="Medium_Level_3"]
 script = ExtResource("3_level_data")
@@ -91,7 +91,7 @@ frame_count = 1
 fps = 12.0
 loop = true
 use_region = true
-region_origin = Vector2i(720, 560)
+region_origin = Vector2i(672, 560)
 
 [sub_resource type="Resource" id="Medium_Level_4"]
 script = ExtResource("3_level_data")
@@ -111,7 +111,7 @@ frame_count = 1
 fps = 12.0
 loop = true
 use_region = true
-region_origin = Vector2i(720, 608)
+region_origin = Vector2i(672, 608)
 
 [sub_resource type="Resource" id="Medium_Level_5"]
 script = ExtResource("3_level_data")

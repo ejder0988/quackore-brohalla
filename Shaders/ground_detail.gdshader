@@ -16,6 +16,10 @@ uniform sampler2D side_texture : source_color, filter_nearest, repeat_enable;
 uniform vec4 base_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float base_roughness : hint_range(0.0, 1.0, 0.02) = 0.72;
 uniform float base_specular : hint_range(0.0, 1.0, 0.02) = 0.25;
+// Açıkken doku mesh UV'si yerine dünya koordinatından örneklenir (üst: XZ, yanlar: XY/ZY).
+// BoxMesh gibi atlas UV'li bloklarda doku hücreden hücreye kesintisiz akar; 1.0 = her hücrede 1 tekrar.
+uniform bool use_world_uv = false;
+uniform float world_uv_scale : hint_range(0.05, 4.0, 0.05) = 1.0;
 
 group_uniforms MacroAntiTiling;
 // Dünya koordinatlarına bağlı geniş ölçekli gürültü ile tekrarlayan karo görünümünü kırar.
@@ -46,6 +50,7 @@ uniform float stone_threshold : hint_range(0.1, 0.9, 0.01) = 0.72;
 uniform float stone_softness : hint_range(0.02, 0.4, 0.01) = 0.14;
 
 varying vec2 v_world_xz;
+varying vec2 v_base_uv;
 varying vec2 v_macro_uv1;
 varying vec2 v_macro_uv2;
 varying vec2 v_cloud_uv1;
@@ -57,6 +62,20 @@ void vertex() {
 	vec3 world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 
 	v_world_xz = world_pos.xz;
+	v_base_uv = UV;
+	if (use_world_uv) {
+		// Blok yüzleri düz olduğundan baskın eksen seçimi vertex başına yeterli.
+		vec3 an = abs(world_normal);
+		vec2 wuv;
+		if (an.y >= max(an.x, an.z)) {
+			wuv = world_pos.xz;
+		} else if (an.x >= an.z) {
+			wuv = vec2(world_pos.z, -world_pos.y);
+		} else {
+			wuv = vec2(world_pos.x, -world_pos.y);
+		}
+		v_base_uv = wuv * world_uv_scale;
+	}
 	v_macro_uv1 = world_pos.xz * macro_noise_scale;
 	v_macro_uv2 = world_pos.xz * detail_noise_scale + vec2(0.41, 0.29);
 
@@ -78,8 +97,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 top_col = texture(albedo_texture, UV).rgb;
-	vec3 base_col = use_side_texture ? mix(texture(side_texture, UV).rgb, top_col, v_masks.x) : top_col;
+	vec3 top_col = texture(albedo_texture, v_base_uv).rgb;
+	vec3 base_col = use_side_texture ? mix(texture(side_texture, v_base_uv).rgb, top_col, v_masks.x) : top_col;
 	vec3 col = base_col * base_tint.rgb;
 
 	// İki oktavlı dünya uzayı makro gürültüsü (128x128 önbellek dostu doku)

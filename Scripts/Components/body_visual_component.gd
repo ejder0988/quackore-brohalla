@@ -173,9 +173,47 @@ func _ready() -> void:
 		_refresh_sprite_frame()
 
 
+## Kare başına bir kez çözülen aktif kamera (her birim ayrı ayrı aramasın).
+var _offscreen_anim_delta: float = 0.0
+static var _screen_cam: Camera3D = null
+static var _screen_cam_frame: int = -1
+## Ekran kenarındaki birimler donmasın diye görüş alanı testinde kullanılan ek pay (metre).
+const SCREEN_CULL_MARGIN: float = 1.5
+
+
+## point kameranın görüş alanında (kenar payıyla) mı? Kamera yoksa her zaman true.
+static func is_point_on_screen(any_node: Node, point: Vector3) -> bool:
+	var frame: int = Engine.get_process_frames()
+	if _screen_cam_frame != frame:
+		_screen_cam_frame = frame
+		var vp: Viewport = any_node.get_viewport() if any_node != null else null
+		_screen_cam = vp.get_camera_3d() if vp != null else null
+	if not is_instance_valid(_screen_cam):
+		return true
+	if _screen_cam.is_position_in_frustum(point):
+		return true
+	# Kenar payı: noktayı kameraya doğru biraz yaklaştırıp tekrar dene (yarım görünen sprite'lar için).
+	var to_cam: Vector3 = _screen_cam.global_position - point
+	var dist: float = to_cam.length()
+	if dist < 0.001:
+		return true
+	var lateral: Vector3 = _screen_cam.global_transform.basis.x * SCREEN_CULL_MARGIN
+	return _screen_cam.is_position_in_frustum(point + lateral) or _screen_cam.is_position_in_frustum(point - lateral) 		or _screen_cam.is_position_in_frustum(point + Vector3.UP * SCREEN_CULL_MARGIN) 		or _screen_cam.is_position_in_frustum(point - Vector3.UP * SCREEN_CULL_MARGIN)
+
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(_sprite):
 		return
+
+	# Ekran dışındaki birimin sprite animasyonu / sarsıntısı görünmez: sadece zamanlayıcıları ilerlet.
+	if not is_point_on_screen(self, _sprite.global_position):
+		if _shake_timer > 0.0:
+			_shake_timer = maxf(0.0, _shake_timer - delta)
+		_offscreen_anim_delta += delta
+		return
+	if _offscreen_anim_delta > 0.0:
+		delta += _offscreen_anim_delta
+		_offscreen_anim_delta = 0.0
 
 	_update_camera_relative_flip()
 	_advance_pose_animation(delta)
@@ -274,6 +312,21 @@ func advance_punch_animation() -> void:
 	if current_pose == Pose.PUNCH:
 		_restart_pose_animation_state()
 		_refresh_sprite_frame()
+
+
+## Pozu animasyon oynatmadan belirli bir karede sabitler (frame_index < 0 ise klibin son karesi = vuruş anı).
+## Medium Lv5 Boğa Hücumu'nda idle <-> vuruş karesi arasında hızlı geçiş için kullanılır.
+func force_pose_frame(pose: Pose, frame_index: int = -1) -> void:
+	current_pose = pose
+	var clip: SpriteAnimationClip = _resolve_clip_for_pose(pose)
+	if clip != null:
+		var count: int = maxi(1, clip.get_frame_count())
+		_anim_frame = count - 1 if frame_index < 0 else clampi(frame_index, 0, count - 1)
+		_anim_time = float(_anim_frame) / maxf(1.0, clip.fps)
+	else:
+		_anim_frame = 0
+		_anim_time = 0.0
+	_refresh_sprite_frame()
 
 
 func has_pose_animation(pose: Pose) -> bool:

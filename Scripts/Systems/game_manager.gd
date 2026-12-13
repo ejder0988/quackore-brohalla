@@ -84,6 +84,7 @@ func restart_game() -> void:
 	var tree: SceneTree = get_tree()
 	if tree != null:
 		tree.paused = false
+	DeathCamController.abort_active()
 	Engine.time_scale = 1.0
 	HitFeedbackController.reset_all()
 	if is_instance_valid(_game_over_ui):
@@ -97,6 +98,16 @@ func _on_match_state_changed(new_state: SquadManager.MatchState) -> void:
 	if not is_instance_valid(_game_over_ui):
 		return
 	if new_state == SquadManager.MatchState.GAME_OVER:
+		# Deathcam ölüm anını gösterirken Game Over UI bekler; bitince devralır.
+		# (Player, GAME_OVER state'inden hemen sonra aynı karede deathcam'i başlatır.)
+		await get_tree().process_frame
+		var dc: DeathCamController = DeathCamController.get_active()
+		if dc != null and DeathCamController.is_playing_now():
+			var completed: bool = await dc.finished
+			if not completed:
+				return
+		if SquadManager.match_state != SquadManager.MatchState.GAME_OVER or _is_transitioning:
+			return
 		_game_over_ui.show_game_over()
 	else:
 		_game_over_ui.hide_game_over()

@@ -77,6 +77,22 @@ var _attacker_slot_target: Dictionary = {}
 var _combatants_cache: Array[Node3D] = []
 var _combatants_cache_frame: int = -1
 var _combatants_dirty: bool = true
+var _combatants_version: int = 0
+
+## Uzamsal ızgara (spatial hash): her fizik karesinde en fazla bir kez kurulur.
+## Hedef arama / ayrışma gibi sıcak döngüler tüm birimleri taramak yerine sadece yakın hücrelere bakar
+## (birim sayısı arttıkça O(N²) yerine ~O(N) maliyet).
+const SPATIAL_CELL_SIZE: float = 4.0
+## Sorgu sonuçlarında indeks -> düğüm / konum / can bileşeni (aynı kare içinde geçerli).
+var spatial_nodes: Array[Node3D] = []
+var spatial_positions: PackedVector3Array = PackedVector3Array()
+var spatial_healths: Array[HealthComponent] = []
+var _spatial_buckets: Dictionary = {}
+var _spatial_frame: int = -1
+var _spatial_version: int = -1
+var _faction_stats_cache: Dictionary = {}
+var _faction_stats_frame: int = -1
+var _faction_stats_version: int = -1
 var _health_cache: Dictionary = {}
 var _combat_cache: Dictionary = {}
 var _focused_targets: Dictionary = {}
@@ -89,6 +105,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Yol bulucuyu (ve açık alan hızlı hareket verisini) takipçi beklemeden hazır et.
+	if _navigator != null and not _navigator.is_built():
+		get_navigator(get_viewport().find_world_3d())
+
 	if match_state != MatchState.PLAYING:
 		return
 
@@ -220,6 +240,13 @@ func register_map_layout(
 	valid_walkable_points.assign(walkable_points)
 	_navigator = GridNavigator.new(valid_walkable_points, cell_size) if not walkable_points.is_empty() else null
 	_navigator_register_frame = Engine.get_physics_frames()
+
+
+## Sadece zaten inşa edilmiş yol bulucuyu döndürür (dünya erişimi gerektirmez; sıcak döngüler için).
+func get_built_navigator() -> GridNavigator:
+	if _navigator != null and _navigator.is_built():
+		return _navigator
+	return null
 
 
 ## Hazırsa yol bulucuyu döndürür; harita kaydedilmediyse veya henüz inşa edilemiyorsa null.
@@ -428,11 +455,10 @@ func get_faction_color(faction_id: int) -> Color:
 
 
 func is_non_combatant_pivot(node: Node3D) -> bool:
-	if not is_instance_valid(node) or node.is_queued_for_deletion():
+	# Pivot modu sadece oyuncuda var; has_method/call yerine tip kontrolü (sıcak döngülerde çok daha ucuz).
+	if not (node is Player) or not is_instance_valid(node):
 		return false
-	if node.has_method("is_pivot_mode"):
-		return bool(node.call("is_pivot_mode"))
-	return false
+	return (node as Player).is_pivot_mode()
 
 
 func mark_combatants_dirty() -> void:
@@ -446,29 +472,13 @@ func clear_attack_slots_targeting(target: Node3D) -> void:
 
 
 func get_faction_size(faction_id: int) -> int:
-	if not _factions.has(faction_id):
-		return 0
-	var data: FactionData = _factions[faction_id] as FactionData
-	_prune_invalid_members(data)
-	var count: int = 0
-	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and not is_non_combatant_pivot(data.leader) and _is_unit_alive(data.leader):
-		count += 1
-	for member: Node3D in data.members:
-		if _is_unit_alive(member):
-			count += 1
-	return count
+	var stats: PackedFloat32Array = _get_faction_stats(faction_id)
+	return int(stats[0]) if not stats.is_empty() else 0
 
 
 func get_faction_follower_count(faction_id: int) -> int:
-	if not _factions.has(faction_id):
-		return 0
-	var data: FactionData = _factions[faction_id] as FactionData
-	_prune_invalid_members(data)
-	var count: int = 0
-	for member: Node3D in data.members:
-		if _is_unit_alive(member):
-			count += 1
-	return count
+	var stats: PackedFloat32Array = _get_faction_stats(faction_id)
+	return int(stats[1]) if not stats.is_empty() else 0
 
 
 func is_faction_leader_node(node: Node3D) -> bool:
@@ -509,18 +519,42 @@ func get_allowed_attackers_for_leader(leader: Node3D) -> int:
 
 
 func get_faction_power(faction_id: int) -> float:
+	var stats: PackedFloat32Array = _get_faction_stats(faction_id)
+	return stats[2] if not stats.is_empty() else 0.0
+
+
+## Fraksiyon boyutu / takipçi sayısı / güç: botlar bunları her karar turunda her rakip için sorar.
+## Üyeleri her çağrıda gezmek yerine fizik karesi başına (veya kadro değişince) bir kez hesaplanır.
+## Dönüş: [boyut, takipçi_sayısı, güç] veya fraksiyon yoksa boş dizi.
+func _get_faction_stats(faction_id: int) -> PackedFloat32Array:
 	if not _factions.has(faction_id):
-		return 0.0
+		return PackedFloat32Array()
+	var cur_frame: int = Engine.get_physics_frames()
+	if _faction_stats_frame != cur_frame or _faction_stats_version != _combatants_version or _combatants_dirty:
+		get_all_combatants_cached()
+		_faction_stats_frame = cur_frame
+		_faction_stats_version = _combatants_version
+		_faction_stats_cache.clear()
+	var cached: Variant = _faction_stats_cache.get(faction_id)
+	if cached != null:
+		return cached as PackedFloat32Array
+
 	var data: FactionData = _factions[faction_id] as FactionData
 	_prune_invalid_members(data)
-
+	var size: int = 0
+	var followers: int = 0
 	var total_power: float = 0.0
 	if is_instance_valid(data.leader) and not data.leader.is_queued_for_deletion() and not is_non_combatant_pivot(data.leader) and _is_unit_alive(data.leader):
+		size += 1
 		total_power += _compute_unit_power(data.leader)
 	for member: Node3D in data.members:
 		if _is_unit_alive(member):
+			size += 1
+			followers += 1
 			total_power += _compute_unit_power(member)
-	return total_power
+	var result := PackedFloat32Array([float(size), float(followers), total_power])
+	_faction_stats_cache[faction_id] = result
+	return result
 
 
 func get_active_leader_factions(exclude_faction_id: int = -1) -> Array[int]:
@@ -599,7 +633,69 @@ func get_all_combatants_cached() -> Array[Node3D]:
 
 	_combatants_dirty = false
 	_combatants_cache_frame = cur_frame
+	_combatants_version += 1
 	return _combatants_cache
+
+
+func _ensure_spatial_index() -> void:
+	get_all_combatants_cached()
+	var cur_frame: int = Engine.get_physics_frames()
+	if _spatial_frame == cur_frame and _spatial_version == _combatants_version:
+		return
+	_spatial_frame = cur_frame
+	_spatial_version = _combatants_version
+
+	spatial_nodes.clear()
+	spatial_healths.clear()
+	spatial_positions.resize(0)
+	_spatial_buckets.clear()
+	var inv_cell: float = 1.0 / SPATIAL_CELL_SIZE
+	for node: Node3D in _combatants_cache:
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		var health: HealthComponent = get_unit_health(node)
+		if health == null or health.is_dead:
+			continue
+		var pos: Vector3 = node.global_position
+		var idx: int = spatial_nodes.size()
+		spatial_nodes.append(node)
+		spatial_healths.append(health)
+		spatial_positions.append(pos)
+		var key := Vector2i(floori(pos.x * inv_cell), floori(pos.z * inv_cell))
+		var bucket: Variant = _spatial_buckets.get(key)
+		if bucket == null:
+			_spatial_buckets[key] = PackedInt32Array([idx])
+		else:
+			var arr: PackedInt32Array = bucket
+			arr.append(idx)
+			_spatial_buckets[key] = arr
+
+
+## origin çevresinde radius (yatay) içindeki savaşçıların uzamsal indekslerini döndürür.
+## Sonuçlar spatial_nodes / spatial_positions / spatial_healths ile okunur ve sadece bu fizik karesinde geçerlidir.
+func query_spatial(origin: Vector3, radius: float) -> PackedInt32Array:
+	_ensure_spatial_index()
+	var result := PackedInt32Array()
+	if spatial_nodes.is_empty():
+		return result
+	var inv_cell: float = 1.0 / SPATIAL_CELL_SIZE
+	var r_sq: float = radius * radius
+	var min_x: int = floori((origin.x - radius) * inv_cell)
+	var max_x: int = floori((origin.x + radius) * inv_cell)
+	var min_z: int = floori((origin.z - radius) * inv_cell)
+	var max_z: int = floori((origin.z + radius) * inv_cell)
+	for cx: int in range(min_x, max_x + 1):
+		for cz: int in range(min_z, max_z + 1):
+			var bucket: Variant = _spatial_buckets.get(Vector2i(cx, cz))
+			if bucket == null:
+				continue
+			for idx: int in (bucket as PackedInt32Array):
+				var p: Vector3 = spatial_positions[idx]
+				var dx: float = p.x - origin.x
+				var dz: float = p.z - origin.z
+				if dx * dx + dz * dz <= r_sq:
+					result.append(idx)
+	return result
 
 
 func get_unit_health(unit: Node3D) -> HealthComponent:

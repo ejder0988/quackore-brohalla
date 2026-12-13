@@ -11,8 +11,19 @@ signal died(victim: Node3D, killer: Node3D, killer_faction_id: int)
 var current_hp: float = 100.0
 var is_dead: bool = false
 var last_attacker: Node3D = null
+## Debug: açıkken hiç hasar almaz (F3 panelindeki Ölümsüzlük).
+var god_mode: bool = false
 
 var _invulnerable_timer: float = 0.0
+var _regen_accum: float = 0.0
+var _regen_tick: float = 0.0
+
+## Saniyede yenilenen can (kalp). 0 = yenilenme yok. Oyuncuda ProgressionManager regen seviyesinden gelir.
+var regen_per_second: float = 0.0:
+	set(value):
+		regen_per_second = maxf(0.0, value)
+		if regen_per_second > 0.0:
+			set_physics_process(true)
 
 
 func _ready() -> void:
@@ -25,8 +36,24 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _invulnerable_timer > 0.0:
 		_invulnerable_timer = maxf(0.0, _invulnerable_timer - delta)
-	if _invulnerable_timer <= 0.0:
+	if regen_per_second > 0.0:
+		_tick_regen(delta)
+	elif _invulnerable_timer <= 0.0:
 		set_physics_process(false)
+
+
+## Her karede sinyal yaymamak için birikip 0.25 sn'de bir iyileştirir.
+func _tick_regen(delta: float) -> void:
+	if is_dead or current_hp >= max_hp:
+		_regen_accum = 0.0
+		_regen_tick = 0.0
+		return
+	_regen_accum += regen_per_second * delta
+	_regen_tick += delta
+	if _regen_tick >= 0.25:
+		_regen_tick = 0.0
+		heal(_regen_accum)
+		_regen_accum = 0.0
 
 
 func initialize(p_max_hp: float, p_faction_id: int) -> void:
@@ -53,7 +80,7 @@ func is_invulnerable() -> bool:
 
 
 func take_damage(amount: float, attacker: Node3D, attacker_faction_id: int) -> void:
-	if is_dead or amount <= 0.0 or _invulnerable_timer > 0.0:
+	if is_dead or amount <= 0.0 or _invulnerable_timer > 0.0 or god_mode:
 		return
 	if not SquadManager.is_hostile(attacker_faction_id, faction_id):
 		return

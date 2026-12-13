@@ -30,7 +30,8 @@ enum EffectType {
 	SLOWDOWN_EVERYTHING_PCT,        ## 22: Genel - Slowdown Everything (BUFF! Tüm düşmanları yavaşlatır)
 	PLAYER_SLOWDOWN_WALK_PCT,       ## 23: Genel - Slowdown Walk (NERF! Oyuncu yürüme hızını yavaşlatır)
 	PLAYER_MAX_HP_FLAT,             ## 24: Sağlık - Max Kalp Artışı (+N kalp, şapkalı kalp)
-	PLAYER_HEAL_FLAT                ## 25: Sağlık - Kalp İyileştirme (+N kalp, max canı geçemez)
+	PLAYER_HEAL_FLAT,               ## 25: Sağlık - Kalp İyileştirme (+N kalp, max canı geçemez)
+	PLAYER_REGEN_LEVEL              ## 26: Sağlık - Regeneration seviyesi (+N seviye, saniyede can yenilenir)
 }
 
 const ICON_ONESHOT_PATH: String = "res://Resources/Icons/icon_oneshot.tres"
@@ -80,7 +81,7 @@ func get_value_text() -> String:
 			if abs_val >= 100.0:
 				return "%100"
 			return "+%%%s" % val_str
-		EffectType.PLAYER_MAX_HP_FLAT, EffectType.PLAYER_HEAL_FLAT:
+		EffectType.PLAYER_MAX_HP_FLAT, EffectType.PLAYER_HEAL_FLAT, EffectType.PLAYER_REGEN_LEVEL:
 			return "%s%s" % [sign_str, val_str]
 		EffectType.HEAL_ALLY_UNITS_COUNT:
 			return "+%d" % maxi(1, int(round(abs_val)))
@@ -124,7 +125,7 @@ static func get_default_icon_path(p_type: EffectType, p_value: float = 1.0) -> S
 			return ICON_KING_RECRUIT_PATH
 		EffectType.PLAYER_RECRUIT_CHANCE_PCT:
 			return ICON_RECRUIT_PATH
-		EffectType.HEAL_ALLY_UNITS_COUNT, EffectType.HEAL_ALL_UNITS_PCT, EffectType.HEAL_PLAYER_PCT, EffectType.PLAYER_HEAL_FLAT:
+		EffectType.HEAL_ALLY_UNITS_COUNT, EffectType.HEAL_ALL_UNITS_PCT, EffectType.HEAL_PLAYER_PCT, EffectType.PLAYER_HEAL_FLAT, EffectType.PLAYER_REGEN_LEVEL:
 			return ICON_HEAL_PATH
 		EffectType.PLAYER_DAMAGE_PCT, EffectType.ARMY_DAMAGE_PCT, EffectType.GENERAL_DAMAGE_PCT, EffectType.PLAYER_RANGE_PCT:
 			return ICON_DAMAGE_PATH

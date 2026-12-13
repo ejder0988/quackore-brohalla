@@ -11,15 +11,18 @@ const DEFAULT_UNIT_SCENE: PackedScene = preload("res://Scenes/unit.tscn")
 signal game_over()
 signal leader_transferred(new_position: Vector3, remaining_members: int)
 signal control_mode_changed(is_pivot: bool)
+## Q ile asker değiştirildiğinde veya lider devrinde kontrol edilen beden değişince yayılır (HUD yenilemesi için).
+signal controlled_body_changed()
 
 @export var speed: float = 5.2
-@export var jump_velocity: float = 4.5
 @export var faction_id: int = 1
 @export var faction_color: Color = Color(0.2, 0.78, 1.0, 1.0)
 @export var starting_class_profile: UnitClassProfile = null
 @export_range(1, 5) var class_level: int = 1
 @export var body_index: int = 0
 @export var stats: UnitStats = null
+## Kill feed ve HUD'da görünen oyuncu adı (ileride isim değiştirme ekranı buraya yazar).
+@export var player_display_name: String = "Player"
 
 @export_group("Savaş ve Geri Bildirim")
 @export var show_facing_indicator: bool = true
@@ -67,6 +70,18 @@ signal control_mode_changed(is_pivot: bool)
 @export_range(0.0, 0.5, 0.02, "suffix:sn") var camera_swap_glide_duration: float = 0.18
 @export var pivot_move_speed_multiplier: float = 1.0
 
+@export_group("Ölüm Kamerası (Deathcam)")
+@export var enable_death_cam: bool = true
+## Ölümden önceki bu süre içinde alınan toplam hasar "ani ölüm" analizi için toplanır.
+@export_range(0.1, 1.5, 0.05, "suffix:sn") var death_burst_window: float = 0.45
+## Pencere içindeki toplam hasar max HP'nin bu oranını geçerse ölüm "tek atma / kuşatılma" sayılır.
+@export_range(0.2, 1.0, 0.05) var death_burst_damage_ratio: float = 0.6
+## Tek bir darbe max HP'nin bu oranını geçerse direkt "tek vuruş" sayılır.
+@export_range(0.2, 1.0, 0.05) var death_one_shot_hit_ratio: float = 0.45
+## Asker devri olan (oyun bitmeyen) ölümlerde ölüm anı için kısa donma.
+@export_range(0.0, 0.4, 0.01, "suffix:sn") var transfer_death_beat_duration: float = 0.12
+@export_range(0.0, 0.6, 0.01, "suffix:sn") var transfer_burst_death_beat_duration: float = 0.26
+
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var camera_pivot_y: Node3D = $CameraPivotY
 @onready var camera_3d: Camera3D = $CameraPivotY/CameraPivotX/Camera3D
@@ -78,6 +93,9 @@ signal control_mode_changed(is_pivot: bool)
 @onready var faction_ring: FactionRing = $FactionRing
 @onready var facing_indicator: FacingIndicator = $FacingIndicator
 @onready var health_bar_3d: HealthBar3D = $Sprite3D/HealthBar3D
+
+## Belirli aralıklarla otomatik tetiklenen sınıf yeteneği (sahnede yoksa _ready'de kodla eklenir).
+var class_ability: ClassAbilityComponent = null
 
 var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 var is_game_over: bool = false
@@ -91,6 +109,7 @@ var _q_hold_triggered: bool = false
 var _is_switching_control: bool = false
 var _recent_swap_unit_ids: Array[int] = []
 var _camera_glide_tween: Tween = null
+var _damage_log: Array[Dictionary] = []  # {t: msec, amount: float, attacker_id: int}
 
 var _knockback_velocity: Vector3 = Vector3.ZERO
 var _dodge_phase: int = 0  # 0: yok, 1: geri atılım, 2: bekleme, 3: eski konuma dönüş
@@ -103,6 +122,8 @@ var _dodge_return_duration: float = 0.08
 var _dodge_post_invuln: float = 0.42
 var _is_focus_drag_held: bool = false
 var _focus_marker: FocusTargetMarker = null
+## Q ile devralınan askerin adı; beden tekrar askere dönüşünce aynı isimle geri verilir.
+var _carried_unit_name: String = ""
 var _is_evolution_glowing: bool = false
 var _evolution_glow_color: Color = Color(1.0, 0.88, 0.30, 1.0)
 var _evolution_glow_time: float = 0.0
@@ -172,6 +193,21 @@ func _ready() -> void:
 		if not SquadManager.unit_converted.is_connected(_on_squad_unit_converted):
 			SquadManager.unit_converted.connect(_on_squad_unit_converted)
 	_setup_focus_command()
+	_ensure_class_ability()
+
+
+func _ensure_class_ability() -> void:
+	class_ability = get_node_or_null("ClassAbilityComponent") as ClassAbilityComponent
+	if class_ability == null:
+		class_ability = ClassAbilityComponent.new()
+		class_ability.name = "ClassAbilityComponent"
+		add_child(class_ability)
+	class_ability.setup(self)
+
+
+func _cancel_class_ability() -> void:
+	if is_instance_valid(class_ability):
+		class_ability.cancel()
 
 
 func _apply_player_outline() -> void:
@@ -513,13 +549,22 @@ func is_pivot_mode() -> bool:
 	return control_mode == ControlMode.PIVOT
 
 
+func get_display_name() -> String:
+	return player_display_name if not player_display_name.strip_edges().is_empty() else UnitNameGenerator.DEFAULT_PLAYER_NAME
+
+
+## Şu an kontrol edilen bedenin (devralınan askerin) adı; yoksa oyuncu adı.
+func get_controlled_body_name() -> String:
+	return _carried_unit_name if not _carried_unit_name.is_empty() else get_display_name()
+
+
 func get_faction_id() -> int:
 	return faction_id
 
 
 func get_power_weight() -> float:
 	if starting_class_profile != null:
-		return starting_class_profile.power_weight
+		return starting_class_profile.power_weight * (1.0 + 0.12 * float(class_level - 1))
 	return 1.2
 
 
@@ -642,15 +687,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 	if is_game_over or not SquadManager.is_gameplay_active():
+		_cancel_class_ability()
 		melee_combat_component.set_manual_blocking(false)
 		velocity.x = move_toward(velocity.x, 0.0, speed)
 		velocity.z = move_toward(velocity.z, 0.0, speed)
 		move_and_slide()
 		return
-
-	# Zıplama
-	if Input.is_action_just_pressed("jump") and is_on_floor():
-		velocity.y = jump_velocity
 
 	# Girdi alma (WASD)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -671,6 +713,20 @@ func _physics_process(delta: float) -> void:
 			velocity.z = move_toward(velocity.z, 0.0, pivot_speed)
 		move_and_slide()
 		return
+
+	# Otomatik sınıf yeteneği: Medium hücum, Large buldozer, King ferman (Small zaten otomatik dodge atar).
+	if is_instance_valid(class_ability):
+		if class_ability.try_auto_activate():
+			_dodge_phase = 0
+			_knockback_velocity = Vector3.ZERO
+		if class_ability.is_driving_movement():
+			melee_combat_component.set_manual_blocking(false)
+			var drive_vel: Vector3 = class_ability.tick_drive(delta)
+			velocity.x = drive_vel.x
+			velocity.z = drive_vel.z
+			move_and_slide()
+			class_ability.post_move()
+			return
 
 	# İsteğe bağlı manuel blok (Shift)
 	var manual_block_held: bool = InputMap.has_action("block") and Input.is_action_pressed("block")
@@ -699,7 +755,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
-func _on_damaged(_amount: float, _current_hp: float, _max_hp: float) -> void:
+func _on_damaged(amount: float, _current_hp: float, _max_hp: float) -> void:
+	_record_damage_event(amount, health_component.last_attacker)
 	if is_pivot_mode():
 		return
 	if melee_combat_component.last_melee_feedback_frame != Engine.get_physics_frames():
@@ -717,10 +774,84 @@ func _on_died(_victim: Node3D, killer: Node3D, _killer_faction_id: int) -> void:
 	# Oyuncunun safına kattığı başka adamları varsa kontrol en yakın askere smooth animasyonla geçer.
 	var successor: Node3D = SquadManager.get_nearest_squad_member(faction_id, global_position, self)
 	if is_instance_valid(successor):
+		_play_transfer_death_beat(killer)
 		_start_leader_transfer(successor)
 		return
 
 	_trigger_game_over(killer)
+
+
+# --- Ölüm Analizi / Deathcam ---------------------------------------------------
+
+func _record_damage_event(amount: float, attacker: Node3D) -> void:
+	var now: int = Time.get_ticks_msec()
+	var attacker_id: int = attacker.get_instance_id() if is_instance_valid(attacker) else 0
+	_damage_log.append({"t": now, "amount": amount, "attacker_id": attacker_id})
+	_prune_damage_log(now)
+
+
+func _prune_damage_log(now_msec: int) -> void:
+	var cutoff: int = now_msec - int(death_burst_window * 1000.0)
+	while not _damage_log.is_empty() and int(_damage_log[0]["t"]) < cutoff:
+		_damage_log.pop_front()
+
+
+## Son anlardaki hasarı analiz eder: kaç saldırgan, ne kadar hasar, tek atma mı?
+func _build_death_report(killer: Node3D) -> Dictionary:
+	_prune_damage_log(Time.get_ticks_msec())
+	var total: float = 0.0
+	var biggest_hit: float = 0.0
+	var attacker_ids: Dictionary = {}
+	for entry: Dictionary in _damage_log:
+		var amount: float = float(entry["amount"])
+		total += amount
+		biggest_hit = maxf(biggest_hit, amount)
+		var id: int = int(entry["attacker_id"])
+		if id != 0:
+			attacker_ids[id] = true
+	if is_instance_valid(killer):
+		attacker_ids[killer.get_instance_id()] = true
+
+	var max_hp: float = maxf(0.1, health_component.max_hp)
+	var is_burst: bool = total >= max_hp * death_burst_damage_ratio or biggest_hit >= max_hp * death_one_shot_hit_ratio
+	return {
+		"is_burst": is_burst,
+		"burst_damage": total,
+		"attacker_count": maxi(1, attacker_ids.size()),
+		"window": death_burst_window,
+		"army_wiped": false,
+	}
+
+
+## Asker devri olan ölümlerde de ölüm anı hissedilsin: kısa freeze + sarsıntı (tek atmada daha uzun).
+func _play_transfer_death_beat(killer: Node3D) -> void:
+	var report: Dictionary = _build_death_report(killer)
+	_damage_log.clear()
+	var is_burst: bool = bool(report["is_burst"])
+	var beat: float = transfer_burst_death_beat_duration if is_burst else transfer_death_beat_duration
+	if beat > 0.001 and is_instance_valid(HitFeedbackController.instance):
+		HitFeedbackController.instance.trigger_hit_stop(0.03 if is_burst else 0.06, beat)
+	var punch: Vector3 = Vector3.ZERO
+	if is_instance_valid(killer):
+		punch = global_position - killer.global_position
+		punch.y = 0.0
+	trigger_camera_shake(0.30 if is_burst else 0.18, 0.22, punch)
+
+
+func _start_death_cam(killer: Node3D, report: Dictionary) -> void:
+	var rig: CameraRig = camera_pivot_y as CameraRig
+	if not enable_death_cam:
+		if rig != null:
+			rig.set_input_enabled(false)
+		return
+	DeathCamController.abort_active()
+	var dc := DeathCamController.new()
+	dc.name = "DeathCam"
+	var host: Node = get_tree().current_scene if get_tree() != null else null
+	if host == null:
+		host = get_parent()
+	host.add_child(dc)
+	dc.play(global_position, killer, rig, report)
 
 
 func _trigger_game_over(killer: Node3D = null) -> void:
@@ -728,6 +859,7 @@ func _trigger_game_over(killer: Node3D = null) -> void:
 		return
 	# Hiç asker kalmadıysa Game Over -> yeniden başlatıldığında Small Lv.1'den en baştan başlar.
 	set_evolution_glow(false)
+	_cancel_class_ability()
 	is_game_over = true
 	_q_held = false
 	_q_hold_timer = 0.0
@@ -767,14 +899,18 @@ func _trigger_game_over(killer: Node3D = null) -> void:
 			body_visual.set_game_over_visual()
 	if is_instance_valid(AudioManager) and AudioManager.has_method("play_player_death"):
 		AudioManager.call("play_player_death")
-	var rig: CameraRig = camera_pivot_y as CameraRig
-	if rig != null:
-		rig.play_death_camera_sequence()
+	var report: Dictionary = _build_death_report(killer)
+	if is_pivot_mode():
+		report["army_wiped"] = true
+		report["is_burst"] = false
+	_damage_log.clear()
+	_start_death_cam(killer, report)
 	print("GAME OVER")
 	game_over.emit()
 
 
 func _start_leader_transfer(successor: Node3D) -> void:
+	_cancel_class_ability()
 	_is_transferring_leader = true
 	_transfer_successor = successor
 	_transfer_start_pos = global_position
@@ -957,6 +1093,7 @@ func _enter_pivot_mode() -> void:
 	if is_pivot_mode() or is_game_over or _is_transferring_leader:
 		return
 
+	_cancel_class_ability()
 	_is_switching_control = true
 	_spawn_follower_from_current_body()
 
@@ -1116,6 +1253,9 @@ func _spawn_follower_from_current_body() -> Unit:
 	spawned.class_profile = starting_class_profile
 	spawned.class_level = class_level
 	spawned.body_index = get_body_index()
+	if not _carried_unit_name.is_empty():
+		spawned.unit_display_name = _carried_unit_name
+		_carried_unit_name = ""
 
 	var parent_node: Node = get_parent()
 	if parent_node == null:
@@ -1140,6 +1280,7 @@ func _spawn_follower_from_current_body() -> Unit:
 
 
 func _adopt_unit_as_player(target_unit: Node3D) -> void:
+	_cancel_class_ability()
 	var target_pos: Vector3 = target_unit.global_position
 	var target_facing: Vector3 = facing_dir
 	if target_unit.get("facing_dir") is Vector3:
@@ -1166,6 +1307,7 @@ func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	if is_instance_valid(target_health):
 		target_hp_ratio = target_health.get_health_ratio()
 
+	_carried_unit_name = UnitNameGenerator.get_display_name(target_unit)
 	if target_unit.has_method("deactivate_for_transfer"):
 		target_unit.call("deactivate_for_transfer")
 	else:
@@ -1199,6 +1341,7 @@ func _adopt_unit_as_player(target_unit: Node3D) -> void:
 	body_visual.set_pose(BodyVisualComponent.Pose.IDLE)
 	health_bar_3d.update_health(health_component.current_hp, health_component.max_hp)
 	_apply_player_outline()
+	controlled_body_changed.emit()
 
 
 func _start_camera_glide(old_cam_global_pos: Vector3) -> void:

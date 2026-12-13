@@ -26,7 +26,12 @@ const DEFAULT_SKIP_FONT: Font = preload("res://Fonts/ka1.ttf")
 @export var skip_transition_duration: float = 0.65
 @export var intro_zoom_padding: float = 1.25
 @export var intro_pitch_degrees: float = -35.264
+## Minimum yörünge mesafesi; harita büyükse sınır küresine göre otomatik artar.
 @export var intro_camera_distance: float = 28.0
+## Kamera ile haritanın en yakın ucu arasında bırakılacak ek boşluk (near kırpmasını önler).
+@export var intro_clip_margin: float = 6.0
+## Adanın GridMap altında kalan görsel derinliği (alt kaya kütlesi); kırpma hesabına eklenir.
+@export var intro_underside_depth: float = 12.0
 
 @export_group("Maç Başlangıcı Dengesi")
 @export var opening_grace_duration: float = 2.0
@@ -55,6 +60,9 @@ var _pullout_start_dist: float = 15.0
 var _pullout_start_size: float = 10.0
 var _orbit_map_center: Vector3 = Vector3.ZERO
 var _orbit_wide_size: float = 20.0
+var _orbit_distance: float = 28.0
+var _orbit_radius: float = 24.0
+var _pullout_safe_distance: float = 28.0
 var _orbit_start_yaw: float = 45.0
 var _transition_start_transform: Transform3D = Transform3D.IDENTITY
 var _transition_start_size: float = 20.0
@@ -110,6 +118,8 @@ func _setup_initial_intro_camera() -> void:
 	var wide_size: float = float(bounds_info["wide_size"])
 	var start_yaw: float = _resolve_player_base_yaw()
 	_create_intro_camera_rig(map_center, start_yaw, wide_size)
+	_fit_orbit_distance_and_clip(float(bounds_info.get("radius", 24.0)))
+	_intro_camera.position = Vector3(0.0, 0.0, _orbit_distance)
 
 
 func _begin_intro_sequence() -> void:
@@ -129,6 +139,7 @@ func _begin_intro_sequence() -> void:
 	var bounds_info: Dictionary = _compute_valid_map_bounds()
 	_orbit_map_center = bounds_info["center"] as Vector3
 	_orbit_wide_size = float(bounds_info["wide_size"])
+	_orbit_radius = float(bounds_info.get("radius", 24.0))
 	_orbit_start_yaw = _resolve_player_base_yaw()
 
 	# Karakterin mevcut kamera başlangıç parametrelerini al
@@ -147,6 +158,7 @@ func _begin_intro_sequence() -> void:
 	_intro_camera.position = Vector3(0.0, 0.0, _pullout_start_dist)
 	_intro_camera.rotation = Vector3.ZERO
 	_intro_camera.size = _pullout_start_size
+	_fit_orbit_distance_and_clip(_orbit_radius)
 	_intro_camera.current = true
 
 	_phase = IntroPhase.ORBIT
@@ -178,7 +190,15 @@ func _apply_spiral_orbit_progress(t: float) -> void:
 
 	_intro_pivot_y.global_position = _pullout_start_pivot_pos.lerp(_orbit_map_center, pull_w)
 	_intro_pivot_x.rotation_degrees = Vector3(lerpf(_pullout_start_pitch, intro_pitch_degrees, pull_w), 0.0, 0.0)
-	_intro_camera.position = Vector3(0.0, 0.0, lerpf(_pullout_start_dist, intro_camera_distance, pull_w))
+	# Ortografikte mesafe kadrajı değiştirmez, yalnızca kırpmayı etkiler: geri çekilme
+	# boyunca güvenli mesafeden yörünge mesafesine iner (görsel sıçrama olmaz).
+	# Perspektifte mesafe kadrajı belirlediği için oyuncu mesafesinden lerp'lenir.
+	var dist: float = (
+		lerpf(_pullout_safe_distance, _orbit_distance, pull_w)
+		if _is_intro_orthogonal()
+		else lerpf(_pullout_start_dist, _orbit_distance, pull_w)
+	)
+	_intro_camera.position = Vector3(0.0, 0.0, dist)
 	_intro_camera.size = lerpf(_pullout_start_size, _orbit_wide_size, pull_w)
 
 
@@ -292,6 +312,7 @@ func _compute_valid_map_bounds() -> Dictionary:
 	var max_x: float = -INF
 	var min_z: float = INF
 	var max_z: float = -INF
+	var min_y: float = INF
 	var max_y: float = -INF
 	var found_any: bool = false
 
@@ -304,34 +325,82 @@ func _compute_valid_map_bounds() -> Dictionary:
 		max_x = maxf(max_x, world_pos.x)
 		min_z = minf(min_z, world_pos.z)
 		max_z = maxf(max_z, world_pos.z)
+		min_y = minf(min_y, world_pos.y)
 		max_y = maxf(max_y, world_pos.y)
 		found_any = true
 
 	if not found_any:
 		return fallback_result
 
+	# Hücre merkezlerinden gerçek AABB'ye genişlet (her yönde yarım hücre).
+	var half_cell: Vector3 = _grid_map.cell_size * 0.5
+	var aabb_min := Vector3(min_x, min_y, min_z) - half_cell
+	var aabb_max := Vector3(max_x, max_y, max_z) + half_cell
+	var map_aabb := AABB(aabb_min, aabb_max - aabb_min)
+
 	var center := Vector3(
-		(min_x + max_x) * 0.5,
-		max_y + (_grid_map.cell_size.y * 0.5),
-		(min_z + max_z) * 0.5
+		(aabb_min.x + aabb_max.x) * 0.5,
+		aabb_max.y,
+		(aabb_min.z + aabb_max.z) * 0.5
 	)
 
-	var span_x: float = (max_x - min_x) + _grid_map.cell_size.x
-	var span_z: float = (max_z - min_z) + _grid_map.cell_size.z
+	var span_x: float = map_aabb.size.x
+	var span_z: float = map_aabb.size.z
+	var span_y: float = map_aabb.size.y + absf(intro_underside_depth)
 	var map_diagonal: float = sqrt(span_x * span_x + span_z * span_z)
 
 	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 	var aspect: float = viewport_size.x / maxf(1.0, viewport_size.y)
-	var pitch_sin: float = sin(deg_to_rad(absf(intro_pitch_degrees)))
+	var pitch_rad: float = deg_to_rad(absf(intro_pitch_degrees))
 
-	var required_vertical: float = map_diagonal * pitch_sin + 4.0
+	# Ekranda dikey kapsama: yatay köşegenin eğik izdüşümü + adanın derinliği.
+	var required_vertical: float = map_diagonal * sin(pitch_rad) + span_y * cos(pitch_rad) + 4.0
 	var required_horizontal: float = map_diagonal / maxf(1.0, aspect)
-	var wide_size: float = clampf(maxf(required_vertical, required_horizontal) * intro_zoom_padding, 16.0, 96.0)
+	var wide_size: float = clampf(maxf(required_vertical, required_horizontal) * intro_zoom_padding, 16.0, 128.0)
+
+	# Tam tur boyunca kameradan bakış ekseni boyunca haritanın en uzak noktası:
+	# yörünge merkezinden AABB'nin (ada alt kısmı dahil) en uzak köşesine olan mesafe.
+	var bound_min: Vector3 = aabb_min - Vector3(0.0, absf(intro_underside_depth), 0.0)
+	var bounding_radius: float = 0.0
+	for i: int in range(8):
+		var corner := Vector3(
+			aabb_max.x if (i & 1) != 0 else aabb_min.x,
+			aabb_max.y if (i & 2) != 0 else bound_min.y,
+			aabb_max.z if (i & 4) != 0 else aabb_min.z
+		)
+		bounding_radius = maxf(bounding_radius, center.distance_to(corner))
 
 	return {
 		"center": center,
-		"wide_size": wide_size
+		"wide_size": wide_size,
+		"radius": bounding_radius
 	}
+
+
+## Yörünge mesafesini ve near/far düzlemlerini harita sınır küresine göre ayarlar.
+## Ortografik: mesafe yalnızca kırpmayı etkiler, kadraj `size` ile korunur.
+## Perspektif: mesafe, FOV yarı açısı haritanın sınır küresini kapsayacak şekilde seçilir.
+func _fit_orbit_distance_and_clip(bounding_radius: float) -> void:
+	var margin: float = maxf(0.0, intro_clip_margin)
+	var required_dist: float = bounding_radius + margin
+	if is_instance_valid(_intro_camera) and _intro_camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		var half_fov: float = deg_to_rad(clampf(_intro_camera.fov, 10.0, 150.0) * 0.5)
+		required_dist = maxf(required_dist, (bounding_radius / maxf(0.05, sin(half_fov))) * intro_zoom_padding)
+	_orbit_distance = maxf(intro_camera_distance, required_dist)
+	# Geri çekilme sırasında pivot oyuncudan harita merkezine kayıyor; pivot merkezden
+	# uzaklaştıkça haritanın en yakın ucu da o kadar yaklaşır.
+	var pivot_offset: float = _pullout_start_pivot_pos.distance_to(_orbit_map_center)
+	_pullout_safe_distance = _orbit_distance + pivot_offset
+
+	if not is_instance_valid(_intro_camera):
+		return
+	var max_dist: float = maxf(_pullout_safe_distance, absf(_pullout_start_dist))
+	_intro_camera.near = 0.05
+	_intro_camera.far = max_dist + bounding_radius + pivot_offset + margin * 2.0
+
+
+func _is_intro_orthogonal() -> bool:
+	return is_instance_valid(_intro_camera) and _intro_camera.projection == Camera3D.PROJECTION_ORTHOGONAL
 
 
 func _resolve_player_base_yaw() -> float:

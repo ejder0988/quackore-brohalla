@@ -36,6 +36,16 @@ enum AIState {
 @export var orbit_standoff_min: float = 2.9
 @export var orbit_standoff_max: float = 3.9
 
+@export_group("Performans (Yapay Zeka LOD)")
+## Oyuncuya yakın birimlerin karar aralığı (saniye). Hareket her kare uygulanır, sadece karar seyrekleşir.
+@export_range(0.0, 0.5, 0.01) var ai_tick_interval_near: float = 0.05
+## Orta mesafedeki birimlerin karar aralığı.
+@export_range(0.0, 0.5, 0.01) var ai_tick_interval_mid: float = 0.1
+## Uzaktaki birimlerin karar aralığı.
+@export_range(0.0, 1.0, 0.01) var ai_tick_interval_far: float = 0.18
+@export var ai_lod_mid_distance: float = 16.0
+@export var ai_lod_far_distance: float = 28.0
+
 @export_group("Yol Bulma (Engelden Kaçınma)")
 ## Takipçiler hedefe düz çizgi kapalıysa ızgara A* yoluyla engellerin etrafından dolaşır.
 @export var use_grid_navigation: bool = true
@@ -78,6 +88,10 @@ enum AIState {
 ## Oda modifikatörü (Sürü / Elit) tarafından spawn anında atanır; oyuncu safına geçince sıfırlanır.
 var difficulty_hp_multiplier: float = 1.0
 var difficulty_damage_multiplier: float = 1.0
+## Kill feed / ordu listesinde görünen isim (boşsa _ready'de rastgele atanır).
+var unit_display_name: String = ""
+## Son ölümde birim bir fraksiyon lideri miydi (kill feed kuru kafa ikonu için).
+var died_as_leader: bool = false
 
 @onready var sprite: Sprite3D = $Sprite3D
 @onready var body_visual: BodyVisualComponent = $BodyVisualComponent
@@ -115,6 +129,7 @@ var _bot_brain: BotBrainComponent = null
 var _target_scan_timer: float = 0.0
 var _cached_scan_enemy: Node3D = null
 const TARGET_SCAN_INTERVAL_SEC: float = 0.10
+const TARGET_RESCAN_WITH_TARGET_SEC: float = 0.3
 
 const NAV_LOS_INTERVAL_SEC: float = 0.2
 const NAV_SMOOTH_INTERVAL_SEC: float = 0.1
@@ -135,8 +150,53 @@ var _stuck_sample_timer: float = 0.0
 var _stuck_expected_dist: float = 0.0
 var _orbit_flip_cooldown: float = 0.0
 
+const SLOT_INDEX_REFRESH_SEC: float = 0.5
+const SLOT_CLIP_REFRESH_SEC: float = 0.15
+var _slot_refresh_timer: float = 0.0
+var _slot_cached_index: int = -1
+var _slot_cached_count: int = -1
+var _slot_clip_timer: float = 0.0
+var _slot_clip_ratio: float = 1.0
+var _facing_applied: bool = false
+var _body_radius: float = 0.34
+var _ai_tick_timer: float = 0.0
+var _ai_accum_delta: float = 0.0
+var _cached_desired_xz: Vector3 = Vector3.ZERO
+var _cached_separation_xz: Vector3 = Vector3.ZERO
+
+# Large "Buldozer" fırlatma durumu: havada uçar, çarptığı düşmanları devirir / patlatır.
+const LAUNCH_MAX_TIME_SEC: float = 2.5
+const LAUNCH_COLLIDE_RADIUS: float = 0.8
+const LAUNCH_AIR_DRAG: float = 3.0
+const LAUNCH_FALL_KILL_DEPTH: float = 10.0
+var _launch_active: bool = false
+var _launch_velocity: Vector3 = Vector3.ZERO
+var _launch_time: float = 0.0
+var _launch_attacker: Node3D = null
+var _launch_faction_id: int = 0
+var _launch_cfg: Dictionary = {}
+var _launch_depth: int = 0
+var _launch_hit_ids: Dictionary = {}
+var _launch_start_y: float = 0.0
+var _launch_prev_combat_enabled: bool = true
+var _force_explode_death: bool = false
+var _explode_dir: Vector3 = Vector3.ZERO
+
+
+func get_display_name() -> String:
+	if unit_display_name.is_empty():
+		unit_display_name = UnitNameGenerator.random_name()
+	return unit_display_name
+
 
 func _ready() -> void:
+	# Birimler sadece düz zemin + duvar/prop ile çarpışır; 6 yerine 3 kayma iterasyonu yeterli ve ucuz.
+	max_slides = 3
+	if unit_display_name.is_empty():
+		unit_display_name = UnitNameGenerator.random_name()
+	var body_shape: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if body_shape != null and body_shape.shape is CapsuleShape3D:
+		_body_radius = (body_shape.shape as CapsuleShape3D).radius
 	if class_profile == null:
 		class_profile = UnitClassProfile.create_default(UnitClassProfile.UnitClassType.MEDIUM)
 
@@ -152,6 +212,7 @@ func _ready() -> void:
 	_home_position = global_position
 	_state_timer = randf_range(0.4, wander_pause_max)
 	_target_scan_timer = randf_range(0.0, TARGET_SCAN_INTERVAL_SEC)
+	_ai_tick_timer = randf_range(0.0, ai_tick_interval_near)
 	_orbit_sign = 1.0 if randf() < 0.5 else -1.0
 	_orbit_radius = randf_range(orbit_standoff_min, orbit_standoff_max)
 
@@ -234,7 +295,7 @@ func get_flee_hp_ratio() -> float:
 
 func get_power_weight() -> float:
 	if class_profile != null:
-		return class_profile.power_weight
+		return class_profile.power_weight * (1.0 + 0.12 * float(class_level - 1))
 	return 1.0
 
 
@@ -268,7 +329,12 @@ func set_facing_dir(dir_xz: Vector3) -> void:
 	var flat: Vector3 = Vector3(dir_xz.x, 0.0, dir_xz.z)
 	if flat.length_squared() < 0.0001:
 		return
-	facing_dir = flat.normalized()
+	var new_dir: Vector3 = flat.normalized()
+	# Yön pratikte değişmediyse görsel bileşenleri her kare güncelleme.
+	if _facing_applied and new_dir.dot(facing_dir) > 0.9995:
+		return
+	_facing_applied = true
+	facing_dir = new_dir
 	if is_instance_valid(body_visual):
 		body_visual.set_facing_dir(facing_dir)
 	if is_instance_valid(melee_combat_component):
@@ -347,10 +413,279 @@ func _tick_dodge_boomerang(delta: float) -> bool:
 
 
 ## Oyuncu ordusu mutasyonları (can/hasar) değiştiğinde mevcut askerlere yeniden uygular.
+## Düşmanlar (tarafsız + rakip) için el ilerledikçe hedef seviyeye yükselme de burada yapılır.
 func refresh_army_mutation_bonuses() -> void:
 	if _is_dying:
 		return
+	if _try_enemy_level_up():
+		return
 	_apply_rival_leader_bonuses(is_faction_leader, false)
+
+
+func _try_enemy_level_up() -> bool:
+	if faction_id == SquadManager.PLAYER_FACTION_ID or class_profile == null:
+		return false
+	if not is_instance_valid(ProgressionManager) or not ProgressionManager.has_method("get_enemy_target_level"):
+		return false
+	var target: int = int(ProgressionManager.call("get_enemy_target_level", faction_id, is_faction_leader))
+	if target <= class_level:
+		return false
+	apply_level_up(target, true)
+	return true
+
+
+## Sınıf seviyesini yükseltir: istatistikler, animasyonlar ve can yeni seviyeye göre yenilenir.
+## Seviye atlayan birim en az %50 cana kadar iyileşir.
+func apply_level_up(new_level: int, play_fx: bool = true) -> void:
+	if _is_dying or class_profile == null or stats == null:
+		return
+	var target: int = clampi(new_level, 1, class_profile.get_max_level())
+	if target <= class_level:
+		return
+	class_level = target
+	var fresh: UnitStats = class_profile.create_unit_stats(class_level)
+	stats.max_hp = fresh.max_hp
+	stats.damage = fresh.damage
+	stats.attack_cooldown = fresh.attack_cooldown
+	stats.move_speed = fresh.move_speed
+	if is_instance_valid(body_visual):
+		body_visual.apply_class_animations(class_profile, class_level)
+	if is_instance_valid(melee_combat_component):
+		melee_combat_component.apply_class_profile(class_profile, class_level)
+	var prev_ratio: float = health_component.get_health_ratio() if is_instance_valid(health_component) else 1.0
+	_apply_rival_leader_bonuses(is_faction_leader, false)
+	if is_instance_valid(health_component) and not health_component.is_dead:
+		health_component.current_hp = clampf(maxf(prev_ratio, 0.5) * health_component.max_hp, 0.1, health_component.max_hp)
+		health_component.health_changed.emit(health_component.current_hp, health_component.max_hp)
+	if play_fx:
+		if is_instance_valid(body_visual):
+			body_visual.play_transfer_pop(Color(1.0, 0.86, 0.3, 1.0))
+		if is_instance_valid(faction_ring):
+			faction_ring.play_pulse()
+		if is_instance_valid(step_dust):
+			step_dust.trigger_dust(1.2)
+
+
+# --- Fırlatma (Large Buldozer) ----------------------------------------------
+
+func is_launched() -> bool:
+	return _launch_active
+
+
+## Birimi havaya savurur. cfg: explode_speed, wall_splat_speed, chain_falloff, collision_damage, max_depth, up_speed.
+func launch_from_impact(
+	launch_velocity: Vector3,
+	attacker: Node3D,
+	attacker_faction_id: int,
+	cfg: Dictionary = {},
+	chain_depth: int = 0,
+	source_body: Node3D = null
+) -> void:
+	if _is_dying or not is_instance_valid(health_component) or health_component.is_dead:
+		return
+	if not _launch_active:
+		_launch_prev_combat_enabled = melee_combat_component.enabled
+	_launch_active = true
+	_launch_velocity = launch_velocity
+	_launch_time = 0.0
+	_launch_attacker = attacker
+	_launch_faction_id = attacker_faction_id
+	_launch_cfg = cfg
+	_launch_depth = chain_depth
+	_launch_start_y = global_position.y
+	_launch_hit_ids.clear()
+	if is_instance_valid(attacker):
+		_launch_hit_ids[attacker.get_instance_id()] = true
+	if is_instance_valid(source_body):
+		_launch_hit_ids[source_body.get_instance_id()] = true
+	_knockback_velocity = Vector3.ZERO
+	_dodge_phase = 0
+	_cached_desired_xz = Vector3.ZERO
+	_cached_separation_xz = Vector3.ZERO
+	melee_combat_component.enabled = false
+	SquadManager.release_attack_slot(self)
+	velocity = launch_velocity
+	global_position.y += 0.05
+	if is_instance_valid(body_visual):
+		body_visual.play_hit_flash(0.22)
+
+
+## Hızlı çarpışma / duvara yapışma: birimi kana bularak parçalar (safına katma şansı yoktur).
+func explode_from_impact(attacker: Node3D, attacker_faction_id: int, dir: Vector3) -> void:
+	if _is_dying or not is_instance_valid(health_component) or health_component.is_dead:
+		return
+	if not SquadManager.is_hostile(attacker_faction_id, faction_id):
+		return
+	_force_explode_death = true
+	_explode_dir = dir
+	var killer: Node3D = attacker if is_instance_valid(attacker) else null
+	health_component.take_damage(health_component.current_hp + 9999.0, killer, attacker_faction_id)
+	if not health_component.is_dead:
+		_force_explode_death = false
+
+
+func _tick_launch(delta: float) -> void:
+	_launch_time += delta
+	var horiz: Vector3 = Vector3(_launch_velocity.x, 0.0, _launch_velocity.z)
+	horiz = horiz.move_toward(Vector3.ZERO, LAUNCH_AIR_DRAG * delta)
+	_launch_velocity.y -= _gravity * delta
+	velocity = Vector3(horiz.x, _launch_velocity.y, horiz.z)
+	move_and_slide()
+	if velocity.y < _launch_velocity.y and _launch_velocity.y > 0.0:
+		_launch_velocity.y = velocity.y  # tavana çarptıysa yükselmeyi kes
+
+	var speed: float = horiz.length()
+	var wall_speed: float = float(_launch_cfg.get("wall_splat_speed", 9.0))
+	for i: int in range(get_slide_collision_count()):
+		var col: KinematicCollision3D = get_slide_collision(i)
+		var n: Vector3 = col.get_normal()
+		if absf(n.y) >= 0.55:
+			continue
+		var flat_n: Vector3 = Vector3(n.x, 0.0, n.z)
+		if flat_n.length_squared() < 0.0001:
+			continue
+		flat_n = flat_n.normalized()
+		if speed >= wall_speed:
+			_launch_active = false
+			explode_from_impact(_launch_attacker, _launch_faction_id, horiz.normalized() if speed > 0.01 else -flat_n)
+			if _is_dying or health_component.is_dead:
+				return
+			_end_launch(false)
+			return
+		horiz = horiz.bounce(flat_n) * 0.45
+		speed = horiz.length()
+		break
+
+	horiz = _launch_check_body_hits(horiz, speed)
+	if _is_dying or health_component.is_dead:
+		return
+	horiz = _launch_check_prop_hits(horiz, horiz.length())
+	_launch_velocity.x = horiz.x
+	_launch_velocity.z = horiz.z
+
+	if global_position.y < _launch_start_y - LAUNCH_FALL_KILL_DEPTH:
+		_launch_active = false
+		var killer: Node3D = _launch_attacker if is_instance_valid(_launch_attacker) else null
+		health_component.take_damage(health_component.current_hp + 9999.0, killer, _launch_faction_id)
+		return
+
+	if _launch_time > 0.12 and is_on_floor() and _launch_velocity.y <= 0.0:
+		_end_launch(true)
+	elif _launch_time > LAUNCH_MAX_TIME_SEC:
+		_end_launch(false)
+
+
+func _launch_check_body_hits(horiz: Vector3, speed: float) -> Vector3:
+	var explode_speed: float = float(_launch_cfg.get("explode_speed", 8.0))
+	var falloff: float = float(_launch_cfg.get("chain_falloff", 0.7))
+	var collision_damage: float = float(_launch_cfg.get("collision_damage", 1.0))
+	var max_depth: int = int(_launch_cfg.get("max_depth", 3))
+	var up_speed: float = float(_launch_cfg.get("up_speed", 5.5))
+	var my_pos: Vector3 = global_position
+	var radius_sq: float = LAUNCH_COLLIDE_RADIUS * LAUNCH_COLLIDE_RADIUS
+	var attacker: Node3D = _launch_attacker if is_instance_valid(_launch_attacker) else null
+	var result: Vector3 = horiz
+
+	var hits: Array[Node3D] = []
+	for idx: int in SquadManager.query_spatial(my_pos, LAUNCH_COLLIDE_RADIUS + 0.5):
+		var cand: Node3D = SquadManager.spatial_nodes[idx]
+		if cand == self or not is_instance_valid(cand) or cand.is_queued_for_deletion():
+			continue
+		var cid: int = cand.get_instance_id()
+		if _launch_hit_ids.has(cid):
+			continue
+		var h: HealthComponent = SquadManager.spatial_healths[idx]
+		if not is_instance_valid(h) or h.is_dead or not SquadManager.is_hostile(_launch_faction_id, h.faction_id):
+			continue
+		if SquadManager.is_non_combatant_pivot(cand):
+			continue
+		if cand.has_method("is_launched") and bool(cand.call("is_launched")):
+			continue
+		var offset: Vector3 = cand.global_position - my_pos
+		if absf(offset.y) > 1.4:
+			continue
+		offset.y = 0.0
+		if offset.length_squared() > radius_sq:
+			continue
+		_launch_hit_ids[cid] = true
+		hits.append(cand)
+
+	var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+	for cand: Node3D in hits:
+		if not is_instance_valid(cand):
+			continue
+		var h: HealthComponent = SquadManager.get_unit_health(cand)
+		if h == null or h.is_dead:
+			continue
+		var offset: Vector3 = cand.global_position - my_pos
+		offset.y = 0.0
+		var push_dir: Vector3 = result.normalized() if result.length_squared() > 0.0001 else Vector3.RIGHT
+		if offset.length_squared() > 0.0001:
+			push_dir = (push_dir * 0.7 + offset.normalized() * 0.3).normalized()
+		var exploded: bool = false
+		if speed >= explode_speed:
+			if cand.has_method("explode_from_impact"):
+				cand.call("explode_from_impact", attacker, _launch_faction_id, push_dir)
+				exploded = true
+			else:
+				h.take_damage(collision_damage * 2.0, attacker, _launch_faction_id)
+			result *= 0.82
+		else:
+			if scene_root != null:
+				CombatEffects.spawn_hit_sparks(scene_root, cand.global_position, push_dir, SquadManager.get_faction_color(_launch_faction_id))
+			h.take_damage(collision_damage, attacker, _launch_faction_id)
+			if not h.is_dead and _launch_depth < max_depth and cand.has_method("launch_from_impact"):
+				cand.call(
+					"launch_from_impact",
+					push_dir * speed * falloff + Vector3.UP * up_speed * 0.75,
+					attacker,
+					_launch_faction_id,
+					_launch_cfg,
+					_launch_depth + 1,
+					self
+				)
+			result *= 0.55
+		if attacker is Player:
+			HitFeedbackController.trigger_player_hit(exploded, push_dir)
+	return result
+
+
+## Fırlatılan beden varil/çömlek/sandığa çarparsa: hızlıysa objeyi tek seferde kırar, yavaşsa bir darbe vurur.
+func _launch_check_prop_hits(horiz: Vector3, speed: float) -> Vector3:
+	if BreakableProp.active_props.is_empty() or speed < 0.5:
+		return horiz
+	var explode_speed: float = float(_launch_cfg.get("explode_speed", 8.0))
+	var attacker: Node3D = _launch_attacker if is_instance_valid(_launch_attacker) else null
+	var dir: Vector3 = horiz / speed
+	var prop: BreakableProp = BreakableProp.find_target(global_position, dir, LAUNCH_COLLIDE_RADIUS * 0.6, false, -1.0, 1.4)
+	if prop == null:
+		return horiz
+	var pid: int = prop.get_instance_id()
+	if _launch_hit_ids.has(pid):
+		return horiz
+	_launch_hit_ids[pid] = true
+	if speed >= explode_speed:
+		prop.force_break(attacker, dir)
+		return horiz * 0.85
+	prop.receive_player_hit(attacker, dir, true)
+	return horiz * 0.5
+
+
+func _end_launch(landed: bool) -> void:
+	var horiz: Vector3 = Vector3(_launch_velocity.x, 0.0, _launch_velocity.z)
+	_launch_active = false
+	_launch_velocity = Vector3.ZERO
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_knockback_velocity = horiz * 0.25
+	if is_instance_valid(melee_combat_component) and not _is_dying:
+		melee_combat_component.enabled = _launch_prev_combat_enabled
+	if landed:
+		if is_instance_valid(step_dust):
+			step_dust.trigger_dust(1.6)
+		var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+		if scene_root != null:
+			CombatEffects.spawn_gib_thud_dust(scene_root, global_position)
 
 
 func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
@@ -368,6 +703,8 @@ func promote_to_faction_leader(p_faction_id: int, faction_color: Color) -> void:
 	current_state = AIState.BOT_LEADER
 	body_visual.play_transfer_pop(faction_color)
 	faction_ring.play_pulse()
+	# Lider olan asker, liderlerin hedef seviyesine (el + öldürme bonusu) yükselir.
+	_try_enemy_level_up()
 
 
 func apply_faction_conversion(new_faction_id: int, faction_color: Color) -> void:
@@ -446,6 +783,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
+	if _launch_active:
+		_tick_launch(delta)
+		return
+
 	if _provoked_timer > 0.0:
 		_provoked_timer = maxf(0.0, _provoked_timer - delta)
 		if _provoked_timer <= 0.0:
@@ -457,23 +798,66 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
-	var desired_move_xz: Vector3 = Vector3.ZERO
-	var separation_xz: Vector3 = Vector3.ZERO
+	# Zaman dilimli yapay zeka: karar (hedef seçimi, yol, ayrışma) her kare değil, birime özgü
+	# kaydırılmış aralıklarla hesaplanır; hareket ise önbellekteki hızla her kare yumuşakça uygulanır.
+	_ai_accum_delta += delta
+	_ai_tick_timer -= delta
+	if melee_combat_component.is_in_hitstop():
+		_cached_desired_xz = Vector3.ZERO
+		_cached_separation_xz = Vector3.ZERO
+		_ai_tick_timer = 0.0
+		_ai_accum_delta = 0.0
+	elif _ai_tick_timer <= 0.0:
+		var ai_delta: float = _ai_accum_delta
+		_ai_accum_delta = 0.0
+		_ai_tick_timer = _compute_ai_tick_interval()
+		_target_scan_timer = maxf(0.0, _target_scan_timer - ai_delta)
+		_tick_nav_timers(ai_delta)
+		_cached_desired_xz = _compute_ai_velocity(ai_delta)
+		_cached_separation_xz = _compute_separation_force()
+		_update_ai_facing(_cached_desired_xz)
 
-	if not melee_combat_component.is_in_hitstop():
-		_target_scan_timer = maxf(0.0, _target_scan_timer - delta)
-		_tick_nav_timers(delta)
-		desired_move_xz = _compute_ai_velocity(delta)
-		separation_xz = _compute_separation_force()
-		_update_ai_facing(desired_move_xz)
-
-	var target_xz: Vector3 = desired_move_xz + separation_xz + _knockback_velocity
+	var desired_move_xz: Vector3 = _cached_desired_xz
+	var target_xz: Vector3 = desired_move_xz + _cached_separation_xz + _knockback_velocity
 	var step: float = move_acceleration * delta
 	velocity.x = move_toward(velocity.x, target_xz.x, step)
 	velocity.z = move_toward(velocity.z, target_xz.z, step)
 
-	move_and_slide()
+	# Yerde hareketsiz duran birim (ör. saldırı pozunda) için pahalı move_and_slide çağrısını atla.
+	if is_on_floor() and absf(velocity.x) < 0.001 and absf(velocity.z) < 0.001 and absf(velocity.y) < 0.001:
+		velocity = Vector3.ZERO
+	elif not _try_open_area_move(delta):
+		move_and_slide()
 	_update_stuck_detection(delta, desired_move_xz)
+
+
+## Izgara tabanlı hareket: birimler birbirleriyle çarpışmaz; tek engel GridMap kareleri (boşluk duvarı,
+## yükseltilmiş blok) ve prop'lar. Kareler ızgarada matematikle çözülür, sadece prop yakınında fizik kullanılır.
+func _try_open_area_move(delta: float) -> bool:
+	if absf(velocity.y) > 0.001 or not is_on_floor():
+		return false
+	var nav: GridNavigator = SquadManager.get_built_navigator()
+	if nav == null:
+		return false
+	var result: Vector3 = nav.move_circle(global_position, Vector3(velocity.x * delta, 0.0, velocity.z * delta), _body_radius)
+	if not is_finite(result.x):
+		return false
+	global_position = result
+	return true
+
+
+## Oyuncuya yakın birimler sık, uzaktakiler seyrek karar verir (harita büyüdükçe maliyet sabit kalsın).
+func _compute_ai_tick_interval() -> float:
+	var interval: float = ai_tick_interval_near
+	var player_leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	if is_instance_valid(player_leader):
+		var dist_sq: float = _horizontal_delta(global_position, player_leader.global_position).length_squared()
+		if dist_sq > ai_lod_far_distance * ai_lod_far_distance:
+			interval = ai_tick_interval_far
+		elif dist_sq > ai_lod_mid_distance * ai_lod_mid_distance:
+			interval = ai_tick_interval_mid
+	# Aynı karede toplanmasınlar diye küçük rastgele kaydırma.
+	return interval * randf_range(0.85, 1.15)
 
 
 func _compute_ai_velocity(delta: float) -> Vector3:
@@ -505,8 +889,8 @@ func _compute_neutral_ai(delta: float) -> Vector3:
 	if enemy == null:
 		# Tarafsız birimler sadece yakın çevrelerindeki hedeflere bulaşır (karelere bölünmüş tarama).
 		if _target_scan_timer <= 0.0 or (_cached_scan_enemy != null and not _is_valid_hostile_target(_cached_scan_enemy)):
-			_target_scan_timer = TARGET_SCAN_INTERVAL_SEC
 			_cached_scan_enemy = melee_combat_component.find_nearest_enemy(stats.get_effective_detection_range() * 0.62)
+			_target_scan_timer = TARGET_RESCAN_WITH_TARGET_SEC if _cached_scan_enemy != null else TARGET_SCAN_INTERVAL_SEC
 		enemy = _cached_scan_enemy
 
 	if enemy != null:
@@ -589,14 +973,15 @@ func _compute_follower_ai() -> Vector3:
 		if not has_leader or _is_target_within_leader_range(focus, leader, leash_bonus):
 			enemy = focus
 	if enemy == null:
+		# Yapışkan hedef: geçerli hedefi olan birim seyrek, hedefsiz birim sık tarar.
+		# Hedef geçersizleşir / liderin menzilinden çıkarsa anında yeniden taranır.
 		if (
 			_target_scan_timer <= 0.0
-			or _cached_scan_enemy == null
-			or not _is_valid_hostile_target(_cached_scan_enemy)
-			or (has_leader and not _is_target_within_leader_range(_cached_scan_enemy, leader))
+			or (_cached_scan_enemy != null and not _is_valid_hostile_target(_cached_scan_enemy))
+			or (_cached_scan_enemy != null and has_leader and not _is_target_within_leader_range(_cached_scan_enemy, leader))
 		):
-			_target_scan_timer = TARGET_SCAN_INTERVAL_SEC
 			_cached_scan_enemy = _find_nearest_enemy_for_follower(leader if has_leader else null)
+			_target_scan_timer = TARGET_RESCAN_WITH_TARGET_SEC if _cached_scan_enemy != null else TARGET_SCAN_INTERVAL_SEC
 		enemy = _cached_scan_enemy
 	if enemy == null and has_leader and leader.has_method("get_bot_rally_target"):
 		var rally: Node3D = leader.call("get_bot_rally_target") as Node3D
@@ -696,23 +1081,33 @@ func _find_nearest_enemy_for_follower(leader: Node3D) -> Node3D:
 	var max_leader_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
 	var has_leader: bool = is_instance_valid(leader)
 	var leader_pos: Vector3 = leader.global_position if has_leader else global_position
-	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+	var my_pos: Vector3 = global_position
+	var max_dy: float = melee_combat_component.max_vertical_attack_delta
 
 	var best: Node3D = null
 	var best_dist_sq: float = search_range_sq
 
-	for cand: Node3D in candidates:
+	# Uzamsal ızgara sorgusu: liderli takipçiler zaten liderin max_target_distance_from_leader
+	# yarıçapı dışındaki hedefleri alamaz; bu yüzden (daha küçük olan) lider çevresi sorgulanır.
+	var query_origin: Vector3 = my_pos
+	var query_radius: float = search_range
+	if has_leader and max_target_distance_from_leader < search_range:
+		query_origin = leader_pos
+		query_radius = max_target_distance_from_leader
+	for idx: int in SquadManager.query_spatial(query_origin, query_radius):
+		var cand_pos: Vector3 = SquadManager.spatial_positions[idx]
+		if absf(cand_pos.y - my_pos.y) > max_dy:
+			continue
+		if has_leader and _horizontal_delta(leader_pos, cand_pos).length_squared() > max_leader_sq:
+			continue
+		var dist_sq: float = _horizontal_delta(my_pos, cand_pos).length_squared()
+		if dist_sq >= best_dist_sq:
+			continue
+		var cand: Node3D = SquadManager.spatial_nodes[idx]
 		if not _is_valid_hostile_target(cand):
 			continue
-		if absf(cand.global_position.y - global_position.y) > melee_combat_component.max_vertical_attack_delta:
-			continue
-		if has_leader:
-			if _horizontal_delta(leader_pos, cand.global_position).length_squared() > max_leader_sq:
-				continue
-		var dist_sq: float = _horizontal_delta(global_position, cand.global_position).length_squared()
-		if dist_sq < best_dist_sq:
-			best_dist_sq = dist_sq
-			best = cand
+		best_dist_sq = dist_sq
+		best = cand
 
 	return best
 
@@ -723,27 +1118,30 @@ func _find_alternative_free_target(excluded_leader: Node3D, leader_for_leash: No
 	var max_leader_sq: float = max_target_distance_from_leader * max_target_distance_from_leader
 	var has_leash_leader: bool = is_instance_valid(leader_for_leash)
 	var leader_pos: Vector3 = leader_for_leash.global_position if has_leash_leader else global_position
-	var candidates: Array[Node3D] = SquadManager.get_all_combatants_cached()
+	var my_pos: Vector3 = global_position
+	var max_dy: float = melee_combat_component.max_vertical_attack_delta
 
 	var best: Node3D = null
 	var best_dist_sq: float = search_range_sq
 
-	for cand: Node3D in candidates:
+	for idx: int in SquadManager.query_spatial(my_pos, search_range):
+		var cand: Node3D = SquadManager.spatial_nodes[idx]
 		if cand == excluded_leader:
+			continue
+		var cand_pos: Vector3 = SquadManager.spatial_positions[idx]
+		if absf(cand_pos.y - my_pos.y) > max_dy:
+			continue
+		if has_leash_leader and _horizontal_delta(leader_pos, cand_pos).length_squared() > max_leader_sq:
+			continue
+		var dist_sq: float = _horizontal_delta(my_pos, cand_pos).length_squared()
+		if dist_sq >= best_dist_sq:
 			continue
 		if not _is_valid_hostile_target(cand):
 			continue
-		if absf(cand.global_position.y - global_position.y) > melee_combat_component.max_vertical_attack_delta:
-			continue
-		if has_leash_leader:
-			if _horizontal_delta(leader_pos, cand.global_position).length_squared() > max_leader_sq:
-				continue
 		if SquadManager.is_faction_leader_node(cand) and not SquadManager.has_free_attack_slot(cand, self):
 			continue
-		var dist_sq: float = _horizontal_delta(global_position, cand.global_position).length_squared()
-		if dist_sq < best_dist_sq:
-			best_dist_sq = dist_sq
-			best = cand
+		best_dist_sq = dist_sq
+		best = cand
 
 	return best
 
@@ -779,9 +1177,14 @@ func _compute_orbit_wait_velocity(to_enemy: Vector3, dist: float, move_speed: fl
 
 
 func _compute_formation_slot_position(leader: Node3D) -> Vector3:
+	# Üye listesinde kendi sıranı bulmak O(N); bunu her kare yerine aralıklı yenile.
 	var members: Array[Node3D] = SquadManager.get_faction_members_raw(faction_id)
-	var count: int = maxi(1, members.size())
-	var idx: int = members.find(self)
+	if _slot_refresh_timer <= 0.0 or _slot_cached_count != members.size():
+		_slot_refresh_timer = SLOT_INDEX_REFRESH_SEC + randf() * 0.1
+		_slot_cached_count = members.size()
+		_slot_cached_index = members.find(self)
+	var count: int = maxi(1, _slot_cached_count)
+	var idx: int = _slot_cached_index
 	if idx == -1:
 		idx = get_instance_id() % count
 
@@ -818,12 +1221,24 @@ func _compute_formation_slot_position(leader: Node3D) -> Vector3:
 	var ring_radius: float = base_radius + float(ring_tier) * 1.15
 	var angle: float = (TAU * float(idx % 6) / float(mini(6, count))) + float(ring_tier) * 0.55
 	var offset: Vector3 = Vector3(cos(angle) * ring_radius, 0.0, sin(angle) * ring_radius)
-	var slot: Vector3 = leader.global_position + offset + leader_forward * forward_bias
+	var leader_pos: Vector3 = leader.global_position
+	var slot: Vector3 = leader_pos + offset + leader_forward * forward_bias
 	# Slot bir engelin içine / arkasına düşüyorsa liderden görünen en uzak güvenli noktaya çek.
+	# Izgara çizgi taraması pahalı olduğundan kırpma oranı aralıklı hesaplanır ve her kare uygulanır.
 	var nav: GridNavigator = _get_navigator()
-	if nav != null:
-		slot = nav.clip_line(leader.global_position, slot)
-	return slot
+	if nav == null:
+		return slot
+	if _slot_clip_timer <= 0.0:
+		_slot_clip_timer = SLOT_CLIP_REFRESH_SEC + randf() * 0.05
+		var raw_len: float = _horizontal_delta(leader_pos, slot).length()
+		if raw_len > 0.001:
+			var clipped: Vector3 = nav.clip_line(leader_pos, slot)
+			_slot_clip_ratio = clampf(_horizontal_delta(leader_pos, clipped).length() / raw_len, 0.0, 1.0)
+		else:
+			_slot_clip_ratio = 1.0
+	if _slot_clip_ratio >= 0.999:
+		return slot
+	return leader_pos + (slot - leader_pos) * _slot_clip_ratio
 
 
 func _get_navigator() -> GridNavigator:
@@ -838,6 +1253,8 @@ func _tick_nav_timers(delta: float) -> void:
 	_nav_smooth_timer = maxf(0.0, _nav_smooth_timer - delta)
 	_nav_force_path_timer = maxf(0.0, _nav_force_path_timer - delta)
 	_orbit_flip_cooldown = maxf(0.0, _orbit_flip_cooldown - delta)
+	_slot_refresh_timer -= delta
+	_slot_clip_timer -= delta
 
 
 func _clear_nav_path() -> void:
@@ -966,18 +1383,18 @@ func _compute_separation_force() -> Vector3:
 	if separation_radius <= 0.0 or separation_weight <= 0.0:
 		return Vector3.ZERO
 
-	var members: Array[Node3D] = SquadManager.get_faction_members_raw(faction_id)
-	var leader: Node3D = SquadManager.get_faction_leader(faction_id)
 	var push: Vector3 = Vector3.ZERO
-	var radius_sq: float = separation_radius * separation_radius
+	var my_pos: Vector3 = global_position
 
-	if leader != null and leader != self and not SquadManager.is_non_combatant_pivot(leader):
-		push += _accumulate_separation_from(leader, radius_sq)
-
-	for ally: Node3D in members:
-		if ally == self or not is_instance_valid(ally):
+	# Uzamsal ızgara: sadece ayrışma yarıçapındaki aynı fraksiyondan birimler (lider dahil, pivot hariç).
+	for idx: int in SquadManager.query_spatial(my_pos, separation_radius):
+		var ally: Node3D = SquadManager.spatial_nodes[idx]
+		if ally == self:
 			continue
-		push += _accumulate_separation_from(ally, radius_sq)
+		var ally_health: HealthComponent = SquadManager.spatial_healths[idx]
+		if not is_instance_valid(ally_health) or ally_health.faction_id != faction_id:
+			continue
+		push += _separation_push_from(SquadManager.spatial_positions[idx], my_pos)
 
 	if push.length_squared() <= 0.00001:
 		return Vector3.ZERO
@@ -989,10 +1406,10 @@ func _compute_separation_force() -> Vector3:
 	return result
 
 
-func _accumulate_separation_from(ally: Node3D, radius_sq: float) -> Vector3:
-	var offset: Vector3 = _horizontal_delta(ally.global_position, global_position)
+func _separation_push_from(ally_pos: Vector3, my_pos: Vector3) -> Vector3:
+	var offset: Vector3 = _horizontal_delta(ally_pos, my_pos)
 	var dist_sq: float = offset.length_squared()
-	if dist_sq >= radius_sq:
+	if dist_sq >= separation_radius * separation_radius:
 		return Vector3.ZERO
 
 	var dir: Vector3
@@ -1097,6 +1514,9 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 
 	if faction_id == SquadManager.PLAYER_FACTION_ID:
 		if is_instance_valid(ProgressionManager):
+			# Ordu askerinin canı sınıf + seviyesine göre (yüksek seviyeli düşmanı katmak daha değerli).
+			if ProgressionManager.has_method("get_army_unit_base_hp"):
+				stats.max_hp = float(ProgressionManager.call("get_army_unit_base_hp", get_class_type(), class_level))
 			stats.max_hp_multiplier *= float(ProgressionManager.get_army_hp_multiplier())
 			stats.damage_multiplier *= float(ProgressionManager.get_army_damage_multiplier())
 			if ProgressionManager.has_method("get_army_speed_multiplier"):
@@ -1106,7 +1526,7 @@ func _apply_rival_leader_bonuses(apply_bonus: bool, reset_full_hp: bool) -> void
 		# Rakip bot liderleri ve askerleri ekstra can çarpanlarını (hp_mult) korur.
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_scaled_enemy_max_hp"):
 			var ctype: UnitClassProfile.UnitClassType = get_class_type()
-			var scaled_hp: float = float(ProgressionManager.call("get_scaled_enemy_max_hp", ctype, is_faction_leader))
+			var scaled_hp: float = float(ProgressionManager.call("get_scaled_enemy_max_hp", ctype, is_faction_leader, class_level))
 			stats.max_hp = scaled_hp
 			if is_rival_faction:
 				stats.max_hp_multiplier = maxf(0.1, hp_mult * difficulty_hp_multiplier)
@@ -1183,8 +1603,13 @@ func _on_health_changed(current_hp: float, max_hp: float) -> void:
 func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 	SquadManager.release_attack_slot(self)
 	var was_bot_leader: bool = is_faction_leader
+	died_as_leader = was_bot_leader
 	var old_faction_id: int = faction_id
 	var death_pos: Vector3 = global_position
+	# Buldozer çarpışmasıyla patlayanlar safına katılamaz, doğrudan parçalanır.
+	var forced_explode: bool = _force_explode_death
+	_force_explode_death = false
+	_launch_active = false
 
 	if was_bot_leader:
 		is_faction_leader = false
@@ -1192,7 +1617,9 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 		faction_ring.set_leader_style(false)
 		SquadManager.unregister_leader(old_faction_id, self)
 
-	if killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
+	if forced_explode:
+		SquadManager.notify_enemy_killed(self, old_faction_id, killer_faction_id, false)
+	elif killer_faction_id > SquadManager.NEUTRAL_FACTION_ID:
 		var recruit_chance: float = 0.25
 		if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_recruit_chance_for_faction"):
 			recruit_chance = float(ProgressionManager.call("get_recruit_chance_for_faction", killer_faction_id))
@@ -1221,11 +1648,16 @@ func _on_died(_victim: Node3D, _killer: Node3D, killer_faction_id: int) -> void:
 	set_physics_process(false)
 
 	var hit_dir: Vector3 = Vector3.ZERO
-	if is_instance_valid(_killer):
+	if forced_explode and _explode_dir.length_squared() > 0.0001:
+		hit_dir = _explode_dir
+	elif is_instance_valid(_killer):
 		hit_dir = death_pos - _killer.global_position
 		hit_dir.y = 0.0
 	var scene_root: Node = get_tree().current_scene if get_tree() != null else get_parent()
 	var did_dismember: bool = false
+	if forced_explode and scene_root != null:
+		CombatEffects.spawn_blood_splash(scene_root, death_pos + Vector3(0.0, 0.3, 0.0), hit_dir, true)
+		CombatEffects.spawn_gib_thud_dust(scene_root, death_pos)
 	if scene_root != null and is_instance_valid(body_visual):
 		did_dismember = CombatEffects.spawn_enemy_dismemberment(
 			scene_root,

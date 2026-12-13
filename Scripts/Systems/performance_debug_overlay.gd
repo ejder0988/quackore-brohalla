@@ -9,6 +9,9 @@ var _root_hbox: HBoxContainer = null
 var _panel: PanelContainer = null
 var _char_debug_panel: PanelContainer = null
 var _char_status_label: Label = null
+var _test_debug_panel: PanelContainer = null
+var _test_status_label: Label = null
+var _chk_god_mode: CheckButton = null
 var _class_buttons: Dictionary = {}
 var _level_buttons: Array[Button] = []
 var _btn_level_down: Button = null
@@ -68,6 +71,7 @@ func _process(delta: float) -> void:
 		return
 	_update_accum = 0.0
 	_refresh_metrics()
+	_refresh_test_debug_ui()
 
 
 func _toggle_overlay() -> void:
@@ -81,6 +85,7 @@ func _toggle_overlay() -> void:
 		_sync_toggle_states()
 		_refresh_char_debug_ui()
 		_update_accum = 0.0
+		_refresh_test_debug_ui()
 		_refresh_metrics()
 
 
@@ -203,6 +208,7 @@ func _build_ui() -> void:
 		biome_grid.add_child(btn)
 
 	_build_char_debug_panel(style)
+	_build_test_debug_panel(style)
 
 
 func _build_char_debug_panel(base_style: StyleBoxFlat) -> void:
@@ -763,3 +769,292 @@ func _safe_set_global_param(
 	if Engine.is_editor_hint() and not RenderingServer.global_shader_parameter_get_list().has(String(param_name)):
 		RenderingServer.global_shader_parameter_add(param_name, param_type, value)
 	RenderingServer.global_shader_parameter_set(param_name, value)
+
+
+# --- TEST DEBUG paneli (ordu / oyuncu / stat / dünya hileleri) -------------------
+
+func _build_test_debug_panel(base_style: StyleBoxFlat) -> void:
+	_test_debug_panel = PanelContainer.new()
+	_test_debug_panel.name = "TestDebugPanel"
+	_test_debug_panel.custom_minimum_size = Vector2(300.0, 0.0)
+	_test_debug_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_test_debug_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_test_debug_panel.add_theme_stylebox_override("panel", base_style.duplicate())
+	_root_hbox.add_child(_test_debug_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 5)
+	_test_debug_panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "TEST DEBUG"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(1.0, 0.78, 0.25, 1.0))
+	vbox.add_child(title)
+
+	_test_status_label = Label.new()
+	_test_status_label.add_theme_font_size_override("font_size", 11)
+	_test_status_label.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98, 1.0))
+	vbox.add_child(_test_status_label)
+
+	# Ordu
+	_add_section_title(vbox, "Ordu (Safına Asker Ekle):")
+	var army_grid: GridContainer = _add_button_grid(vbox, 2)
+	_add_grid_button(army_grid, "+1 Asker", _on_debug_add_recruits.bind(1, -1))
+	_add_grid_button(army_grid, "+5 Asker", _on_debug_add_recruits.bind(5, -1))
+	_add_grid_button(army_grid, "+1 Small", _on_debug_add_recruits.bind(1, int(UnitClassProfile.UnitClassType.SMALL)))
+	_add_grid_button(army_grid, "+1 Medium", _on_debug_add_recruits.bind(1, int(UnitClassProfile.UnitClassType.MEDIUM)))
+	_add_grid_button(army_grid, "+1 Large", _on_debug_add_recruits.bind(1, int(UnitClassProfile.UnitClassType.LARGE)))
+	_add_grid_button(army_grid, "+1 King", _on_debug_add_recruits.bind(1, int(UnitClassProfile.UnitClassType.KING)))
+	_add_grid_button(army_grid, "Orduyu İyileştir", _on_debug_heal_army)
+	_add_grid_button(army_grid, "Orduyu Öldür", _on_debug_kill_army)
+
+	# Oyuncu
+	_add_section_title(vbox, "Oyuncu:")
+	_chk_god_mode = CheckButton.new()
+	_chk_god_mode.text = "Ölümsüzlük (God Mode)"
+	_chk_god_mode.focus_mode = Control.FOCUS_NONE
+	_chk_god_mode.add_theme_font_size_override("font_size", 11)
+	_chk_god_mode.toggled.connect(_on_debug_god_mode_toggled)
+	vbox.add_child(_chk_god_mode)
+	var player_grid: GridContainer = _add_button_grid(vbox, 3)
+	_add_grid_button(player_grid, "Can Doldur", _on_debug_player_heal_full)
+	_add_grid_button(player_grid, "-1 Can", _on_debug_player_damage.bind(1.0))
+	_add_grid_button(player_grid, "+1 Max Kalp", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_MAX_HP_FLAT, 1.0))
+	_add_grid_button(player_grid, "Regen +1", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_REGEN_LEVEL, 1.0))
+	_add_grid_button(player_grid, "Regen -1", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_REGEN_LEVEL, -1.0))
+	_add_grid_button(player_grid, "Bonus Sıfırla", _on_debug_reset_bonuses)
+
+	# Stat kartları
+	_add_section_title(vbox, "Stat Kartları (Anında):")
+	var stat_grid: GridContainer = _add_button_grid(vbox, 3)
+	_add_grid_button(stat_grid, "Hasar +20%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_DAMAGE_PCT, 20.0))
+	_add_grid_button(stat_grid, "Hız +15%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_MOVE_SPEED_PCT, 15.0))
+	_add_grid_button(stat_grid, "CD -15%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_COOLDOWN_DOWN_PCT, 15.0))
+	_add_grid_button(stat_grid, "CD +15%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_COOLDOWN_UP_PCT, 15.0))
+	_add_grid_button(stat_grid, "Dodge +10%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_DODGE_CHANCE_PCT, 10.0))
+	_add_grid_button(stat_grid, "Recruit +10%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_RECRUIT_CHANCE_PCT, 10.0))
+	_add_grid_button(stat_grid, "Blok +10%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_BLOCK_CHANCE_PCT, 10.0))
+	_add_grid_button(stat_grid, "İnfaz +10%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_INSTANT_DEATH_CHANCE_PCT, 10.0))
+	_add_grid_button(stat_grid, "Kral +10%", _on_debug_effect.bind(CardEffectEntry.EffectType.PLAYER_KING_RECRUIT_PCT, 10.0))
+
+	# Dünya / raund
+	_add_section_title(vbox, "Dünya / Raund:")
+	var world_grid: GridContainer = _add_button_grid(vbox, 2)
+	_add_grid_button(world_grid, "Yakına 3 Nötr", _on_debug_spawn_neutrals.bind(3))
+	_add_grid_button(world_grid, "Yakındakileri Öldür", _on_debug_kill_nearby_enemies.bind(9.0))
+	_add_grid_button(world_grid, "Tüm Nötrleri Öldür", _on_debug_kill_all_neutrals)
+	_add_grid_button(world_grid, "Rakip Lideri Öldür", _on_debug_kill_rival_leader)
+	_add_grid_button(world_grid, "Evrim Hazır", _on_debug_evolution_ready)
+	_add_grid_button(world_grid, "Raundu Bitir", _on_debug_finish_round)
+
+
+func _add_section_title(parent: Control, text: String) -> void:
+	var sep := HSeparator.new()
+	parent.add_child(sep)
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.68, 0.86, 1.0, 1.0))
+	parent.add_child(l)
+
+
+func _add_button_grid(parent: Control, columns: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	parent.add_child(grid)
+	return grid
+
+
+func _add_grid_button(grid: GridContainer, text: String, callback: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.add_theme_font_size_override("font_size", 11)
+	btn.pressed.connect(callback)
+	grid.add_child(btn)
+	return btn
+
+
+func _refresh_test_debug_ui() -> void:
+	if _test_status_label == null or not is_instance_valid(SquadManager):
+		return
+	var squad: int = SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID).size()
+	var regen_lv: int = int(ProgressionManager.get("player_regen_level")) if is_instance_valid(ProgressionManager) else 0
+	var regen_ps: float = ProgressionManager.get_player_regen_per_second() if is_instance_valid(ProgressionManager) else 0.0
+	var recruit_pct: int = int(round(ProgressionManager.get_recruit_chance_for_faction(SquadManager.PLAYER_FACTION_ID) * 100.0)) if is_instance_valid(ProgressionManager) else 0
+	var p: Player = _debug_get_player()
+	var god: bool = p != null and is_instance_valid(p.health_component) and p.health_component.god_mode
+	var mode_str: String = "-" if p == null else ("PIVOT" if p.is_pivot_mode() else "Bireysel")
+	_test_status_label.text = (
+		"Ordu: %d asker  |  Mod: %s\n"
+		+ "Regen Lv: %d (%.2f kalp/sn)  |  Recruit: %%%d\n"
+		+ "Ölümsüz: %s"
+	) % [squad, mode_str, regen_lv, regen_ps, recruit_pct, "AÇIK" if god else "kapalı"]
+	if _chk_god_mode != null and _chk_god_mode.button_pressed != god:
+		_chk_god_mode.set_pressed_no_signal(god)
+
+
+func _debug_get_player() -> Player:
+	if not is_instance_valid(SquadManager):
+		return null
+	var leader: Node3D = SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID)
+	return leader as Player if leader is Player else null
+
+
+func _debug_get_spawner() -> EnemySpawner:
+	var scene_root: Node = get_tree().current_scene
+	if scene_root == null:
+		return null
+	return _find_node_by_type(scene_root, EnemySpawner) as EnemySpawner
+
+
+## Bir birimi debug amaçlı anında öldürür (normal ölüm akışı: recruit zarı, kill feed vb. çalışır).
+func _debug_kill_unit(unit: Node3D, killer: Node3D, killer_faction_id: int) -> void:
+	var h: HealthComponent = SquadManager.get_unit_health(unit)
+	if h == null or h.is_dead:
+		return
+	h.god_mode = false
+	h.set("_invulnerable_timer", 0.0)
+	h.take_damage(h.current_hp + 999.0, killer, killer_faction_id)
+
+
+func _on_debug_add_recruits(count: int, class_type_int: int) -> void:
+	var p: Player = _debug_get_player()
+	var spawner: EnemySpawner = _debug_get_spawner()
+	if p == null or spawner == null:
+		push_warning("Debug: oyuncu veya EnemySpawner bulunamadı.")
+		return
+	var types: Array[UnitClassProfile.UnitClassType] = [
+		UnitClassProfile.UnitClassType.SMALL,
+		UnitClassProfile.UnitClassType.MEDIUM,
+		UnitClassProfile.UnitClassType.LARGE,
+	]
+	for i: int in range(count):
+		var ctype: UnitClassProfile.UnitClassType = types[randi() % types.size()]
+		if class_type_int >= 0:
+			ctype = class_type_int as UnitClassProfile.UnitClassType
+		var unit: Unit = spawner.debug_spawn_unit_near(p.global_position, ctype)
+		if unit == null:
+			continue
+		# Gerçek recruit akışı: kill feed'e "by Player" + el ikonu düşer, sonra safa katılır.
+		unit.health_component.last_attacker = p
+		SquadManager.notify_enemy_killed(unit, SquadManager.NEUTRAL_FACTION_ID, SquadManager.PLAYER_FACTION_ID, true)
+		SquadManager.convert_unit(unit, SquadManager.PLAYER_FACTION_ID)
+		unit.health_component.reset_health()
+
+
+func _on_debug_heal_army() -> void:
+	for m: Node3D in SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID):
+		var h: HealthComponent = SquadManager.get_unit_health(m)
+		if h != null and not h.is_dead:
+			h.heal(h.max_hp)
+
+
+func _on_debug_kill_army() -> void:
+	for m: Node3D in SquadManager.get_faction_members(SquadManager.PLAYER_FACTION_ID).duplicate():
+		if m is Player:
+			continue
+		_debug_kill_unit(m, null, SquadManager.NEUTRAL_FACTION_ID)
+
+
+func _on_debug_god_mode_toggled(enabled: bool) -> void:
+	var p: Player = _debug_get_player()
+	if p != null and is_instance_valid(p.health_component):
+		p.health_component.god_mode = enabled
+
+
+func _on_debug_player_heal_full() -> void:
+	var p: Player = _debug_get_player()
+	if p != null and is_instance_valid(p.health_component):
+		p.health_component.heal(p.health_component.max_hp)
+
+
+func _on_debug_player_damage(amount: float) -> void:
+	var p: Player = _debug_get_player()
+	if p == null or not is_instance_valid(p.health_component):
+		return
+	var h: HealthComponent = p.health_component
+	var was_god: bool = h.god_mode
+	h.god_mode = false
+	h.set("_invulnerable_timer", 0.0)
+	h.take_damage(amount, null, SquadManager.NEUTRAL_FACTION_ID)
+	h.god_mode = was_god
+
+
+func _on_debug_effect(effect_type: CardEffectEntry.EffectType, value: float) -> void:
+	if is_instance_valid(ProgressionManager):
+		ProgressionManager.debug_apply_effect(effect_type, value)
+	_refresh_test_debug_ui()
+
+
+func _on_debug_reset_bonuses() -> void:
+	if is_instance_valid(ProgressionManager):
+		ProgressionManager.debug_reset_player_bonuses()
+	_refresh_test_debug_ui()
+
+
+func _on_debug_spawn_neutrals(count: int) -> void:
+	var p: Player = _debug_get_player()
+	var spawner: EnemySpawner = _debug_get_spawner()
+	if p == null or spawner == null:
+		return
+	var types: Array[UnitClassProfile.UnitClassType] = [
+		UnitClassProfile.UnitClassType.SMALL,
+		UnitClassProfile.UnitClassType.MEDIUM,
+		UnitClassProfile.UnitClassType.LARGE,
+	]
+	for i: int in range(count):
+		spawner.debug_spawn_unit_near(p.global_position, types[randi() % types.size()], 3.0, 5.5)
+
+
+func _on_debug_kill_nearby_enemies(radius: float) -> void:
+	var p: Player = _debug_get_player()
+	if p == null:
+		return
+	var r_sq: float = radius * radius
+	var victims: Array[Node3D] = []
+	for fid: int in _debug_all_enemy_faction_ids():
+		for m: Node3D in SquadManager.get_faction_members(fid):
+			if is_instance_valid(m) and m.global_position.distance_squared_to(p.global_position) <= r_sq:
+				victims.append(m)
+		var leader: Node3D = SquadManager.get_faction_leader(fid)
+		if is_instance_valid(leader) and leader.global_position.distance_squared_to(p.global_position) <= r_sq:
+			victims.append(leader)
+	for v: Node3D in victims:
+		_debug_kill_unit(v, p, SquadManager.PLAYER_FACTION_ID)
+
+
+func _on_debug_kill_all_neutrals() -> void:
+	var p: Player = _debug_get_player()
+	for m: Node3D in SquadManager.get_faction_members(SquadManager.NEUTRAL_FACTION_ID).duplicate():
+		_debug_kill_unit(m, p, SquadManager.PLAYER_FACTION_ID)
+
+
+func _on_debug_kill_rival_leader() -> void:
+	var p: Player = _debug_get_player()
+	for fid: int in SquadManager.get_active_rival_factions():
+		var leader: Node3D = SquadManager.get_faction_leader(fid)
+		if is_instance_valid(leader):
+			_debug_kill_unit(leader, p, SquadManager.PLAYER_FACTION_ID)
+			return
+
+
+func _debug_all_enemy_faction_ids() -> Array[int]:
+	var ids: Array[int] = [SquadManager.NEUTRAL_FACTION_ID]
+	for fid: int in SquadManager.get_active_rival_factions():
+		ids.append(fid)
+	return ids
+
+
+func _on_debug_evolution_ready() -> void:
+	if is_instance_valid(ProgressionManager):
+		ProgressionManager.debug_set_evolution_ready()
+
+
+func _on_debug_finish_round() -> void:
+	if is_instance_valid(ProgressionManager):
+		ProgressionManager.debug_finish_round()

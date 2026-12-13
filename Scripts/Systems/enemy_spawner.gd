@@ -16,6 +16,9 @@ signal dynamic_unit_spawned(unit: Unit, is_rival_leader: bool)
 @export var min_distance_between_units: float = 2.0
 @export var spawn_height_offset: float = 0.55
 @export var spawn_on_ready: bool = true
+## ENVO.png kırılabilir objeleri (varil/çömlek/sandık) ve dekorları (ağaç/kaya/ot) haritaya dağıtır.
+## Ayarları değiştirmek için sahneye bir EnvironmentObjectSpawner düğümü (bu düğümün çocuğu veya kardeşi) eklenebilir.
+@export var spawn_environment_objects: bool = true
 
 @export_group("Erken Oyun Dengesi")
 @export var max_simultaneous_attackers_on_player: int = 2
@@ -107,6 +110,8 @@ func spawn_match_actors() -> Array[Unit]:
 	_next_rival_faction_id = SquadManager.PLAYER_FACTION_ID + 1
 	_rebuild_shuffled_rival_colors()
 	_apply_active_room_modifier()
+	if is_instance_valid(ProgressionManager) and ProgressionManager.has_method("reset_rival_kill_levels"):
+		ProgressionManager.call("reset_rival_kill_levels")
 
 	SquadManager.set_max_simultaneous_attackers_on_player(max_simultaneous_attackers_on_player)
 	SquadManager.set_rival_attack_slot_limits(solo_rival_max_attackers, max_rival_attackers)
@@ -134,6 +139,11 @@ func spawn_match_actors() -> Array[Unit]:
 		has_spawned = true
 		spawning_finished.emit()
 		return spawned
+
+	if spawn_environment_objects:
+		var env_spawner: EnvironmentObjectSpawner = _resolve_environment_spawner()
+		env_spawner.walkable_height_offset = spawn_height_offset
+		env_spawner.spawn_objects()
 
 	if SquadManager.get_faction_leader(SquadManager.PLAYER_FACTION_ID) == null:
 		if is_instance_valid(GameManager) and get_parent() != null:
@@ -482,6 +492,9 @@ func _instantiate_unit(
 	unit.is_faction_leader = p_is_leader
 	unit.leader_color_override = p_leader_color
 	unit.class_profile = p_profile
+	# Düşmanlar el ilerledikçe daha yüksek sınıf seviyesiyle doğar (oyuncuyla birlikte güçlenir).
+	if p_faction_id != SquadManager.PLAYER_FACTION_ID and is_instance_valid(ProgressionManager) and ProgressionManager.has_method("get_enemy_spawn_level"):
+		unit.class_level = int(ProgressionManager.call("get_enemy_spawn_level", p_faction_id, p_is_leader))
 	unit.body_index = -1
 	unit.difficulty_hp_multiplier = _room_enemy_hp_mult
 	unit.difficulty_damage_multiplier = _room_enemy_damage_mult
@@ -607,6 +620,23 @@ func _resolve_bot_color(index: int, faction_id: int) -> Color:
 	return SquadManager.get_faction_color(faction_id)
 
 
+func _resolve_environment_spawner() -> EnvironmentObjectSpawner:
+	for child: Node in get_children():
+		if child is EnvironmentObjectSpawner:
+			return child as EnvironmentObjectSpawner
+	var parent_node: Node = get_parent()
+	if parent_node != null:
+		for sibling: Node in parent_node.get_children():
+			if sibling is EnvironmentObjectSpawner:
+				return sibling as EnvironmentObjectSpawner
+	var created := EnvironmentObjectSpawner.new()
+	created.name = "EnvironmentObjectSpawner"
+	add_child(created)
+	created.top_level = true
+	created.global_transform = Transform3D.IDENTITY
+	return created
+
+
 func _resolve_grid_map() -> GridMap:
 	if not grid_map_path.is_empty():
 		var target: Node = get_node_or_null(grid_map_path)
@@ -727,3 +757,41 @@ func _is_far_enough(pos: Vector3, existing: Array[Vector3], min_dist_sq: float) 
 		if diff.length_squared() < min_dist_sq:
 			return false
 	return true
+
+
+# --- Debug (F3 paneli) ----------------------------------------------------------
+
+## world_pos çevresinde en yakın yürünebilir hücreye tarafsız bir birim doğurur (debug).
+func debug_spawn_unit_near(world_pos: Vector3, class_type: UnitClassProfile.UnitClassType, min_offset: float = 1.6, max_offset: float = 3.2) -> Unit:
+	var scene_to_spawn: PackedScene = _resolve_unit_scene()
+	var registry: UnitClassRegistry = _resolve_class_registry()
+	if scene_to_spawn == null:
+		return null
+	var profile: UnitClassProfile = registry.get_profile(class_type) if registry != null else null
+	if profile == null:
+		profile = UnitClassProfile.create_default(class_type)
+
+	var ang: float = randf() * TAU
+	var desired: Vector3 = world_pos + Vector3(cos(ang), 0.0, sin(ang)) * randf_range(min_offset, max_offset)
+	var spawn_pos: Vector3 = desired
+	var best_d: float = INF
+	for p: Vector3 in SquadManager.valid_walkable_points:
+		var d: float = Vector2(p.x - desired.x, p.z - desired.z).length_squared()
+		if d < best_d:
+			best_d = d
+			spawn_pos = p
+
+	_neutral_serial += 1
+	var unit: Unit = _instantiate_unit(
+		scene_to_spawn,
+		"DebugUnit_%d" % _neutral_serial,
+		SquadManager.NEUTRAL_FACTION_ID,
+		false,
+		Color(0.0, 0.0, 0.0, 0.0),
+		profile,
+		spawn_pos
+	)
+	if unit != null:
+		unit.play_spawn_entrance(0.3)
+		CombatEffects.spawn_spawn_puff(self, spawn_pos, SquadManager.DEFAULT_NEUTRAL_COLOR)
+	return unit

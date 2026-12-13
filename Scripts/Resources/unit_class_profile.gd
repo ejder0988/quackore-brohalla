@@ -204,7 +204,7 @@ static func build_default_small_levels() -> Array[ClassLevelData]:
 	var result: Array[ClassLevelData] = []
 	var sheet: Texture2D = load(TREE_SHEET_PATH) as Texture2D
 	# Small (Normal): TREECHaseprite V1.png üst blok (satır 1..5), idle + 2 attack (2'şer frame).
-	var hp_curve: Array[float] = [3.0, 3.0, 3.0, 2.0, 2.0]
+	var hp_curve: Array[float] = [3.0, 3.0, 3.0, 3.5, 4.0]
 	var dmg_curve: Array[float] = [0.65, 0.72, 0.80, 0.90, 1.00]
 	var cd_curve: Array[float] = [0.50, 0.44, 0.38, 0.32, 0.26]
 	var spd_curve: Array[float] = [5.0, 5.25, 5.5, 5.75, 6.0]

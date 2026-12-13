@@ -30,6 +30,15 @@ extends Node3D
 @export_range(10.0, 90.0, 1.0, "suffix:Hz") var shake_frequency_hz: float = 42.0
 @export_range(0.1, 1.0, 0.02) var max_shake_intensity: float = 0.42
 
+@export_group("Ölüm Kamerası (Deathcam)")
+@export_range(2.0, 20.0, 0.5, "suffix:m") var death_cam_max_frame_distance: float = 9.0  # Katil bu mesafeden uzaksa sadece kurbana odaklan
+@export_range(0.0, 60.0, 1.0) var death_cam_max_yaw_deg: float = 38.0       # Katil-kurban hattını yataya oturtmak için max dönüş
+@export_range(-45.0, 45.0, 1.0) var death_cam_default_yaw_deg: float = 22.0  # Katil yoksa yapılacak dönüş
+@export_range(-20.0, 20.0, 0.5) var death_cam_pitch_delta_deg: float = 7.0   # Pozitif = daha alçak, sinematik açı
+@export_range(0.0, 15.0, 0.5) var death_cam_roll_deg: float = 3.5            # Dutch tilt
+@export_range(0.2, 1.0, 0.02) var death_cam_min_zoom: float = 0.40
+@export_range(0.3, 1.0, 0.02) var death_cam_max_zoom: float = 0.85
+
 @onready var pivot_x: Node3D = $CameraPivotX
 @onready var camera_3d: Camera3D = $CameraPivotX/Camera3D
 
@@ -50,6 +59,7 @@ var _shake_kick_dir_2d: Vector2 = Vector2.ZERO
 var _shake_phase: float = 0.0
 var _last_real_usec: int = 0
 var _death_tween: Tween = null
+var _death_zoom_tween: Tween = null
 
 
 func _ready() -> void:
@@ -61,45 +71,93 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _death_tween != null and _death_tween.is_valid():
 		_death_tween.kill()
+	if _death_zoom_tween != null and _death_zoom_tween.is_valid():
+		_death_zoom_tween.kill()
 	reset_screen_shake()
 
 
-## Oyuncu öldüğünde hafif ağır çekim, yumuşak rotasyon ve karaktere yakınlaşma animasyonu oynatır.
-func play_death_camera_sequence(
-	yaw_delta_deg: float = 28.0,
-	pitch_delta_deg: float = 5.0,
-	zoom_factor: float = 0.54,
-	slowmo_time_scale: float = 0.26,
-	duration: float = 2.1
+## Deathcam kamera hareketi (DeathCamController tarafından çağrılır). Zaman ölçeğine dokunmaz;
+## tüm tween'ler gerçek zamanlıdır, böylece freeze-frame sırasında da kamera akar.
+## - Darbe anında hızlı punch-in (zoom), ardından yavaş sinematik yaklaşma
+## - Katil yakındaysa ikisinin orta noktasına kayar ve aralarındaki çizgi ekranda yatay görünecek şekilde döner
+## - Hafif "dutch" yatma (roll) ve daha alçak açı
+func play_death_cam(
+	victim_pos: Vector3,
+	killer_pos: Vector3,
+	has_killer: bool,
+	duration: float,
+	is_burst: bool = false
 ) -> void:
 	set_input_enabled(false)
 	if _death_tween != null and _death_tween.is_valid():
 		_death_tween.kill()
 
-	var target_yaw: float = base_yaw + yaw_delta_deg
-	var target_pitch: float = clampf(base_pitch + pitch_delta_deg, -89.0, -14.0)
+	var total: float = maxf(0.5, duration)
+	var focus: Vector3 = victim_pos
+	var frame_dist: float = 0.0
+	var yaw_delta: float = death_cam_default_yaw_deg
 
-	var target_slowmo: float = clampf(slowmo_time_scale, 0.08, 1.0)
-	# Patlama başladığı anda hemen ağır çekime geç, ardından yumuşakça akmaya devam etsin
-	Engine.time_scale = minf(0.14, target_slowmo)
+	if has_killer:
+		var to_killer: Vector3 = killer_pos - victim_pos
+		to_killer.y = 0.0
+		var dist: float = to_killer.length()
+		if dist > 0.05 and dist <= death_cam_max_frame_distance:
+			frame_dist = dist
+			# Kurban biraz daha merkezde kalsın
+			focus = victim_pos.lerp(killer_pos, 0.42)
+			var right: Vector3 = global_transform.basis.x
+			right.y = 0.0
+			if right.length_squared() > 0.0001:
+				var a: float = right.signed_angle_to(to_killer, Vector3.UP)
+				var b: float = right.signed_angle_to(-to_killer, Vector3.UP)
+				var best: float = a if absf(a) <= absf(b) else b
+				yaw_delta = clampf(rad_to_deg(best), -death_cam_max_yaw_deg, death_cam_max_yaw_deg)
+				# Çok küçük açılarda yine de hafif bir sinematik dönüş olsun
+				if absf(yaw_delta) < 6.0:
+					yaw_delta = 6.0 * (1.0 if yaw_delta >= 0.0 else -1.0)
 
+	var target_yaw: float = base_yaw + yaw_delta
+	var target_pitch: float = clampf(base_pitch + death_cam_pitch_delta_deg, -89.0, -12.0)
+	var roll: float = -signf(yaw_delta) * death_cam_roll_deg * (1.3 if is_burst else 1.0)
+
+	var parent_3d: Node3D = get_parent() as Node3D
+	var target_local: Vector3 = parent_3d.to_local(focus) if parent_3d != null else focus
+	target_local.y = position.y
+
+	var punch_t: float = 0.09 if is_burst else 0.12
 	_death_tween = create_tween().set_ignore_time_scale(true).set_parallel(true)
-	_death_tween.tween_property(Engine, "time_scale", target_slowmo, 0.9) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_death_tween.tween_property(self, "base_yaw", target_yaw, maxf(0.4, duration)) \
+	_death_tween.tween_property(self, "position", target_local, total * 0.7) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_death_tween.tween_property(self, "base_pitch", target_pitch, maxf(0.4, duration)) \
+	_death_tween.tween_property(self, "base_yaw", target_yaw, total) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_death_tween.tween_property(self, "base_pitch", target_pitch, total) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
-	if is_instance_valid(camera_3d):
-		if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
-			var target_size: float = maxf(2.5, camera_3d.size * clampf(zoom_factor, 0.3, 0.95))
-			_death_tween.tween_property(camera_3d, "size", target_size, maxf(0.4, duration)) \
-				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		else:
-			var target_z: float = maxf(2.0, camera_3d.position.z * clampf(zoom_factor, 0.35, 0.95))
-			_death_tween.tween_property(camera_3d, "position:z", target_z, maxf(0.4, duration)) \
-				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if not is_instance_valid(camera_3d):
+		return
+	_death_tween.tween_property(camera_3d, "rotation_degrees:z", roll, total * 0.8) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+	if _death_zoom_tween != null and _death_zoom_tween.is_valid():
+		_death_zoom_tween.kill()
+	_death_zoom_tween = create_tween().set_ignore_time_scale(true)
+	if camera_3d.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		var s0: float = camera_3d.size
+		# Katili de kadraja alacak kadar geniş, ama mümkün olduğunca yakın
+		var final_size: float = clampf(frame_dist * 1.35 + 3.4, s0 * death_cam_min_zoom, s0 * death_cam_max_zoom)
+		var punch_size: float = lerpf(s0, final_size, 0.65 if is_burst else 0.5)
+		_death_zoom_tween.tween_property(camera_3d, "size", punch_size, punch_t) \
+			.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		_death_zoom_tween.tween_property(camera_3d, "size", final_size, maxf(0.2, total - punch_t)) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	else:
+		var z0: float = camera_3d.position.z
+		var final_z: float = clampf(frame_dist * 1.2 + 3.0, z0 * death_cam_min_zoom, z0 * death_cam_max_zoom)
+		var punch_z: float = lerpf(z0, final_z, 0.6)
+		_death_zoom_tween.tween_property(camera_3d, "position:z", punch_z, punch_t) \
+			.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		_death_zoom_tween.tween_property(camera_3d, "position:z", final_z, maxf(0.2, total - punch_t)) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func set_input_enabled(enabled: bool) -> void:

@@ -1,0 +1,27 @@
+[gd_resource type="MeshLibrary" format=3 uid="uid://bthcf6e2wiffe"]
+
+[ext_resource type="Material" uid="uid://bxs4gi0gm0alc" path="res://Resources/Materials/dsrt_ground_material.tres" id="1_dsrt"]
+[ext_resource type="Material" uid="uid://dtfvew78mni4l" path="res://Resources/Materials/desert_clay_material.tres" id="2_ds_clay"]
+[ext_resource type="Material" uid="uid://oawqwuealoi8" path="res://Resources/Materials/desert_sandstone_material.tres" id="3_ds_stone"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_dsrt"]
+material = ExtResource("1_dsrt")
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cube"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_ds_clay"]
+material = ExtResource("2_ds_clay")
+
+[sub_resource type="BoxMesh" id="BoxMesh_ds_stone"]
+material = ExtResource("3_ds_stone")
+
+[resource]
+item/0/name = "DSRT_Zemin"
+item/0/mesh = SubResource("BoxMesh_dsrt")
+item/0/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/1/name = "DesertClay"
+item/1/mesh = SubResource("BoxMesh_ds_clay")
+item/1/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]
+item/2/name = "DesertSandstone"
+item/2/mesh = SubResource("BoxMesh_ds_stone")
+item/2/shapes = [SubResource("BoxShape3D_cube"), Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)]

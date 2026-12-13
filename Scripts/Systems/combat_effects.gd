@@ -187,6 +187,7 @@ static func stop_all_pooled_particles() -> void:
 		if is_instance_valid(em):
 			em.emitting = false
 			em.visible = false
+	CombatVFXPool.stop_all()
 
 
 static func clear_blood_splats() -> void:
@@ -556,34 +557,14 @@ static func spawn_spawn_puff(parent: Node, world_pos: Vector3, accent_color: Col
 	ring_tween.chain().tween_callback(ring.queue_free)
 
 
-static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vector3, accent_color: Color) -> void:
+## Eski dağınık darbe kıvılcımı yerine CombatVFXPool'un yönlü kıvılcım + piksel yıldızını kullanır
+## (sınıf yeteneği / fırlatma çarpması gibi melee dışı çağıranlar için uyumluluk sarmalayıcısı).
+static func spawn_hit_sparks(parent: Node, world_pos: Vector3, impact_dir: Vector3, _accent_color: Color) -> void:
 	if not particles_globally_enabled or not is_instance_valid(parent):
 		return
-	if is_instance_valid(SquadManager) and not SquadManager.is_gameplay_active():
-		return
-
-	var dir: Vector3 = Vector3(impact_dir.x, 0.35, impact_dir.z)
-	if dir.length_squared() < 0.0001:
-		dir = Vector3(0.0, 1.0, 0.0)
-	else:
-		dir = dir.normalized()
-
-	_emit_gpu_burst(
-		parent,
-		world_pos + Vector3(0.0, 0.42, 0.0),
-		_get_hit_box(),
-		_get_hit_material(accent_color),
-		9,
-		0.24,
-		0.95,
-		dir,
-		58.0,
-		2.4,
-		4.6,
-		Vector3(0.0, -9.5, 0.0),
-		0.65,
-		1.15
-	)
+	var pool: CombatVFXPool = CombatVFXPool.get_pool(parent)
+	if pool != null:
+		pool.spawn_hit_impact(world_pos + Vector3(0.0, 0.38, 0.0), impact_dir, 1.0)
 
 
 static func spawn_block_clash(parent: Node, midpoint: Vector3) -> void:
